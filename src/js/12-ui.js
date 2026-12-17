@@ -402,7 +402,7 @@ function renderMultiSelection(selected) {
   return [
     section('选区', actions,
       h('div', {id:'multi-selection-summary', style:{marginBottom:'8px'}}, '已选 ' + selected.length + ' 个对象：' + parts.join('、')),
-      h('div', {class:'muted small-text'}, '整组移动时以鼠标抓住的对象为吸附基准；只要组内有锁定棋子，整组不会移动。')),
+      h('div', {class:'muted small-text'}, '整组移动时以鼠标抓住的对象为吸附基准；只要组内有锁定的对象，整组不会移动。')),
     section('剪贴板与快捷键', null,
       h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+C 复制、Ctrl+X 剪切、Ctrl+V 粘贴、Ctrl+D 创建副本。'),
       h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+Z 撤销、Ctrl+Y 或 Ctrl+Shift+Z 重做。'),
@@ -745,8 +745,8 @@ function renderShapePanel(scene, s) {
     row(labeled('吸附', selectInput(s.snap, Grid.SNAP_MODES, function (v) { set({ snap: v }, '修改吸附', { left: false }); }))),
     h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, '以形状左上角对齐所选位置'),
     h('div', {style:{marginBottom:'8px'}},
-      checkbox('显示边框', st.border, function (v) { set({ style: { border: v } }, '修改边框显示', { left: false }); }),
-      checkbox('显示', s.visible, function (v) { set({ visible: v }, v ? '显示形状' : '隐藏形状', { left: false }); })),
+      checkbox('锁定', s.locked, function (v) { set({ locked: v }, v ? '锁定' + word : '解除锁定', { left: false }); }),
+      checkbox('显示边框', st.border, function (v) { set({ style: { border: v } }, '修改边框显示', { left: false }); })),
     row(btn('置顶', function () { Actions.reorder('shape', id, 'front'); }, {cls:'small'}),
         btn('上移', function () { Actions.reorder('shape', id, 'up'); }, {cls:'small'}),
         btn('下移', function () { Actions.reorder('shape', id, 'down'); }, {cls:'small'}),
@@ -881,7 +881,7 @@ UI.copyPngToClipboard = async function (blob) {
   }
   await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
 };
-// 整场截图：用离屏 canvas 按当前缩放比例重绘全部场景内容，再以 PNG 写入剪贴板。
+// 整场截图：用离屏 canvas 按当前缩放比例重绘战场范围内的内容，再以 PNG 写入剪贴板。战场外对象不进入画面。
 // 不依赖系统截图，因此不受侧栏/数据表遮挡和窗口视口大小影响。
 UI.copyScreenshot = async function () {
   if (UI._shooting) { UI.toast('正在生成截图，请稍候…'); return null; }
@@ -904,7 +904,7 @@ UI.copyScreenshot = async function () {
     UI.lastShot = result;
     try {
       await UI.copyPngToClipboard(result.blob);
-      UI.toast('已复制整场战斗截图到剪贴板（' + plan.outW + '×' + plan.outH + ' 像素，缩放 ' + Math.round(plan.scale * 100) + '%）', 'ok', 4500);
+      UI.toast('已复制整场战斗截图到剪贴板（仅战场范围，' + plan.outW + '×' + plan.outH + ' 像素，缩放 ' + Math.round(plan.scale * 100) + '%）', 'ok', 4500);
     } catch (err) {
       console.warn('[screenshot] 写入剪贴板失败：', err);
       UI.showShotFallback(result, err);
@@ -934,7 +934,7 @@ UI.showShotFallback = function (result, err) {
   UI.modal({
     title: '截图已生成，但未能自动复制', width: '760px',
     content: h('div', null,
-      h('div', {class:'muted small-text'}, '已按当前缩放生成 ' + plan.outW + '×' + plan.outH + ' 像素的整场截图。浏览器未允许写入剪贴板：' + (err && err.message ? err.message : err) + '。可以右键或长按下方图片复制，或点击“重试复制”/“下载 PNG”。'),
+      h('div', {class:'muted small-text'}, '已按当前缩放生成 ' + plan.outW + '×' + plan.outH + ' 像素的战场范围截图。浏览器未允许写入剪贴板：' + (err && err.message ? err.message : err) + '。可以右键或长按下方图片复制，或点击“重试复制”/“下载 PNG”。'),
       h('img', {class:'shot-preview', src:url, alt:'整场战斗截图'})),
     actions: [{label:'关闭'}, {label:'重试复制', onClick:retry}, {label:'下载 PNG', kind:'primary', onClick:download}],
     onClose: release
@@ -1114,7 +1114,7 @@ UI.buildMenu = function (hit) {
       {label:'剪切', action: function () { Clipboard.cutSelection(); }},
       {sep: true},
       {label:'旋转' + word, action: function () { Actions.rotateShape(s.id); }},
-      {label: s.visible ? '隐藏' + word : '显示' + word, action: function () { Actions.updateShape(s.id, {visible: !s.visible}, s.visible ? '隐藏' + word : '显示' + word); }},
+      {label: s.locked ? '解除锁定' : '锁定' + word, action: function () { Actions.updateShape(s.id, {locked: !s.locked}, s.locked ? '解除锁定' : '锁定' + word); }},
       {sep: true},
       {label:'置于顶层', action: function () { Actions.reorder('shape', s.id, 'front'); }},
       {label:'上移一层', action: function () { Actions.reorder('shape', s.id, 'up'); }},

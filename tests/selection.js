@@ -52,7 +52,7 @@ let browser = null;
       tokens: s.tokens.map(t => ({ id: t.id, name: t.base.name, x: t.base.x, y: t.base.y, z: t.base.z, locked: t.base.locked,
         assetId: t.base.assetId, data: t.data, card: t.card, ext: t.ext })),
       shapes: s.shapes.map(x => ({ id: x.id, kind: x.kind, name: x.name, x: x.x, y: x.y, z: x.z, templateId: x.templateId,
-        rotation: x.rotation, style: x.style, cells: x.cells, cols: x.cols, rows: x.rows, ext: x.ext })),
+        rotation: x.rotation, style: x.style, cells: x.cells, cols: x.cols, rows: x.rows, locked: x.locked, ext: x.ext })),
       selected: A.state.selected.map(r => r.type + ':' + r.id), selectedCount: A.state.selected.length,
       undo: A.History.undoStack.length, redo: A.History.redoStack.length, undoLabel: A.History.undoLabel(), redoLabel: A.History.redoLabel(),
       clip: { has: C.hasData(), count: C.data ? C.data.tokens.length + C.data.shapes.length : 0, projectId: C.data && C.data.projectId,
@@ -98,6 +98,14 @@ let browser = null;
   let st = await info();
   check(st.tokens.length === 3 && st.shapes.length === 2, '测试夹具：3 枚棋子和 1 个形状、1 块地形');
   check(st.undo === 0 && st.redo === 0 && st.selectedCount === 0, '夹具完成后清空历史和选区');
+  const oldShapeFields = await ev(() => {
+    const A = __tmw, p = JSON.parse(JSON.stringify(A.Schema.serialize(A.project())));
+    p.scenes[0].shapes.forEach(x => { delete x.locked; x.visible = false; });
+    const shapes = A.Schema.normalize(A.Schema.deserialize(p)).scenes[0].shapes;
+    return { locks: shapes.map(x => x.locked), anyVisible: shapes.some(x => Object.prototype.hasOwnProperty.call(x, 'visible')) };
+  });
+  check(oldShapeFields.locks.length === 2 && oldShapeFields.locks.every(v => v === false), '旧工程的形状和地形没有 locked 字段时，归一化补为未锁定');
+  check(oldShapeFields.anyVisible === false, '旧工程遗留的形状 / 地形对象级 visible 字段在归一化时移除，不再有隐藏对象');
 
   console.log('\n多选框选与类型筛选');
   const defaults = await filterState();
@@ -255,6 +263,82 @@ let browser = null;
   check(st.toast.includes('锁定') && st.selectedCount === 3, '锁定阻止移动时提示原因，选区保留');
   await ev(id => __tmw.actions.updateToken(id, 'base', { locked: false }, '解除锁定'), fixture.t2);
   check((await info()).tokens.find(t => t.id === fixture.t2).locked === false, '解除锁定后可继续编辑');
+
+  console.log('\n形状与地形的锁定、属性栏布局');
+  const titleLayout = () => ev(() => {
+    const sec = document.querySelector('#right .section'), title = sec.querySelector('.section-title');
+    const name = title.children[0], acts = title.children[1], r = name.getBoundingClientRect();
+    const buttons = Array.from(acts.children).map(b => b.getBoundingClientRect());
+    return { text: name.textContent, whiteSpace: getComputedStyle(name).whiteSpace, w: r.width, h: r.height, lineHeight: parseFloat(getComputedStyle(name).lineHeight),
+      titleTop: r.top, firstButtonTop: buttons.length ? buttons[0].top : null, overflow: buttons.some(b => b.right > sec.getBoundingClientRect().right + 0.5) };
+  });
+  await clickMap(160, 288);
+  st = await info();
+  check(st.selected.join() === 'shape:' + fixture.area && findShape(st, fixture.area).locked === false, '形状默认未锁定，可正常选中');
+  const shapeTitle = await titleLayout();
+  check(shapeTitle.text === '形状' && shapeTitle.whiteSpace === 'nowrap' && shapeTitle.h <= shapeTitle.lineHeight + 0.5 && shapeTitle.w > shapeTitle.h
+    && Math.abs(shapeTitle.titleTop - shapeTitle.firstButtonTop) <= 3 && !shapeTitle.overflow, '形状右侧标题保持单行并与首行操作按钮顶端对齐，按钮不溢出：' + JSON.stringify(shapeTitle));
+  const shapeLockBox = page.locator('#right label.check:has(span:text-is("锁定")) input');
+  check((await shapeLockBox.count()) === 1 && !(await shapeLockBox.isChecked()), '形状属性面板提供未勾选的“锁定”复选框');
+  check((await page.locator('#right label.check:has(span:text-is("显示"))').count()) === 0
+    && (await page.locator('#right label.check:has(span:text-is("显示边框"))').count()) === 1,
+    '形状面板只有锁定和原有的“显示边框”，不再提供对象级“显示”复选框');
+  const shapeLock0 = await info();
+  await shapeLockBox.click();
+  await frames();
+  st = await info();
+  check(findShape(st, fixture.area).locked === true && (await shapeLockBox.isChecked()) && st.undo === shapeLock0.undo + 1 && st.undoLabel === '锁定形状',
+    '勾选锁定写入形状对象并记一条“锁定形状”历史，复选框同步勾选');
+  const shapeLock1 = await info();
+  await dragMap(160, 288, 224, 352);
+  st = await info();
+  check(findShape(st, fixture.area).x === 128 && findShape(st, fixture.area).y === 256 && st.undo === shapeLock1.undo && st.toast.includes('锁定'),
+    '锁定的形状仍可选中，但拖动不会改变位置，也不新增移动历史');
+  await page.waitForTimeout(1600);   // 同一对象 1.5 秒内的连续修改会合并；等过合并窗口再验证独立的“解除锁定”历史
+  await clickMap(160, 288, { button: 'right' });
+  await page.locator('.ctx-menu').waitFor();
+  check((await page.locator('.ctx-menu .ctx-item:text-is("解除锁定")').count()) === 1, '锁定后的形状右键菜单提供“解除锁定”');
+  const shapeMenuNoHide = !/隐藏形状|显示形状/.test(await page.locator('.ctx-menu').innerText());
+  await page.locator('.ctx-menu .ctx-item:text-is("解除锁定")').click();
+  await frames();
+  st = await info();
+  check(findShape(st, fixture.area).locked === false && !(await shapeLockBox.isChecked()) && st.undo === shapeLock1.undo + 1 && st.undoLabel === '解除锁定',
+    '从右键菜单解除形状锁定并记一条可撤销历史');
+  check(shapeMenuNoHide, '形状右键菜单不再提供隐藏或显示命令');
+
+  await clickMap(256, 288);
+  st = await info();
+  check(st.selected.join() === 'shape:' + fixture.terrain && findShape(st, fixture.terrain).locked === false, '地形默认未锁定，可正常选中');
+  const terrainTitle = await titleLayout();
+  check(terrainTitle.text === '地形' && terrainTitle.whiteSpace === 'nowrap' && terrainTitle.h <= terrainTitle.lineHeight + 0.5 && terrainTitle.w > terrainTitle.h
+    && Math.abs(terrainTitle.titleTop - terrainTitle.firstButtonTop) <= 3 && !terrainTitle.overflow, '地形右侧标题保持单行并与首行操作按钮顶端对齐，按钮不溢出：' + JSON.stringify(terrainTitle));
+  const terrainLockBox = page.locator('#right label.check:has(span:text-is("锁定")) input');
+  check((await terrainLockBox.count()) === 1 && !(await terrainLockBox.isChecked()), '地形属性面板提供未勾选的“锁定”复选框');
+  check((await page.locator('#right label.check:has(span:text-is("显示"))').count()) === 0
+    && (await page.locator('#right label.check:has(span:text-is("显示边框"))').count()) === 1,
+    '地形面板也只有锁定和原有的“显示边框”，不再提供对象级“显示”复选框');
+  await clickMap(256, 288, { button: 'right' });
+  await page.locator('.ctx-menu').waitFor();
+  const terrainMenuNoHide = !/隐藏地形|显示地形/.test(await page.locator('.ctx-menu').innerText());
+  await page.keyboard.press('Escape');
+  check(terrainMenuNoHide, '地形右键菜单不再提供隐藏或显示命令');
+  const terrainLock0 = await info();
+  await terrainLockBox.click();
+  await frames();
+  st = await info();
+  check(findShape(st, fixture.terrain).locked === true && (await terrainLockBox.isChecked()) && st.undo === terrainLock0.undo + 1 && st.undoLabel === '锁定地形',
+    '勾选锁定写入地形对象并记一条“锁定地形”历史');
+  const terrainLock1 = await info();
+  await dragMap(256, 288, 320, 352);
+  st = await info();
+  check(findShape(st, fixture.terrain).x === 224 && findShape(st, fixture.terrain).y === 256 && st.undo === terrainLock1.undo && st.toast.includes('锁定'),
+    '锁定的地形仍可选中，但拖动不会改变位置，也不新增移动历史');
+  await page.waitForTimeout(1600);
+  await terrainLockBox.click();
+  await frames();
+  st = await info();
+  check(findShape(st, fixture.terrain).locked === false && !(await terrainLockBox.isChecked()) && st.undo === terrainLock1.undo + 1 && st.undoLabel === '解除锁定',
+    '再次点击复选框解除地形锁定并记一条历史');
 
   console.log('\n创建副本与剪贴板复制、粘贴');
   await ev(() => { __tmw.History.clear(); });
@@ -544,6 +628,48 @@ let browser = null;
   await frames();
   st = await info();
   check(st.tokens.length === new0.tokens.length && st.shapes.length === new0.shapes.length && st.undo === new0.undo, '新工程中 Ctrl+V 不会带入旧工程的剪贴板对象');
+
+  console.log('\n截图只保留战场范围');
+  const shotFix = await ev(() => {
+    const A = __tmw, a = A.actions, ext = A.worldExtent(A.scene());
+    const inside = a.addToken({ name: '场内', x: 200, y: 200, color: '#00ff00' });
+    const outside = a.addToken({ name: '场外', x: ext.w + 40, y: 200, color: '#ff00ff' });
+    const farShape = a.addShape('tpl_builtin_square', { size: 1 }, ext.w + 20, 300, 0);
+    a.updateShape(farShape.id, { style: { fill: '#ffff00', border: false } }, '设置场外形状');
+    const bottomTerrain = a.addTerrain({ name: '右下地形', x: ext.w - 64, y: ext.h - 64, cols: 1, rows: 1, texture: null, fill: '#00ffff' });
+    A.select(null, null, { source: 'canvas' });
+    A.Render.cam.scale = 0.8; A.Render.cam.tx = 0; A.Render.cam.ty = 0;
+    A.Render.requestDraw(); A.UI.updateZoom();
+    return { ext, inside: inside.id, outside: outside.id, farShape: farShape.id, bottomTerrain: bottomTerrain.id };
+  });
+  const planShot = await ev(() => {
+    const A = __tmw, p = A.Render.capturePlan(A.scene());
+    return { x: p.bounds.x, y: p.bounds.y, w: p.bounds.w, h: p.bounds.h, scale: p.scale, dpr: p.dpr,
+      outW: p.outW, outH: p.outH, width: p.width, height: p.height };
+  });
+  const expectedShotW = Math.round(shotFix.ext.w * 0.8 * planShot.dpr), expectedShotH = Math.round(shotFix.ext.h * 0.8 * planShot.dpr);
+  check(planShot.x === 0 && planShot.y === 0 && planShot.w === shotFix.ext.w && planShot.h === shotFix.ext.h,
+    '截图边界严格等于战场 ' + shotFix.ext.w + '×' + shotFix.ext.h + '，不因场外棋子或形状扩大');
+  check(planShot.scale === 0.8 && planShot.outW === expectedShotW && planShot.outH === expectedShotH
+    && planShot.width === planShot.outW / planShot.dpr && planShot.height === planShot.outH / planShot.dpr,
+    '截图输出尺寸只按战场尺寸 × 缩放 × 设备像素比四舍五入：' + planShot.outW + '×' + planShot.outH + '（不是含场外对象的更大画布）');
+  const shotPixels = await ev(async (ext) => {
+    const A = __tmw, plan = A.Render.capturePlan(A.scene()), r = await A.Render.renderCapture(plan);
+    const ctx = r.canvas.getContext('2d');
+    const at = (mx, my, dx, dy) => Array.from(ctx.getImageData(Math.round(mx * plan.scale * plan.dpr + (dx || 0)), Math.round(my * plan.scale * plan.dpr + (dy || 0)), 1, 1).data);
+    return { width: r.canvas.width, height: r.canvas.height, inside: at(200, 200), bottom: at(ext.w - 32, ext.h - 32),
+      nearRightEdge: at(ext.w - 6, 200) };
+  }, shotFix.ext);
+  check(shotPixels.width === planShot.outW && shotPixels.height === planShot.outH && shotPixels.inside[1] > 200 && shotPixels.inside[2] < 60,
+    '截图实际画布与计划尺寸一致，并正常包含战场左上方的场内棋子');
+  check(shotPixels.bottom[1] > 180 && shotPixels.bottom[2] > 180, '战场右下角的地形仍完整出现在截图中，说明画面覆盖整个战场');
+  check(shotPixels.nearRightEdge[0] === 32 && shotPixels.nearRightEdge[1] === 36 && shotPixels.nearRightEdge[2] === 46,
+    '紧靠右边界处的场外棋子和形状像素没有进入截图，边缘只有战场背景');
+  const offStillInEditor = await ev(id => {
+    const A = __tmw, t = A.findToken(id), hit = A.hitTest(t.base.x, t.base.y);
+    return !!(hit && hit.type === 'token' && hit.id === id);
+  }, shotFix.outside);
+  check(!!offStillInEditor, '截图裁剪只作用于输出图片：主画布仍可看到、点击和移回战场外对象');
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

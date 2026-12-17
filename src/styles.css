@@ -52,6 +52,10 @@ button { cursor: pointer; }
 .section { padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .section-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-weight: 600; color: #fff; }
 .section-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+/* 右侧对象操作较多时只让按钮换行，标题始终占一行并与首行按钮顶端对齐，不能被 flex 压成竖排单字。 */
+#right .section-title { align-items: flex-start; }
+#right .section-title > span:first-child { flex: 0 0 auto; white-space: nowrap; line-height: 22px; }
+#right .section-actions { flex: 1 1 auto; min-width: 0; }
 .row { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 8px; flex-wrap: wrap; }
 .row:last-child { margin-bottom: 0; }
 .row > .btn { flex: 1; }

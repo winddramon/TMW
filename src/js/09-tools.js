@@ -53,7 +53,7 @@ Tools.register({
       const items = App.selectedItems().map(function (it) {
         return { type: it.type, id: it.id, before: U.clone(it.item) };
       });
-      const blocked = items.some(function (it) { return it.type === 'token' && it.before.base.locked; }) ? '所选对象中有锁定的棋子，整组不能移动' : null;
+      const blocked = items.some(function (it) { return App.itemLocked(it.type, it.before); }) ? '所选对象中有锁定的对象，整组不能移动' : null;
       Tools.state = { drag: { items: items, anchorType: hit.type, anchorId: hit.id, mx: p.mx, my: p.my, sx: p.sx, sy: p.sy,
         moved: false, blocked: blocked, notified: false, collapseOnClick: collapseOnClick } };
     } else {
@@ -107,7 +107,8 @@ Tools.register({
       Render.requestDraw();
     } else {
       const hit = App.hitTest(p.mx, p.my);
-      Render.canvas.style.cursor = hit ? (hit.type === 'token' && App.findToken(hit.id).base.locked ? 'not-allowed' : 'move') : 'default';
+      const hitItem = hit && (hit.type === 'token' ? App.findToken(hit.id) : App.findShape(hit.id));
+      Render.canvas.style.cursor = hit ? (hitItem && App.itemLocked(hit.type, hitItem) ? 'not-allowed' : 'move') : 'default';
     }
   },
   up: function () {

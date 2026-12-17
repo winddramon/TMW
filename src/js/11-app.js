@@ -69,7 +69,6 @@ App.hitTest = function (mx, my) {
     if (terrain ? scene.view.terrain === false : !scene.view.shapes) return null;
     const shapes = scene.shapes.filter(function (s) { return (s.kind === 'terrain') === terrain; }).sort(function (a, b) { return b.z - a.z; });
     for (const s of shapes) {
-      if (!s.visible) continue;
       const geo = Shapes.resolve(App.project(), s);
       if (!geo) continue;
       const g = scene.grid;
@@ -115,6 +114,9 @@ App.setSelection = function (items, opts) {
 App.isSelected = function (type, id) {
   return (App.state.selected || []).some(function (it) { return it.type === type && it.id === id; });
 };
+App.itemLocked = function (type, item) {
+  return !!item && (type === 'token' ? !!item.base.locked : !!item.locked);
+};
 App.selectedItems = function () {
   return (App.state.selected || []).map(function (it) {
     return { type: it.type, id: it.id, item: it.type === 'token' ? App.findToken(it.id) : App.findShape(it.id) };
@@ -157,8 +159,8 @@ App.marqueeSelects = function (ref) {
   }
   const s = App.findShape(ref.id);
   if (!s || !f) return false;
-  if (s.kind === 'terrain') return !!(f.terrain && scene.view.terrain !== false && s.visible);
-  return !!(f.area && scene.view.shapes && s.visible);
+  if (s.kind === 'terrain') return !!(f.terrain && scene.view.terrain !== false);
+  return !!(f.area && scene.view.shapes);
 };
 App.marqueeHits = function (rect) {
   const scene = App.scene(), out = [];

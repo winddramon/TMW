@@ -58,6 +58,10 @@ button { cursor: pointer; }
 .section { padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .section-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-weight: 600; color: #fff; }
 .section-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+/* 右侧对象操作较多时只让按钮换行，标题始终占一行并与首行按钮顶端对齐，不能被 flex 压成竖排单字。 */
+#right .section-title { align-items: flex-start; }
+#right .section-title > span:first-child { flex: 0 0 auto; white-space: nowrap; line-height: 22px; }
+#right .section-actions { flex: 1 1 auto; min-width: 0; }
 .row { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 8px; flex-wrap: wrap; }
 .row:last-child { margin-bottom: 0; }
 .row > .btn { flex: 1; }
@@ -220,7 +224,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-reset-zoom" class="tb-btn">默认缩放</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例截取整个战场并复制到剪贴板（不含界面、选中框和工具预览）">截图</button>
+      <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
       <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.1 · 更新履历</button>
@@ -258,7 +262,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1（2026-12-17）\n--------------------------------\n\n· 地形纹理从 18 种扩充到 55 种，新增家具、陈设、覆盖物、隔断四组。\n· 墙体和门窗新增“立体”画法：只有南侧外露的一排画正面，其余画顶面，外露边加描边和投影。\n· 物件和覆盖物是透明底或镶边贴图，放置时默认不描边框。\n· 框选与整组编辑：可用可勾选类型的框选选择棋子、形状、地形，支持整组移动、创建副本、复制、剪切与粘贴；新增 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z 撤销重做。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n首个正式版本：单文件、离线可用的跑团地图工具。\n\n· 地图与场景：导入 / 替换地图、网格与场景范围、缩放平移、本地自动保存、工程导入导出。\n· 形状与地形：内置与自定义形状、90° 旋转、18 种像素纹理地形；填充与边框可设“无色”。\n· 棋子与角色卡：纯色 / 图片棋子、吸附与层级；角色卡自动识别名字及最大 HP / MP / SP，支持血条、死阈和按角色卡重设。\n· 数据表与先攻：直接编辑名称、先攻、生命 / 法力 / 精神的当前与最大值、状态备注；支持排序、清空先攻值、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、名称标签、整场截图、撤销 / 重做、快捷键。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，不再把正文或升级点数说明里的 HP / MP / SP 数字误读为属性。\n· 选中棋子后，数据表自动滚动到对应行时会避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1（2026-12-17）\n--------------------------------\n\n· 地形纹理从 18 种扩充到 55 种，新增家具、陈设、覆盖物、隔断四组。\n· 墙体和门窗新增“立体”画法：只有南侧外露的一排画正面，其余画顶面，外露边加描边和投影。\n· 物件和覆盖物是透明底或镶边贴图，放置时默认不描边框。\n· 框选与整组编辑：可用可勾选类型的框选选择棋子、形状、地形，支持整组移动、创建副本、复制、剪切与粘贴；新增 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z 撤销重做。\n· 形状和地形可锁定，去掉对象级显隐；截图只保留战场范围；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n首个正式版本：单文件、离线可用的跑团地图工具。\n\n· 地图与场景：导入 / 替换地图、网格与场景范围、缩放平移、本地自动保存、工程导入导出。\n· 形状与地形：内置与自定义形状、90° 旋转、18 种像素纹理地形；填充与边框可设“无色”。\n· 棋子与角色卡：纯色 / 图片棋子、吸附与层级；角色卡自动识别名字及最大 HP / MP / SP，支持血条、死阈和按角色卡重设。\n· 数据表与先攻：直接编辑名称、先攻、生命 / 法力 / 精神的当前与最大值、状态备注；支持排序、清空先攻值、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、名称标签、整场截图、撤销 / 重做、快捷键。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，不再把正文或升级点数说明里的 HP / MP / SP 数字误读为属性。\n· 选中棋子后，数据表自动滚动到对应行时会避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -970,7 +974,7 @@ Schema.newToken = function (o) {
 Schema.newShape = function (tpl, x, y, params, rotation) {
   return {
     id: U.uid('sh'), kind: 'area', templateId: tpl.id, name: tpl.name, x: x, y: y,
-    style: Schema.defaultStyle(), visible: true, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0,
+    style: Schema.defaultStyle(), locked: false, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0,
     rotation: Shapes.normRotation(rotation), params: params ? U.clone(params) : null, ext: {}
   };
 };
@@ -981,7 +985,7 @@ Schema.newTerrain = function (o) {
     id: U.uid('sh'), kind: 'terrain', templateId: null, name: o.name || '地形', x: o.x, y: o.y,
     style: Object.assign(Schema.defaultTerrainStyle(), { texture: o.texture || null, tint: o.tint || '#ffffff', fill: o.fill || '#8b9199' },
       o.fillOpacity === undefined ? null : { fillOpacity: o.fillOpacity }, o.border === undefined ? null : { border: o.border }),
-    visible: true, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0, rotation: 0, params: null,
+    locked: false, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0, rotation: 0, params: null,
     cells: o.cells.slice(), cols: o.cols, rows: o.rows, ext: {}
   };
 };
@@ -1091,7 +1095,8 @@ Schema.normalize = function (p) {
         if (sh.params === undefined) sh.params = null;
       }
       sh.rotation = Shapes.normRotation(sh.rotation);   // 旧工程没有这个字段，按 0 处理
-      sh.visible = sh.visible !== false;
+      delete sh.visible;   // 形状和地形不支持对象级隐藏；旧工程遗留的 visible 字段在归一化时移除
+      sh.locked = !!sh.locked;   // 旧工程没有锁定字段：默认不锁定
       if (sh.snap === 'edge') sh.snap = 'vertex';   // “格子边缘”只对棋子有意义；形状以左上角为基准，等同于网格交点
       sh.snap = Grid.normalizeSnap(sh.snap, Grid.DEFAULT_SHAPE_SNAP);
       if (!U.isNum(sh.z)) sh.z = 0;
@@ -2584,6 +2589,12 @@ Render.draw = function (opts) {
   ctx.save();
   ctx.translate(c.tx, c.ty);
   ctx.scale(c.scale, c.scale);
+  // 截图只保留战场范围：在统一变换后裁剪，战场外对象不会因画布取整而漏进边缘像素。
+  if (opts && opts.clipExtent) {
+    ctx.beginPath();
+    ctx.rect(ext.x, ext.y, ext.w, ext.h);
+    ctx.clip();
+  }
 
   // 图层 1：地图底层
   ctx.fillStyle = scene.background;
@@ -2628,41 +2639,15 @@ Render.draw = function (opts) {
 };
 
 // ---------- 整场截图：离屏重绘 ----------
-// 不调用系统截图：把同一套场景渲染逻辑画到一张离屏 canvas 上。范围 = 场景范围 + 当前可见的形状/地形/棋子，
-// 输出尺寸 = 范围 × 当前缩放比例(Render.cam.scale) × devicePixelRatio。左右面板、数据表等 DOM 界面天然不会入镜。
-Render.SHOT_MARGIN = 8;                     // 四周留白（屏幕逻辑像素）
+// 不调用系统截图：把同一套场景渲染逻辑画到一张离屏 canvas 上。范围严格等于战场尺寸，
+// 输出尺寸 = 战场尺寸 × 当前缩放比例(Render.cam.scale) × devicePixelRatio，按设备像素四舍五入。左右面板、数据表等 DOM 界面天然不会入镜。
 Render.SHOT_MAX_DIM = 16384;                // 单边像素上限
 Render.SHOT_MAX_PIXELS = 64 * 1000 * 1000;  // 总像素上限，避免超大画布耗尽内存
 
-// 当前显示状态下要摄入的全部场景内容范围（地图坐标，未含外边距）
+// 战场范围（地图坐标）：只由场景宽高和网格尺寸决定，不因对象移到战场外而扩大。
 Render.contentBounds = function (scene) {
-  const g = scene.grid, ext = App.worldExtent(scene), s = Render.cam.scale, px = 1 / s;
-  let minX = ext.x, minY = ext.y, maxX = ext.x + ext.w, maxY = ext.y + ext.h;
-  const add = function (x0, y0, x1, y1) {
-    if (x0 < minX) minX = x0; if (y0 < minY) minY = y0;
-    if (x1 > maxX) maxX = x1; if (y1 > maxY) maxY = y1;
-  };
-  const addShapes = function (terrain) {
-    if (terrain ? scene.view.terrain === false : !scene.view.shapes) return;
-    scene.shapes.forEach(function (sh) {
-      if ((sh.kind === 'terrain') !== terrain || !sh.visible) return;
-      const geo = Shapes.resolve(App.project(), sh);
-      if (!geo) return;
-      const ox = g.offsetX + sh.x, oy = g.offsetY + sh.y, b = geo.bounds;
-      const m = ((sh.style.border ? Math.max(1, sh.style.borderWidth || 2) : 0) / 2 + 1.5) * px;
-      add(ox + b.minX * g.size - m, oy + b.minY * g.size - m, ox + (b.maxX + 1) * g.size + m, oy + (b.maxY + 1) * g.size + m);
-    });
-  };
-  addShapes(true); addShapes(false);
-  if (scene.view.tokens) {
-    scene.tokens.forEach(function (t) {
-      if (!t.base.visible) return;
-      const r = App.tokenRadius(scene, t), b = t.base;
-      // 棋子本体之外还有名称标签、血条和死阈条：水平各留 128、上 24、下 32 个屏幕像素，保证不被截断
-      add(b.x - r - 128 * px, b.y - r - 24 * px, b.x + r + 128 * px, b.y + r + 32 * px);
-    });
-  }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  const ext = App.worldExtent(scene);
+  return { x: ext.x, y: ext.y, w: ext.w, h: ext.h };
 };
 
 // 生成截图计划（纯计算，不分配大画布）：按按下按钮时的缩放比例确定边界和输出像素尺寸
@@ -2671,10 +2656,9 @@ Render.capturePlan = function (scene) {
   if (!scene) throw new Error('没有可截图的场景');
   const scale = Render.cam.scale, dpr = Render.dpr || 1;
   if (!(scale > 0)) throw new Error('当前缩放比例无效');
-  const b = Render.contentBounds(scene), m = Render.SHOT_MARGIN / scale;
-  const bounds = { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m };
-  const width = Math.max(1, Math.ceil(bounds.w * scale)), height = Math.max(1, Math.ceil(bounds.h * scale));
-  const outW = Math.max(1, Math.round(width * dpr)), outH = Math.max(1, Math.round(height * dpr));
+  const bounds = Render.contentBounds(scene);
+  const outW = Math.max(1, Math.round(bounds.w * scale * dpr)), outH = Math.max(1, Math.round(bounds.h * scale * dpr));
+  const width = outW / dpr, height = outH / dpr;   // 离屏画布的逻辑尺寸必须与设备像素数严格对应
   if (outW > Render.SHOT_MAX_DIM || outH > Render.SHOT_MAX_DIM || outW * outH > Render.SHOT_MAX_PIXELS) {
     throw new Error('当前缩放比例下截图尺寸为 ' + outW + '×' + outH + ' 像素，超过单张上限（单边 ' + Render.SHOT_MAX_DIM + ' 像素或总计 ' + (Render.SHOT_MAX_PIXELS / 10000) + ' 万像素）。请先缩小地图或改用“适应窗口”后再试');
   }
@@ -2718,7 +2702,7 @@ Render.renderCapture = async function (plan) {
     Render.ctx = ctx; Render.width = plan.width; Render.height = plan.height;
     Render.cam = { scale: plan.scale, tx: -plan.bounds.x * plan.scale, ty: -plan.bounds.y * plan.scale };
     Textures.patterns = new Map();   // CanvasPattern 与创建它的上下文绑定：截图用独立缓存
-    Render.draw({ clean: true });
+    Render.draw({ clean: true, clipExtent: true });
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-over';
@@ -2743,7 +2727,7 @@ function drawToolOverlay(layer, scene) {
 function drawShapeLayer(scene, terrain) {
   if (terrain ? scene.view.terrain === false : !scene.view.shapes) return;
   scene.shapes.filter(function (s) { return (s.kind === 'terrain') === terrain; }).sort(function (a, b) { return a.z - b.z; }).forEach(function (s) {
-    if (s.visible) drawShape(scene, s, false);
+    drawShape(scene, s, false);
   });
 }
 
@@ -3125,9 +3109,13 @@ function drawSelection(scene) {
         ctx.moveTo(ox + E[i] * g, oy + E[i + 1] * g);
         ctx.lineTo(ox + E[i + 2] * g, oy + E[i + 3] * g);
       }
-      ctx.lineCap = 'square'; ctx.lineWidth = 3 * px; ctx.strokeStyle = '#ffd166'; ctx.stroke();
+      ctx.lineCap = 'square'; ctx.lineWidth = 3 * px;
+      if (s.locked) ctx.setLineDash([6 * px, 4 * px]);
+      ctx.strokeStyle = s.locked ? '#c3cbd8' : '#ffd166';
+      ctx.stroke();
       const b = geo.bounds;
-      ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px; ctx.strokeStyle = 'rgba(255,209,102,0.85)';
+      ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px;
+      ctx.strokeStyle = s.locked ? 'rgba(195,203,216,0.85)' : 'rgba(255,209,102,0.85)';
       ctx.strokeRect(ox + b.minX * g - 5 * px, oy + b.minY * g - 5 * px, (b.maxX - b.minX + 1) * g + 10 * px, (b.maxY - b.minY + 1) * g + 10 * px);
     }
     ctx.restore();
@@ -3228,7 +3216,7 @@ Tools.register({
       const items = App.selectedItems().map(function (it) {
         return { type: it.type, id: it.id, before: U.clone(it.item) };
       });
-      const blocked = items.some(function (it) { return it.type === 'token' && it.before.base.locked; }) ? '所选对象中有锁定的棋子，整组不能移动' : null;
+      const blocked = items.some(function (it) { return App.itemLocked(it.type, it.before); }) ? '所选对象中有锁定的对象，整组不能移动' : null;
       Tools.state = { drag: { items: items, anchorType: hit.type, anchorId: hit.id, mx: p.mx, my: p.my, sx: p.sx, sy: p.sy,
         moved: false, blocked: blocked, notified: false, collapseOnClick: collapseOnClick } };
     } else {
@@ -3282,7 +3270,8 @@ Tools.register({
       Render.requestDraw();
     } else {
       const hit = App.hitTest(p.mx, p.my);
-      Render.canvas.style.cursor = hit ? (hit.type === 'token' && App.findToken(hit.id).base.locked ? 'not-allowed' : 'move') : 'default';
+      const hitItem = hit && (hit.type === 'token' ? App.findToken(hit.id) : App.findShape(hit.id));
+      Render.canvas.style.cursor = hit ? (hitItem && App.itemLocked(hit.type, hitItem) ? 'not-allowed' : 'move') : 'default';
     }
   },
   up: function () {
@@ -4587,7 +4576,6 @@ App.hitTest = function (mx, my) {
     if (terrain ? scene.view.terrain === false : !scene.view.shapes) return null;
     const shapes = scene.shapes.filter(function (s) { return (s.kind === 'terrain') === terrain; }).sort(function (a, b) { return b.z - a.z; });
     for (const s of shapes) {
-      if (!s.visible) continue;
       const geo = Shapes.resolve(App.project(), s);
       if (!geo) continue;
       const g = scene.grid;
@@ -4633,6 +4621,9 @@ App.setSelection = function (items, opts) {
 App.isSelected = function (type, id) {
   return (App.state.selected || []).some(function (it) { return it.type === type && it.id === id; });
 };
+App.itemLocked = function (type, item) {
+  return !!item && (type === 'token' ? !!item.base.locked : !!item.locked);
+};
 App.selectedItems = function () {
   return (App.state.selected || []).map(function (it) {
     return { type: it.type, id: it.id, item: it.type === 'token' ? App.findToken(it.id) : App.findShape(it.id) };
@@ -4675,8 +4666,8 @@ App.marqueeSelects = function (ref) {
   }
   const s = App.findShape(ref.id);
   if (!s || !f) return false;
-  if (s.kind === 'terrain') return !!(f.terrain && scene.view.terrain !== false && s.visible);
-  return !!(f.area && scene.view.shapes && s.visible);
+  if (s.kind === 'terrain') return !!(f.terrain && scene.view.terrain !== false);
+  return !!(f.area && scene.view.shapes);
 };
 App.marqueeHits = function (rect) {
   const scene = App.scene(), out = [];
@@ -5667,7 +5658,7 @@ function renderMultiSelection(selected) {
   return [
     section('选区', actions,
       h('div', {id:'multi-selection-summary', style:{marginBottom:'8px'}}, '已选 ' + selected.length + ' 个对象：' + parts.join('、')),
-      h('div', {class:'muted small-text'}, '整组移动时以鼠标抓住的对象为吸附基准；只要组内有锁定棋子，整组不会移动。')),
+      h('div', {class:'muted small-text'}, '整组移动时以鼠标抓住的对象为吸附基准；只要组内有锁定的对象，整组不会移动。')),
     section('剪贴板与快捷键', null,
       h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+C 复制、Ctrl+X 剪切、Ctrl+V 粘贴、Ctrl+D 创建副本。'),
       h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+Z 撤销、Ctrl+Y 或 Ctrl+Shift+Z 重做。'),
@@ -6010,8 +6001,8 @@ function renderShapePanel(scene, s) {
     row(labeled('吸附', selectInput(s.snap, Grid.SNAP_MODES, function (v) { set({ snap: v }, '修改吸附', { left: false }); }))),
     h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, '以形状左上角对齐所选位置'),
     h('div', {style:{marginBottom:'8px'}},
-      checkbox('显示边框', st.border, function (v) { set({ style: { border: v } }, '修改边框显示', { left: false }); }),
-      checkbox('显示', s.visible, function (v) { set({ visible: v }, v ? '显示形状' : '隐藏形状', { left: false }); })),
+      checkbox('锁定', s.locked, function (v) { set({ locked: v }, v ? '锁定' + word : '解除锁定', { left: false }); }),
+      checkbox('显示边框', st.border, function (v) { set({ style: { border: v } }, '修改边框显示', { left: false }); })),
     row(btn('置顶', function () { Actions.reorder('shape', id, 'front'); }, {cls:'small'}),
         btn('上移', function () { Actions.reorder('shape', id, 'up'); }, {cls:'small'}),
         btn('下移', function () { Actions.reorder('shape', id, 'down'); }, {cls:'small'}),
@@ -6146,7 +6137,7 @@ UI.copyPngToClipboard = async function (blob) {
   }
   await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
 };
-// 整场截图：用离屏 canvas 按当前缩放比例重绘全部场景内容，再以 PNG 写入剪贴板。
+// 整场截图：用离屏 canvas 按当前缩放比例重绘战场范围内的内容，再以 PNG 写入剪贴板。战场外对象不进入画面。
 // 不依赖系统截图，因此不受侧栏/数据表遮挡和窗口视口大小影响。
 UI.copyScreenshot = async function () {
   if (UI._shooting) { UI.toast('正在生成截图，请稍候…'); return null; }
@@ -6169,7 +6160,7 @@ UI.copyScreenshot = async function () {
     UI.lastShot = result;
     try {
       await UI.copyPngToClipboard(result.blob);
-      UI.toast('已复制整场战斗截图到剪贴板（' + plan.outW + '×' + plan.outH + ' 像素，缩放 ' + Math.round(plan.scale * 100) + '%）', 'ok', 4500);
+      UI.toast('已复制整场战斗截图到剪贴板（仅战场范围，' + plan.outW + '×' + plan.outH + ' 像素，缩放 ' + Math.round(plan.scale * 100) + '%）', 'ok', 4500);
     } catch (err) {
       console.warn('[screenshot] 写入剪贴板失败：', err);
       UI.showShotFallback(result, err);
@@ -6199,7 +6190,7 @@ UI.showShotFallback = function (result, err) {
   UI.modal({
     title: '截图已生成，但未能自动复制', width: '760px',
     content: h('div', null,
-      h('div', {class:'muted small-text'}, '已按当前缩放生成 ' + plan.outW + '×' + plan.outH + ' 像素的整场截图。浏览器未允许写入剪贴板：' + (err && err.message ? err.message : err) + '。可以右键或长按下方图片复制，或点击“重试复制”/“下载 PNG”。'),
+      h('div', {class:'muted small-text'}, '已按当前缩放生成 ' + plan.outW + '×' + plan.outH + ' 像素的战场范围截图。浏览器未允许写入剪贴板：' + (err && err.message ? err.message : err) + '。可以右键或长按下方图片复制，或点击“重试复制”/“下载 PNG”。'),
       h('img', {class:'shot-preview', src:url, alt:'整场战斗截图'})),
     actions: [{label:'关闭'}, {label:'重试复制', onClick:retry}, {label:'下载 PNG', kind:'primary', onClick:download}],
     onClose: release
@@ -6379,7 +6370,7 @@ UI.buildMenu = function (hit) {
       {label:'剪切', action: function () { Clipboard.cutSelection(); }},
       {sep: true},
       {label:'旋转' + word, action: function () { Actions.rotateShape(s.id); }},
-      {label: s.visible ? '隐藏' + word : '显示' + word, action: function () { Actions.updateShape(s.id, {visible: !s.visible}, s.visible ? '隐藏' + word : '显示' + word); }},
+      {label: s.locked ? '解除锁定' : '锁定' + word, action: function () { Actions.updateShape(s.id, {locked: !s.locked}, s.locked ? '解除锁定' : '锁定' + word); }},
       {sep: true},
       {label:'置于顶层', action: function () { Actions.reorder('shape', s.id, 'front'); }},
       {label:'上移一层', action: function () { Actions.reorder('shape', s.id, 'up'); }},

@@ -108,6 +108,12 @@ Render.draw = function (opts) {
   ctx.save();
   ctx.translate(c.tx, c.ty);
   ctx.scale(c.scale, c.scale);
+  // 截图只保留战场范围：在统一变换后裁剪，战场外对象不会因画布取整而漏进边缘像素。
+  if (opts && opts.clipExtent) {
+    ctx.beginPath();
+    ctx.rect(ext.x, ext.y, ext.w, ext.h);
+    ctx.clip();
+  }
 
   // 图层 1：地图底层
   ctx.fillStyle = scene.background;
@@ -152,41 +158,15 @@ Render.draw = function (opts) {
 };
 
 // ---------- 整场截图：离屏重绘 ----------
-// 不调用系统截图：把同一套场景渲染逻辑画到一张离屏 canvas 上。范围 = 场景范围 + 当前可见的形状/地形/棋子，
-// 输出尺寸 = 范围 × 当前缩放比例(Render.cam.scale) × devicePixelRatio。左右面板、数据表等 DOM 界面天然不会入镜。
-Render.SHOT_MARGIN = 8;                     // 四周留白（屏幕逻辑像素）
+// 不调用系统截图：把同一套场景渲染逻辑画到一张离屏 canvas 上。范围严格等于战场尺寸，
+// 输出尺寸 = 战场尺寸 × 当前缩放比例(Render.cam.scale) × devicePixelRatio，按设备像素四舍五入。左右面板、数据表等 DOM 界面天然不会入镜。
 Render.SHOT_MAX_DIM = 16384;                // 单边像素上限
 Render.SHOT_MAX_PIXELS = 64 * 1000 * 1000;  // 总像素上限，避免超大画布耗尽内存
 
-// 当前显示状态下要摄入的全部场景内容范围（地图坐标，未含外边距）
+// 战场范围（地图坐标）：只由场景宽高和网格尺寸决定，不因对象移到战场外而扩大。
 Render.contentBounds = function (scene) {
-  const g = scene.grid, ext = App.worldExtent(scene), s = Render.cam.scale, px = 1 / s;
-  let minX = ext.x, minY = ext.y, maxX = ext.x + ext.w, maxY = ext.y + ext.h;
-  const add = function (x0, y0, x1, y1) {
-    if (x0 < minX) minX = x0; if (y0 < minY) minY = y0;
-    if (x1 > maxX) maxX = x1; if (y1 > maxY) maxY = y1;
-  };
-  const addShapes = function (terrain) {
-    if (terrain ? scene.view.terrain === false : !scene.view.shapes) return;
-    scene.shapes.forEach(function (sh) {
-      if ((sh.kind === 'terrain') !== terrain || !sh.visible) return;
-      const geo = Shapes.resolve(App.project(), sh);
-      if (!geo) return;
-      const ox = g.offsetX + sh.x, oy = g.offsetY + sh.y, b = geo.bounds;
-      const m = ((sh.style.border ? Math.max(1, sh.style.borderWidth || 2) : 0) / 2 + 1.5) * px;
-      add(ox + b.minX * g.size - m, oy + b.minY * g.size - m, ox + (b.maxX + 1) * g.size + m, oy + (b.maxY + 1) * g.size + m);
-    });
-  };
-  addShapes(true); addShapes(false);
-  if (scene.view.tokens) {
-    scene.tokens.forEach(function (t) {
-      if (!t.base.visible) return;
-      const r = App.tokenRadius(scene, t), b = t.base;
-      // 棋子本体之外还有名称标签、血条和死阈条：水平各留 128、上 24、下 32 个屏幕像素，保证不被截断
-      add(b.x - r - 128 * px, b.y - r - 24 * px, b.x + r + 128 * px, b.y + r + 32 * px);
-    });
-  }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  const ext = App.worldExtent(scene);
+  return { x: ext.x, y: ext.y, w: ext.w, h: ext.h };
 };
 
 // 生成截图计划（纯计算，不分配大画布）：按按下按钮时的缩放比例确定边界和输出像素尺寸
@@ -195,10 +175,9 @@ Render.capturePlan = function (scene) {
   if (!scene) throw new Error('没有可截图的场景');
   const scale = Render.cam.scale, dpr = Render.dpr || 1;
   if (!(scale > 0)) throw new Error('当前缩放比例无效');
-  const b = Render.contentBounds(scene), m = Render.SHOT_MARGIN / scale;
-  const bounds = { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m };
-  const width = Math.max(1, Math.ceil(bounds.w * scale)), height = Math.max(1, Math.ceil(bounds.h * scale));
-  const outW = Math.max(1, Math.round(width * dpr)), outH = Math.max(1, Math.round(height * dpr));
+  const bounds = Render.contentBounds(scene);
+  const outW = Math.max(1, Math.round(bounds.w * scale * dpr)), outH = Math.max(1, Math.round(bounds.h * scale * dpr));
+  const width = outW / dpr, height = outH / dpr;   // 离屏画布的逻辑尺寸必须与设备像素数严格对应
   if (outW > Render.SHOT_MAX_DIM || outH > Render.SHOT_MAX_DIM || outW * outH > Render.SHOT_MAX_PIXELS) {
     throw new Error('当前缩放比例下截图尺寸为 ' + outW + '×' + outH + ' 像素，超过单张上限（单边 ' + Render.SHOT_MAX_DIM + ' 像素或总计 ' + (Render.SHOT_MAX_PIXELS / 10000) + ' 万像素）。请先缩小地图或改用“适应窗口”后再试');
   }
@@ -242,7 +221,7 @@ Render.renderCapture = async function (plan) {
     Render.ctx = ctx; Render.width = plan.width; Render.height = plan.height;
     Render.cam = { scale: plan.scale, tx: -plan.bounds.x * plan.scale, ty: -plan.bounds.y * plan.scale };
     Textures.patterns = new Map();   // CanvasPattern 与创建它的上下文绑定：截图用独立缓存
-    Render.draw({ clean: true });
+    Render.draw({ clean: true, clipExtent: true });
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-over';
@@ -267,7 +246,7 @@ function drawToolOverlay(layer, scene) {
 function drawShapeLayer(scene, terrain) {
   if (terrain ? scene.view.terrain === false : !scene.view.shapes) return;
   scene.shapes.filter(function (s) { return (s.kind === 'terrain') === terrain; }).sort(function (a, b) { return a.z - b.z; }).forEach(function (s) {
-    if (s.visible) drawShape(scene, s, false);
+    drawShape(scene, s, false);
   });
 }
 
@@ -649,9 +628,13 @@ function drawSelection(scene) {
         ctx.moveTo(ox + E[i] * g, oy + E[i + 1] * g);
         ctx.lineTo(ox + E[i + 2] * g, oy + E[i + 3] * g);
       }
-      ctx.lineCap = 'square'; ctx.lineWidth = 3 * px; ctx.strokeStyle = '#ffd166'; ctx.stroke();
+      ctx.lineCap = 'square'; ctx.lineWidth = 3 * px;
+      if (s.locked) ctx.setLineDash([6 * px, 4 * px]);
+      ctx.strokeStyle = s.locked ? '#c3cbd8' : '#ffd166';
+      ctx.stroke();
       const b = geo.bounds;
-      ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px; ctx.strokeStyle = 'rgba(255,209,102,0.85)';
+      ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px;
+      ctx.strokeStyle = s.locked ? 'rgba(195,203,216,0.85)' : 'rgba(255,209,102,0.85)';
       ctx.strokeRect(ox + b.minX * g - 5 * px, oy + b.minY * g - 5 * px, (b.maxX - b.minX + 1) * g + 10 * px, (b.maxY - b.minY + 1) * g + 10 * px);
     }
     ctx.restore();

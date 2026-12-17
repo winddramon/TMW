@@ -1721,8 +1721,9 @@ let browser = null;
   const shotView = await ev(() => { const A = __tmw, c = A.Render.cam; return { w: A.Render.width, h: A.Render.height, xMax: (A.Render.width - c.tx) / c.scale, yMax: (A.Render.height - c.ty) / c.scale, sel: A.state.selection && A.state.selection.id }; });
   check(shotView.xMax < 1200 && shotView.yMax < 900 && shotView.sel === exportIds[0], '当前视口只显示战场左上部分（右下角 1200,900 在视口外），且已选中一枚棋子');
   const shotPlan = await ev(() => { __tmw.UI.lastShot = null; return __tmw.Render.capturePlan(__tmw.scene()); });
-  check(shotPlan.scale === 0.8 && shotPlan.width === 1040 && shotPlan.height === 784 && shotPlan.outW === Math.round(shotPlan.width * shotPlan.dpr) && shotPlan.outH === Math.round(shotPlan.height * shotPlan.dpr),
-    '截图计划按当前 80% 比例输出整场 1280×960 战场加 8px 留白：' + shotPlan.outW + '×' + shotPlan.outH);
+  check(shotPlan.scale === 0.8 && shotPlan.bounds.x === 0 && shotPlan.bounds.y === 0 && shotPlan.bounds.w === 1280 && shotPlan.bounds.h === 960
+    && shotPlan.outW === 1024 && shotPlan.outH === 768 && shotPlan.width === shotPlan.outW / shotPlan.dpr && shotPlan.height === shotPlan.outH / shotPlan.dpr,
+    '截图计划按当前 80% 比例只输出 1280×960 战场本身，不再外扩留白：' + shotPlan.outW + '×' + shotPlan.outH);
   check(shotPlan.outW > shotView.w && shotPlan.outH > shotView.h, '截图尺寸大于当前画布视口，不被界面遮挡或窗口裁切');
   await page.locator('#btn-screenshot').click();
   await page.waitForFunction(() => !__tmw.UI._shooting && !!__tmw.UI.lastShot && __tmw.UI.lastShot.plan.scale === 0.8, null, { timeout: 20000 });

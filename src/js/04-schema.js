@@ -267,7 +267,7 @@ Schema.newToken = function (o) {
 Schema.newShape = function (tpl, x, y, params, rotation) {
   return {
     id: U.uid('sh'), kind: 'area', templateId: tpl.id, name: tpl.name, x: x, y: y,
-    style: Schema.defaultStyle(), visible: true, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0,
+    style: Schema.defaultStyle(), locked: false, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0,
     rotation: Shapes.normRotation(rotation), params: params ? U.clone(params) : null, ext: {}
   };
 };
@@ -278,7 +278,7 @@ Schema.newTerrain = function (o) {
     id: U.uid('sh'), kind: 'terrain', templateId: null, name: o.name || '地形', x: o.x, y: o.y,
     style: Object.assign(Schema.defaultTerrainStyle(), { texture: o.texture || null, tint: o.tint || '#ffffff', fill: o.fill || '#8b9199' },
       o.fillOpacity === undefined ? null : { fillOpacity: o.fillOpacity }, o.border === undefined ? null : { border: o.border }),
-    visible: true, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0, rotation: 0, params: null,
+    locked: false, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0, rotation: 0, params: null,
     cells: o.cells.slice(), cols: o.cols, rows: o.rows, ext: {}
   };
 };
@@ -388,7 +388,8 @@ Schema.normalize = function (p) {
         if (sh.params === undefined) sh.params = null;
       }
       sh.rotation = Shapes.normRotation(sh.rotation);   // 旧工程没有这个字段，按 0 处理
-      sh.visible = sh.visible !== false;
+      delete sh.visible;   // 形状和地形不支持对象级隐藏；旧工程遗留的 visible 字段在归一化时移除
+      sh.locked = !!sh.locked;   // 旧工程没有锁定字段：默认不锁定
       if (sh.snap === 'edge') sh.snap = 'vertex';   // “格子边缘”只对棋子有意义；形状以左上角为基准，等同于网格交点
       sh.snap = Grid.normalizeSnap(sh.snap, Grid.DEFAULT_SHAPE_SNAP);
       if (!U.isNum(sh.z)) sh.z = 0;
