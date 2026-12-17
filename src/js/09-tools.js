@@ -32,17 +32,36 @@ Tools.set = function (id) {
 
 Tools.register({
   id: 'select', label: '选择', cursor: 'default',
-  hint: '点击选中棋子或形状后可拖动；拖动空白处平移地图，滚轮缩放。',
-  down: function (p) {
+  hint: '点击选中棋子或形状，空白处拖动框选（可按住 Shift 追加），中键拖动平移；右侧勾选框选类型。',
+  down: function (p, ev) {
     const hit = App.hitTest(p.mx, p.my);
     if (hit) {
-      App.select(hit.type, hit.id, { source: 'canvas' });
-      const item = hit.type === 'token' ? App.findToken(hit.id) : App.findShape(hit.id);
-      if (!item || (hit.type === 'token' && item.base.locked)) { Tools.state = {}; return; }
-      Tools.state = { drag: { type: hit.type, id: hit.id, before: U.clone(item), sx: p.sx, sy: p.sy, mx: p.mx, my: p.my, moved: false } };
+      const base = App.state.selected.slice();
+      let collapseOnClick = false;
+      if (ev && ev.shiftKey) {
+        if (App.isSelected(hit.type, hit.id)) {
+          App.setSelection(base.filter(function (it) { return !(it.type === hit.type && it.id === hit.id); }), { source: 'canvas' });
+          Tools.state = {};
+          return;
+        }
+        App.setSelection(base.concat([hit]), { source: 'canvas' });
+      } else if (App.isSelected(hit.type, hit.id)) {
+        collapseOnClick = base.length > 1;
+      } else {
+        App.select(hit.type, hit.id, { source: 'canvas' });
+      }
+      const items = App.selectedItems().map(function (it) {
+        return { type: it.type, id: it.id, before: U.clone(it.item) };
+      });
+      const blocked = items.some(function (it) { return it.type === 'token' && it.before.base.locked; }) ? '所选对象中有锁定的棋子，整组不能移动' : null;
+      Tools.state = { drag: { items: items, anchorType: hit.type, anchorId: hit.id, mx: p.mx, my: p.my, sx: p.sx, sy: p.sy,
+        moved: false, blocked: blocked, notified: false, collapseOnClick: collapseOnClick } };
     } else {
-      App.select(null, null, { source: 'canvas' });
-      Tools.state = { pan: { sx: p.sx, sy: p.sy, tx: Render.cam.tx, ty: Render.cam.ty } };
+      const add = !!(ev && ev.shiftKey);
+      const prior = App.state.selected.slice();
+      if (!add) App.select(null, null, { source: 'canvas' });
+      Tools.state = { marquee: { sx: p.sx, sy: p.sy, mx: p.mx, my: p.my, curMx: p.mx, curMy: p.my, moved: false,
+        base: add ? prior : [], prior: prior } };
     }
   },
   move: function (p) {
@@ -51,24 +70,40 @@ Tools.register({
       const d = st.drag;
       if (!d.moved && Math.hypot(p.sx - d.sx, p.sy - d.sy) < 3) return;
       d.moved = true;
-      const dx = p.mx - d.mx, dy = p.my - d.my;
-      if (d.type === 'token') {
-        const t = App.findToken(d.id);
-        if (!t) return;
-        let nx = d.before.base.x + dx, ny = d.before.base.y + dy;
-        if (t.base.snap !== 'off') { const q = Grid.snapPoint(scene.grid, nx, ny, t.base.snap, t.base.sizeCells * scene.grid.size / 2); nx = q.x; ny = q.y; }
-        t.base.x = nx; t.base.y = ny;
-      } else {
-        const s = App.findShape(d.id);
-        if (!s) return;
-        let nx = d.before.x + dx, ny = d.before.y + dy;
-        if (s.snap !== 'off') { const q = Grid.snapPoint(scene.grid, nx, ny, s.snap); nx = q.x; ny = q.y; }
-        s.x = nx; s.y = ny;
+      if (d.blocked) {
+        if (!d.notified) { d.notified = true; UI.toast(d.blocked, 'warn'); }
+        return;
       }
+      // 以鼠标抓住的对象为整组基准，只吸附一次，其余对象应用同一个位移，保持组内相对布局。
+      const anchor = d.items.find(function (it) { return it.type === d.anchorType && it.id === d.anchorId; });
+      if (!anchor) return;
+      const dx = p.mx - d.mx, dy = p.my - d.my;
+      let nx = (anchor.type === 'token' ? anchor.before.base.x : anchor.before.x) + dx;
+      let ny = (anchor.type === 'token' ? anchor.before.base.y : anchor.before.y) + dy;
+      const snap = anchor.type === 'token' ? anchor.before.base.snap : anchor.before.snap;
+      if (snap !== 'off') {
+        const q = anchor.type === 'token'
+          ? Grid.snapPoint(scene.grid, nx, ny, snap, anchor.before.base.sizeCells * scene.grid.size / 2)
+          : Grid.snapPoint(scene.grid, nx, ny, snap);
+        nx = q.x; ny = q.y;
+      }
+      const gx = nx - (anchor.type === 'token' ? anchor.before.base.x : anchor.before.x);
+      const gy = ny - (anchor.type === 'token' ? anchor.before.base.y : anchor.before.y);
+      d.items.forEach(function (saved) {
+        const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);
+        if (!item) return;
+        if (saved.type === 'token') {
+          item.base.x = saved.before.base.x + gx; item.base.y = saved.before.base.y + gy;
+        } else {
+          item.x = saved.before.x + gx; item.y = saved.before.y + gy;
+        }
+      });
       Render.requestDraw();
-    } else if (st.pan) {
-      Render.cam.tx = st.pan.tx + (p.sx - st.pan.sx);
-      Render.cam.ty = st.pan.ty + (p.sy - st.pan.sy);
+    } else if (st.marquee) {
+      const mq = st.marquee;
+      if (!mq.moved && Math.hypot(p.sx - mq.sx, p.sy - mq.sy) < 3) return;
+      mq.moved = true;
+      mq.curMx = p.mx; mq.curMy = p.my;
       Render.requestDraw();
     } else {
       const hit = App.hitTest(p.mx, p.my);
@@ -79,21 +114,43 @@ Tools.register({
     const st = Tools.state;
     Tools.state = {};
     // 一次拖动只记为一次历史操作
-    if (st.drag && st.drag.moved) App.commitMove(st.drag.type, st.drag.id, st.drag.before);
+    if (st.drag && st.drag.moved && !st.drag.blocked) App.commitSelectionMove(st.drag);
+    else if (st.drag && !st.drag.moved && st.drag.collapseOnClick) App.select(st.drag.anchorType, st.drag.anchorId, { source: 'canvas' });
+    else if (st.marquee && st.marquee.moved) {
+      const m = st.marquee;
+      const hits = App.marqueeHits({ minX: Math.min(m.mx, m.curMx), maxX: Math.max(m.mx, m.curMx), minY: Math.min(m.my, m.curMy), maxY: Math.max(m.my, m.curMy) });
+      App.setSelection((m.base || []).concat(hits), { source: 'canvas' });
+    }
   },
   cancel: function () {
     const st = Tools.state;
     Tools.state = {};
-    if (st.drag && st.drag.moved) {
-      if (st.drag.type === 'token') {
-        const t = App.findToken(st.drag.id);
-        if (t) { t.base.x = st.drag.before.base.x; t.base.y = st.drag.before.base.y; }
-      } else {
-        const s = App.findShape(st.drag.id);
-        if (s) { s.x = st.drag.before.x; s.y = st.drag.before.y; }
-      }
+    if (st.drag && st.drag.moved && !st.drag.blocked) {
+      st.drag.items.forEach(function (saved) {
+        const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);
+        if (!item) return;
+        if (saved.type === 'token') { item.base.x = saved.before.base.x; item.base.y = saved.before.base.y; }
+        else { item.x = saved.before.x; item.y = saved.before.y; }
+      });
       Render.requestDraw();
+    } else if (st.marquee) {
+      App.setSelection(st.marquee.prior || [], { right: true });
     }
+  },
+  overlay: function () {
+    const mq = Tools.state.marquee;
+    if (!mq || !mq.moved) return;
+    const ctx = Render.ctx, px = 1 / Render.cam.scale;
+    const x = Math.min(mq.mx, mq.curMx), y = Math.min(mq.my, mq.curMy);
+    const w = Math.abs(mq.curMx - mq.mx), h = Math.abs(mq.curMy - mq.my);
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,209,102,0.12)';
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = px;
+    ctx.setLineDash([5 * px, 4 * px]);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
   }
 });
 

@@ -117,7 +117,13 @@ UI.renderToolOptions = function (force) {
   UI._optTool = id;
   const ui = App.state.ui;
   const kids = [h('span', {class:'hint'}, tool.label + '：' + (tool.hint || ''))];
-  if (id === 'fog') {
+  if (id === 'select') {
+    kids.push(h('span', {class:'muted'}, '框选类型：'));
+    [['token', '棋子'], ['area', '形状'], ['terrain', '地形']].forEach(function (entry) {
+      kids.push(h('label', {class:'check'}, h('input', {type:'checkbox', 'data-marquee-kind': entry[0], checked: !!ui.marqueeFilter[entry[0]],
+        onchange: function (ev) { ui.marqueeFilter[entry[0]] = ev.target.checked; }}), h('span', null, entry[1])));
+    });
+  } else if (id === 'fog') {
     const brushLabel = h('span', {class:'muted'}, '笔刷 ' + ui.fogBrush + ' 格');
     kids.push(
       btn('笔刷揭示', function () { ui.fogMode = 'reveal'; UI.renderToolOptions(true); }, {cls:'small' + (ui.fogMode === 'reveal' ? ' active' : '')}),
@@ -365,14 +371,44 @@ UI.renderLeft = function () {
 
 // ---------- 右侧面板：选中对象属性 / 场景设置 ----------
 UI.renderRight = function () {
-  const root = $('right'), scene = App.scene(), sel = App.state.selection;
+  const root = $('right'), scene = App.scene(), selected = App.selectedItems();
   if (!scene) { root.replaceChildren(); return; }
   let els;
-  if (sel && sel.type === 'token' && App.findToken(sel.id)) els = renderTokenPanel(scene, App.findToken(sel.id));
-  else if (sel && sel.type === 'shape' && App.findShape(sel.id)) els = renderShapePanel(scene, App.findShape(sel.id));
+  if (selected.length > 1) els = renderMultiSelection(selected);
+  else if (selected.length === 1 && selected[0].type === 'token') els = renderTokenPanel(scene, selected[0].item);
+  else if (selected.length === 1 && selected[0].type === 'shape') els = renderShapePanel(scene, selected[0].item);
   else els = renderScenePanel(scene);
   root.replaceChildren.apply(root, els);
 };
+
+function renderMultiSelection(selected) {
+  let tokens = 0, areas = 0, terrains = 0;
+  selected.forEach(function (x) {
+    if (x.type === 'token') tokens++;
+    else if (x.item.kind === 'terrain') terrains++;
+    else areas++;
+  });
+  const parts = [];
+  if (tokens) parts.push('棋子 ' + tokens);
+  if (areas) parts.push('形状 ' + areas);
+  if (terrains) parts.push('地形 ' + terrains);
+  const actions = [
+    btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制所选对象到应用内剪贴板（Ctrl+C）'}),
+    btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'把所选对象放入剪贴板并移除原对象（Ctrl+X）'}),
+    btn('创建副本', function () { Actions.createCopies(); }, {cls:'small', title:'立即向右下创建一批独立副本（Ctrl+D）'}),
+    btn('删除', function () { Actions.deleteSelection(); }, {cls:'small danger', title:'删除所有所选对象（Delete，可撤销）'})
+  ];
+  if (Clipboard.hasData()) actions.push(btn('粘贴', function () { Clipboard.paste(); }, {cls:'small', title:'粘贴剪贴板中的对象（Ctrl+V）'}));
+  return [
+    section('选区', actions,
+      h('div', {id:'multi-selection-summary', style:{marginBottom:'8px'}}, '已选 ' + selected.length + ' 个对象：' + parts.join('、')),
+      h('div', {class:'muted small-text'}, '整组移动时以鼠标抓住的对象为吸附基准；只要组内有锁定棋子，整组不会移动。')),
+    section('剪贴板与快捷键', null,
+      h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+C 复制、Ctrl+X 剪切、Ctrl+V 粘贴、Ctrl+D 创建副本。'),
+      h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+Z 撤销、Ctrl+Y 或 Ctrl+Shift+Z 重做。'),
+      h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, '剪贴板只保留在当前工程和本次页面会话中，不写入工程文件。'))
+  ];
+}
 
 function renderScenePanel(scene) {
   const p = App.project(), g = scene.grid, sid = scene.id;
@@ -442,7 +478,10 @@ function renderTokenPanel(scene, t) {
   const els = [];
 
   els.push(section('棋子',
-    [btn('复制', function () { Actions.duplicateToken(id); }, {cls:'small'}), btn('删除', function () { Actions.deleteToken(id); }, {cls:'small danger'})],
+    [btn('创建副本', function () { Actions.duplicateToken(id); }, {cls:'small', title:'立即向右下创建一个独立副本（Ctrl+D）'}),
+      btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制到应用内剪贴板（Ctrl+C）'}),
+      btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'剪切到剪贴板并移除原对象（Ctrl+X）'}),
+      btn('删除', function () { Actions.deleteToken(id); }, {cls:'small danger'})],
     row(labeled('名称', textInput(b.name, function (ev) { set('base', { name: ev.target.value }, '修改棋子名称'); })),
         labeled('缩写', textInput(b.abbr, function (ev) { set('base', { abbr: ev.target.value.slice(0, 3) }, '修改棋子缩写'); }, null, {maxlength: 3}), 'narrow')),
     row(labeled('尺寸（格）', numInput(b.sizeCells, function (ev) {
@@ -622,7 +661,10 @@ function renderShapePanel(scene, s) {
 
   els.push(section(word,
     [btn('旋转', function () { Actions.rotateShape(id); }, {cls:'small', title:'顺时针旋转 90°'}),
-     btn('复制', function () { Actions.duplicateShape(id); }, {cls:'small'}), btn('删除', function () { Actions.deleteShape(id); }, {cls:'small danger'})],
+     btn('创建副本', function () { Actions.duplicateShape(id); }, {cls:'small', title:'立即向右下创建一个独立副本（Ctrl+D）'}),
+     btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制到应用内剪贴板（Ctrl+C）'}),
+     btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'剪切到剪贴板并移除原对象（Ctrl+X）'}),
+     btn('删除', function () { Actions.deleteShape(id); }, {cls:'small danger'})],
     row(labeled('名称', textInput(s.name, function (ev) { set({ name: ev.target.value }, '修改' + word + '名称'); }))),
     h('div', {class:'muted small-text', style:{marginBottom: tpl && !tpl.builtIn ? '6px' : '0'}},
       (terrain ? '地形 · ' + (Textures.get(st.texture) || { name: '纯色' }).name + ' · ' + s.cols + '×' + s.rows + ' 格'
@@ -729,8 +771,6 @@ UI.renderTable = function () {
     btn('按角色卡全部重设', function () { UI.resetAllTokensByCard(); }, {id:'btn-reset-all-cards', cls:'small', disabled: rows.length === 0, title:'重新读取当前场景所有已绑定棋子的角色卡，重设名字、生命值、法力值、精神值和死阈（可撤销）'})
   );
   if (!expanded) { body.replaceChildren(); return; }
-  const sel = App.state.selection;
-  const selId = sel && sel.type === 'token' ? sel.id : null;
   const thead = h('thead', null, h('tr', null,
     h('th', {style:{width:'4.2%'}}, '#'),
     Schema.FIELDS.map(function (f) {
@@ -739,7 +779,7 @@ UI.renderTable = function () {
     }),
     h('th', {class:'sort', style:{width:'7%'}}, '排序'),
     h('th', {style:{width:'12.2%'}}, '操作')));
-  const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, t.id === selId); }));
+  const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, App.isSelected('token', t.id)); }));
   body.replaceChildren(h('table', {class:'data'}, thead, tbody));
 };
 
@@ -919,12 +959,12 @@ UI.revealTableRow = function (tr) {
 };
 // 地图与表格之间的选中联动
 UI.syncSelection = function (opts) {
-  const sel = App.state.selection;
-  const id = sel && sel.type === 'token' ? sel.id : null;
+  const primary = App.state.selection;
+  const revealId = primary && primary.type === 'token' ? primary.id : null;
   document.querySelectorAll('#bottom-body tr[data-id]').forEach(function (tr) {
-    const on = tr.getAttribute('data-id') === id;
+    const rid = tr.getAttribute('data-id'), on = App.isSelected('token', rid);
     tr.classList.toggle('selected', on);
-    if (on && opts && opts.source === 'canvas') UI.revealTableRow(tr);
+    if (on && opts && opts.source === 'canvas' && rid === revealId) UI.revealTableRow(tr);
   });
   if (!opts || opts.right !== false) UI.renderRight();
 };
@@ -1030,12 +1070,28 @@ UI.showMenu = function (x, y, items) {
 };
 UI.hideMenu = function () { $('menu-root').replaceChildren(); };
 
+function selectionMenuItems() {
+  const n = App.state.selected.length;
+  const items = [
+    {label:'创建副本', action: function () { Actions.createCopies(); }},
+    {label:'复制', action: function () { Clipboard.copySelection(); }},
+    {label:'剪切', action: function () { Clipboard.cutSelection(); }},
+    {sep: true},
+    {label:'删除所选对象（' + n + '）', danger: true, action: function () { Actions.deleteSelection(); }}
+  ];
+  if (Clipboard.hasData()) items.push({sep: true}, {label:'粘贴', action: function () { Clipboard.paste(); }});
+  return items;
+}
 UI.buildMenu = function (hit) {
+  if (hit && App.isSelected(hit.type, hit.id) && App.state.selected.length > 1) return selectionMenuItems();
   if (hit && hit.type === 'token') {
     const t = App.findToken(hit.id);
     if (!t) return [];
     return [
-      {label:'复制棋子', action: function () { Actions.duplicateToken(t.id); }},
+      {label:'创建副本', action: function () { Actions.duplicateToken(t.id); }},
+      {label:'复制', action: function () { Clipboard.copySelection(); }},
+      {label:'剪切', action: function () { Clipboard.cutSelection(); }},
+      {sep: true},
       {label: t.base.locked ? '解除锁定' : '锁定棋子', action: function () { Actions.updateToken(t.id, 'base', {locked: !t.base.locked}, t.base.locked ? '解除锁定' : '锁定棋子'); }},
       {label: t.base.visible ? '隐藏棋子' : '显示棋子', action: function () { Actions.updateToken(t.id, 'base', {visible: !t.base.visible}, t.base.visible ? '隐藏棋子' : '显示棋子'); }},
       {sep: true},
@@ -1053,7 +1109,10 @@ UI.buildMenu = function (hit) {
     const word = s.kind === 'terrain' ? '地形' : '形状';
     const tpl = Shapes.getTemplate(App.project(), s.templateId);
     const items = [
-      {label:'复制' + word, action: function () { Actions.duplicateShape(s.id); }},
+      {label:'创建副本', action: function () { Actions.duplicateShape(s.id); }},
+      {label:'复制', action: function () { Clipboard.copySelection(); }},
+      {label:'剪切', action: function () { Clipboard.cutSelection(); }},
+      {sep: true},
       {label:'旋转' + word, action: function () { Actions.rotateShape(s.id); }},
       {label: s.visible ? '隐藏' + word : '显示' + word, action: function () { Actions.updateShape(s.id, {visible: !s.visible}, s.visible ? '隐藏' + word : '显示' + word); }},
       {sep: true},
@@ -1066,10 +1125,12 @@ UI.buildMenu = function (hit) {
     items.push({sep: true}, {label:'删除' + word, danger: true, action: function () { Actions.deleteShape(s.id); }});
     return items;
   }
-  return [
+  const blank = [
     {label:'适应窗口', action: function () { Render.fit(); }},
     {label:'恢复默认缩放', action: function () { Render.resetZoom(); }}
   ];
+  if (Clipboard.hasData()) blank.push({sep: true}, {label:'粘贴', action: function () { Clipboard.paste(); }});
+  return blank;
 };
 
 // ---------- 自定义形状编辑器 ----------

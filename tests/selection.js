@@ -1,0 +1,559 @@
+// 多选框选、整组编辑和工程内剪贴板的交互验收测试。
+// 运行方式与 acceptance.js 相同；另需把 Playwright 的 NODE_PATH 指向安装位置。
+const { chromium } = require('playwright');
+const path = require('path');
+
+const FILE = 'file://' + path.resolve(__dirname, '../dist/tabletop-map-workbench.html');
+const ASSETS = path.resolve(__dirname, 'assets');
+let passed = 0;
+const check = (cond, msg) => {
+  if (!cond) throw new Error('断言失败：' + msg);
+  passed++;
+  console.log('  ✓ ' + msg);
+};
+const near = (a, b) => Math.abs(a - b) < 1e-7;
+const sortedIds = arr => arr.map(x => x.id).sort();
+const sameSet = (a, b) => a.length === b.length && a.slice().sort().every((v, i) => v === b.slice().sort()[i]);
+
+let browser = null;
+(async () => {
+  browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message));
+  const ev = (fn, arg) => page.evaluate(fn, arg);
+  const frames = () => ev(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const mapToPage = (mx, my) => ev(([mx, my]) => {
+    const r = document.getElementById('map-canvas').getBoundingClientRect();
+    const s = __tmw.Render.toScreen(mx, my);
+    return { x: r.left + s.x, y: r.top + s.y };
+  }, [mx, my]);
+  const clickMap = async (mx, my, opts) => { const p = await mapToPage(mx, my); await page.mouse.click(p.x, p.y, opts); };
+  const dragMap = async (x0, y0, x1, y1, steps) => {
+    steps = steps || 10;
+    const a = await mapToPage(x0, y0), b = await mapToPage(x1, y1);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    for (let i = 1; i <= steps; i++) await page.mouse.move(a.x + (b.x - a.x) * i / steps, a.y + (b.y - a.y) * i / steps);
+    await page.mouse.up();
+    await frames();
+  };
+  const setFilter = async (kind, want) => {
+    const cb = page.locator('#tool-options input[data-marquee-kind="' + kind + '"]');
+    if ((await cb.isChecked()) !== want) await cb.click();
+  };
+  const filterState = () => ev(() => Object.assign({}, __tmw.state.ui.marqueeFilter));
+  const info = () => ev(() => {
+    const A = __tmw, s = A.scene(), C = A.Clipboard;
+    return {
+      projectId: A.project().id, sceneId: s.id,
+      tokens: s.tokens.map(t => ({ id: t.id, name: t.base.name, x: t.base.x, y: t.base.y, z: t.base.z, locked: t.base.locked,
+        assetId: t.base.assetId, data: t.data, card: t.card, ext: t.ext })),
+      shapes: s.shapes.map(x => ({ id: x.id, kind: x.kind, name: x.name, x: x.x, y: x.y, z: x.z, templateId: x.templateId,
+        rotation: x.rotation, style: x.style, cells: x.cells, cols: x.cols, rows: x.rows, ext: x.ext })),
+      selected: A.state.selected.map(r => r.type + ':' + r.id), selectedCount: A.state.selected.length,
+      undo: A.History.undoStack.length, redo: A.History.redoStack.length, undoLabel: A.History.undoLabel(), redoLabel: A.History.redoLabel(),
+      clip: { has: C.hasData(), count: C.data ? C.data.tokens.length + C.data.shapes.length : 0, projectId: C.data && C.data.projectId,
+        pasteCount: C.pasteCount, cutPending: C.cutPending },
+      cam: { scale: A.Render.cam.scale, tx: A.Render.cam.tx, ty: A.Render.cam.ty },
+      toast: document.getElementById('toast-root').innerText
+    };
+  });
+  const findToken = (s, id) => s.tokens.find(t => t.id === id);
+  const findShape = (s, id) => s.shapes.find(x => x.id === id);
+  const tokenIdFromRef = x => x.type === 'token' ? x.id : null;
+  const shapeIdFromRef = x => x.type === 'shape' ? x.id : null;
+
+  await page.goto(FILE);
+  await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
+  await frames();
+  const fixture = await ev(() => {
+    const A = __tmw, a = A.actions;
+    a.addToken({ name: '甲', x: 160, y: 160, color: '#28a0b0' });
+    a.addToken({ name: '乙', x: 288, y: 160, color: '#d05a50' });
+    a.addToken({ name: '丙', x: 640, y: 160, color: '#8a70d0' });
+    const s = A.scene(), t1 = s.tokens[0], t2 = s.tokens[1];
+    a.bindCard(t1.id, '甲\nHP 20\nMP 5\nSP 3');
+    a.updateToken(t1.id, 'data', { status: '轻伤', note: '' }, '设置状态');
+    a.updateToken(t2.id, 'data', { status: '警戒', hpCurrent: 9, hpMax: 12 }, '设置状态');
+    a.addShape('tpl_builtin_square', { size: 1 }, 128, 256, 0);
+    const area = s.shapes[0];
+    a.updateShape(area.id, { rotation: 1, style: { fillOpacity: 0.6, borderColor: '#123456' } }, '设置形状');
+    a.addTerrain({ name: '水', x: 224, y: 256, cols: 1, rows: 1, texture: null, fill: '#2266aa' });
+    const terrain = s.shapes[1];
+    t1.ext.marker = { token: 1 };
+    t2.ext.marker = { token: 2 };
+    area.ext.marker = ['area'];
+    terrain.ext.marker = { terrain: true };
+    const ids = { t1: t1.id, t2: t2.id, t3: s.tokens[2].id, area: area.id, terrain: terrain.id, scene: s.id };
+    A.History.clear();
+    A.select(null, null, { source: 'canvas' });
+    A.changed();
+    return ids;
+  });
+  await page.click('#btn-fit');
+  await frames();
+  let st = await info();
+  check(st.tokens.length === 3 && st.shapes.length === 2, '测试夹具：3 枚棋子和 1 个形状、1 块地形');
+  check(st.undo === 0 && st.redo === 0 && st.selectedCount === 0, '夹具完成后清空历史和选区');
+
+  console.log('\n多选框选与类型筛选');
+  const defaults = await filterState();
+  const defaultBoxes = await ev(() => {
+    const read = k => document.querySelector('#tool-options input[data-marquee-kind="' + k + '"]').checked;
+    return [read('token'), read('area'), read('terrain')];
+  });
+  check(defaults.token && defaults.area && !defaults.terrain && defaultBoxes.join() === 'true,true,false',
+    '默认框选选项：棋子、形状勾选，地形不勾选');
+  const cam0 = st.cam;
+  await dragMap(100, 100, 360, 360);
+  st = await info();
+  check(st.undo === 0 && st.redo === 0, '框选不修改数据、不新增历史');
+  check(st.cam.tx === cam0.tx && st.cam.ty === cam0.ty && st.cam.scale === cam0.scale, '选择工具下空白左键拖动只框选，不再平移地图');
+  check(sameSet(st.selected, ['token:' + fixture.t1, 'token:' + fixture.t2, 'shape:' + fixture.area]),
+    '默认完整框住棋子和形状时只选中这两类，不选中地形');
+  check((await page.locator('#multi-selection-summary').innerText()) === '已选 3 个对象：棋子 2、形状 1', '多选右侧显示混合选区摘要');
+  check((await page.locator('#bottom-body tr.selected').count()) === 2 && await page.locator('#bottom-body tr.selected[data-id="' + fixture.t1 + '"]').count() === 1
+    && await page.locator('#bottom-body tr.selected[data-id="' + fixture.t2 + '"]').count() === 1, '数据表同时高亮多选中的全部棋子，且不高亮未选棋子');
+
+  await clickMap(160, 160, { button: 'right' });
+  const menu = page.locator('.ctx-menu');
+  await menu.waitFor();
+  const menuText = (await menu.innerText()).replace(/\s+/g, ' ');
+  check(menuText.includes('创建副本') && menuText.includes('复制') && menuText.includes('剪切') && menuText.includes('删除所选对象（3）'),
+    '在多选中的对象上右键保留整组选区，并提供整组操作：' + menuText);
+  await page.keyboard.press('Escape');
+  st = await info();
+  check((await page.locator('.ctx-menu').count()) === 0 && st.selectedCount === 3, '关闭右键菜单不会破坏框选结果');
+
+  await setFilter('terrain', true);
+  check((await info()).undo === 0, '勾选“地形”只是界面选项，不写历史');
+  await dragMap(100, 100, 360, 360);
+  st = await info();
+  check(sameSet(st.selected, ['token:' + fixture.t1, 'token:' + fixture.t2, 'shape:' + fixture.area, 'shape:' + fixture.terrain])
+    && (await page.locator('#multi-selection-summary').innerText()).includes('棋子 2、形状 1、地形 1'), '三类都勾选时，框选同时纳入地形');
+
+  await setFilter('area', false);
+  await setFilter('terrain', false);
+  await dragMap(100, 100, 360, 360);
+  check(sameSet((await info()).selected, ['token:' + fixture.t1, 'token:' + fixture.t2]), '只勾选棋子时只框选棋子');
+  await clickMap(256, 288);
+  st = await info();
+  check(st.selected.join() === 'shape:' + fixture.terrain && (await page.locator('#right .section-title > span:first-child').first().innerText()) === '地形',
+    '类型复选框只约束框选：取消勾选地形后仍可直接点击选中地形');
+  await setFilter('token', false);
+  await setFilter('area', true);
+  await dragMap(100, 100, 360, 360);
+  check((await info()).selected.join() === 'shape:' + fixture.area, '只勾选形状时只框选普通形状，不包含地形');
+  await setFilter('token', true);
+  await dragMap(100, 100, 360, 360);
+  check(sameSet((await info()).selected, ['token:' + fixture.t1, 'token:' + fixture.t2, 'shape:' + fixture.area]), '勾选棋子与形状时恢复默认的两类框选');
+
+  await clickMap(160, 160);
+  await page.keyboard.down('Shift');
+  await clickMap(288, 160);
+  await page.keyboard.up('Shift');
+  st = await info();
+  check(sameSet(st.selected, ['token:' + fixture.t1, 'token:' + fixture.t2]), 'Shift 点击未选对象追加到选区');
+  await page.keyboard.down('Shift');
+  await clickMap(160, 160);
+  await page.keyboard.up('Shift');
+  check((await info()).selected.join() === 'token:' + fixture.t2, 'Shift 点击已选对象将其从选区移除');
+  await clickMap(160, 160);
+  await page.keyboard.down('Shift');
+  await dragMap(100, 230, 210, 340);
+  await page.keyboard.up('Shift');
+  st = await info();
+  check(sameSet(st.selected, ['token:' + fixture.t1, 'shape:' + fixture.area]), 'Shift 在空白处框选会把命中的对象追加到原选区');
+
+  // Esc 取消框选：恢复开始前的选区，不移动地图
+  const cBefore = await info();
+  let a = await mapToPage(420, 480), b = await mapToPage(520, 580);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await frames();
+  st = await info();
+  check(sameSet(st.selected, cBefore.selected) && st.cam.tx === cBefore.cam.tx && st.cam.ty === cBefore.cam.ty && st.undo === cBefore.undo,
+    '框选中按 Esc 取消，恢复原选区且不产生历史或位移');
+
+  // 中键平移保持原功能
+  const mid0 = await info();
+  a = await mapToPage(420, 480); b = await mapToPage(470, 510);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  await page.mouse.up({ button: 'middle' });
+  await frames();
+  st = await info();
+  check(st.cam.tx !== mid0.cam.tx && st.cam.ty !== mid0.cam.ty && st.undo === mid0.undo, '中键拖动仍平移地图，且不进入历史');
+  await page.click('#btn-fit');
+  await frames();
+
+  console.log('\n整组移动、吸附、取消与锁定');
+  await dragMap(100, 100, 360, 360);
+  const move0 = await info();
+  await dragMap(160, 160, 224, 224);
+  let mv = await info();
+  check(findToken(mv, fixture.t1).x === 224 && findToken(mv, fixture.t1).y === 224
+    && findToken(mv, fixture.t2).x === 352 && findToken(mv, fixture.t2).y === 224
+    && findShape(mv, fixture.area).x === 192 && findShape(mv, fixture.area).y === 320, '整组拖动以抓取棋子的吸附位置为基准，所有对象应用同一 64 像素位移');
+  check(findToken(mv, fixture.t2).x - findToken(mv, fixture.t1).x === 128
+    && findShape(mv, fixture.area).x - findToken(mv, fixture.t1).x === -32
+    && findShape(mv, fixture.area).y - findToken(mv, fixture.t1).y === 96
+    && findShape(mv, fixture.area).rotation === 1 && mv.selectedCount === 3, '整组移动保持棋子和形状的相对位置、旋转和选区');
+  check(mv.undo === move0.undo + 1 && mv.undoLabel === '移动所选对象', '拖动松手后整组只记一条历史');
+
+  // 输入框内 Ctrl+Z 不触发应用撤销
+  const inputHist = await info();
+  const nameInput = page.locator('#bottom-body tr[data-id="' + fixture.t1 + '"] input[data-field="name"]');
+  await nameInput.focus();
+  await page.keyboard.press('Control+z');
+  check((await info()).undo === inputHist.undo && (await info()).redo === inputHist.redo, '焦点在文本输入框时 Ctrl+Z 不触发应用撤销');
+  await nameInput.blur();
+  await dragMap(100, 100, 420, 420);   // 表格输入框获得焦点会把选区缩成该行，重新框住已移动的整组继续测撤销
+
+  await page.keyboard.press('Control+z');
+  await frames();
+  st = await info();
+  check(findToken(st, fixture.t1).x === 160 && findToken(st, fixture.t2).x === 288 && findShape(st, fixture.area).x === 128 && st.undo === move0.undo && st.redo === move0.redo + 1,
+    'Ctrl+Z 一次撤销整组移动，所有对象回到原位');
+  await page.keyboard.press('Control+y');
+  st = await info();
+  check(findToken(st, fixture.t1).x === 224 && findToken(st, fixture.t2).x === 352 && findShape(st, fixture.area).y === 320, 'Ctrl+Y 重做整组移动');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+Shift+z');
+  st = await info();
+  check(findToken(st, fixture.t1).x === 224 && findToken(st, fixture.t2).x === 352 && findShape(st, fixture.area).y === 320, 'Ctrl+Shift+Z 也能重做整组移动');
+  await page.keyboard.press('Control+z');
+  await frames();
+  check(findToken(await info(), fixture.t1).x === 160, '再次撤销后恢复原位，准备取消拖动与锁定测试');
+
+  // Esc 取消正在进行的整组拖动
+  const can0 = await info();
+  a = await mapToPage(160, 160); b = await mapToPage(210, 210);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await frames();
+  st = await info();
+  check(findToken(st, fixture.t1).x === 160 && findToken(st, fixture.t2).x === 288 && findShape(st, fixture.area).x === 128
+    && st.undo === can0.undo && st.selectedCount === 3, '整组拖动中按 Esc 取消，所有对象原位恢复且不记历史');
+
+  await ev(id => __tmw.actions.updateToken(id, 'base', { locked: true }, '锁定棋子'), fixture.t2);
+  const lock0 = await info();
+  await dragMap(160, 160, 224, 224);
+  st = await info();
+  check(findToken(st, fixture.t1).x === 160 && findToken(st, fixture.t1).y === 160 && findToken(st, fixture.t2).x === 288 && findShape(st, fixture.area).x === 128
+    && st.undo === lock0.undo, '选区中有锁定棋子时整组不移动，其他成员也不单独移动');
+  check(st.toast.includes('锁定') && st.selectedCount === 3, '锁定阻止移动时提示原因，选区保留');
+  await ev(id => __tmw.actions.updateToken(id, 'base', { locked: false }, '解除锁定'), fixture.t2);
+  check((await info()).tokens.find(t => t.id === fixture.t2).locked === false, '解除锁定后可继续编辑');
+
+  console.log('\n创建副本与剪贴板复制、粘贴');
+  await ev(() => { __tmw.History.clear(); });
+  await dragMap(100, 100, 360, 360);
+  const dup0 = await info();
+  await page.keyboard.press('Control+d');
+  await frames();
+  let dup = await info();
+  const dupRefs = dup.selected, dupTokenIds = dupRefs.filter(r => r.startsWith('token:')).map(r => r.slice(6));
+  const dupShapeIds = dupRefs.filter(r => r.startsWith('shape:')).map(r => r.slice(6));
+  check(dup.tokens.length === 5 && dup.shapes.length === 3 && dupTokenIds.length === 2 && dupShapeIds.length === 1
+    && dupTokenIds.every(id => !dup0.tokens.some(t => t.id === id)) && dupShapeIds.every(id => !dup0.shapes.some(x => x.id === id)),
+    'Ctrl+D 立即为整组创建带新 ID 的副本，并只选中这批新对象');
+  check(dupTokenIds.every(id => id && findToken(dup, id).name.endsWith(' 副本')) && findShape(dup, dupShapeIds[0]).name.endsWith(' 副本'),
+    '“创建副本”仍给对象名称追加“ 副本”');
+  const origT1 = findToken(dup, fixture.t1), origT2 = findToken(dup, fixture.t2), origArea = findShape(dup, fixture.area);
+  const dT1 = findToken(dup, dupTokenIds[0]), dT2 = findToken(dup, dupTokenIds[1]), dArea = findShape(dup, dupShapeIds[0]);
+  check(dT1.x - origT1.x === 64 && dT1.y - origT1.y === 64 && dT2.x - origT2.x === 64 && dT2.y - origT2.y === 64
+    && dArea.x - origArea.x === 64 && dArea.y - origArea.y === 64, '整组创建副本时统一向右下错开，保持成员相对位置');
+  check(JSON.stringify(dT1.card) === JSON.stringify(origT1.card) && dT1.data.hpCurrent === origT1.data.hpCurrent
+    && JSON.stringify(dT1.ext) === JSON.stringify(origT1.ext) && JSON.stringify(dArea.style) === JSON.stringify(origArea.style)
+    && dArea.rotation === origArea.rotation, '创建副本深拷贝角色卡、棋子数据、扩展字段、样式和旋转');
+  check(dup.undo === dup0.undo + 1 && dup.undoLabel === '创建副本' && !dup.clip.has, '整组创建副本只记一条历史，不复用剪贴板');
+  await page.keyboard.press('Control+z');
+  check((await info()).tokens.length === 3 && (await info()).shapes.length === 2, '撤销一次即移除整批创建副本');
+  await page.keyboard.press('Control+y');
+  check((await info()).tokens.length === 5 && (await info()).shapes.length === 3, '重做恢复整批创建副本');
+  await page.keyboard.press('Control+z');
+  await frames();
+  check((await info()).tokens.length === 3 && (await info()).shapes.length === 2, '撤销副本恢复创建前状态');
+
+  // 复制整个混合组（含地形）前启用地形框选
+  await setFilter('terrain', true);
+  await dragMap(100, 100, 360, 360);
+  let cp0 = await info();
+  const projectBeforeCopy = await ev(() => JSON.stringify(__tmw.Schema.serialize(__tmw.project())));
+  await page.keyboard.press('Control+c');
+  let cp = await info();
+  check(cp.tokens.length === cp0.tokens.length && cp.shapes.length === cp0.shapes.length && cp.undo === cp0.undo && cp.redo === cp0.redo
+    && sameSet(cp.selected, cp0.selected), 'Ctrl+C 只保存剪贴板快照，不改对象、不新增历史、不改变选区');
+  check(cp.clip.has && cp.clip.count === 4 && cp.clip.pasteCount === 0 && !cp.clip.cutPending, '剪贴板包含棋子、形状、地形各对象，标记为普通复制');
+  check((await ev(() => JSON.stringify(__tmw.Schema.serialize(__tmw.project())))) === projectBeforeCopy, '复制不把剪贴板或临时选区写进工程序列化数据');
+
+  const snapText = await ev(() => JSON.stringify(__tmw.Clipboard.data));
+  await page.keyboard.press('Control+v');
+  await frames();
+  let p1 = await info();
+  const origIds = cp0.tokens.map(t => t.id).concat(cp0.shapes.map(x => x.id));
+  const pastedIds1 = p1.selected.map(r => r.slice(r.indexOf(':') + 1));
+  check(p1.tokens.length === 5 && p1.shapes.length === 4 && pastedIds1.length === 4 && pastedIds1.every(id => !origIds.includes(id)),
+    'Ctrl+V 按快照创建一整批新 ID 对象，并只选中刚粘贴的四个对象');
+  check(p1.undo === cp0.undo + 1 && p1.undoLabel === '粘贴所选对象' && p1.clip.pasteCount === 1, '一次粘贴只记一条历史，并推进重复粘贴计数');
+  const p1Tokens = p1.selected.filter(r => r.startsWith('token:')).map(r => r.slice(6));
+  const p1Shapes = p1.selected.filter(r => r.startsWith('shape:')).map(r => r.slice(6));
+  const pT1 = findToken(p1, p1Tokens[0]), pT2 = findToken(p1, p1Tokens[1]), pArea = findShape(p1, p1Shapes[0]), pTer = findShape(p1, p1Shapes[1]);
+  const dx1 = pT1.x - origT1.x, dy1 = pT1.y - origT1.y;
+  const origTerrain = findShape(cp0, fixture.terrain);
+  check(near(pT2.x - origT2.x, dx1) && near(pT2.y - origT2.y, dy1) && near(pArea.x - origArea.x, dx1) && near(pArea.y - origArea.y, dy1)
+    && near(pTer.x - origTerrain.x, dx1) && near(pTer.y - origTerrain.y, dy1) && pT1.x !== origT1.x + 64,
+    '粘贴将整组统一平移到当前视口附近，保持各成员及地形的相对布局，不逐对象吸附');
+  check(pT1.name === '甲' && pT1.data.hpCurrent === 20 && pT1.data.status === '轻伤' && JSON.stringify(pT1.card) === JSON.stringify(origT1.card)
+    && JSON.stringify(pT1.ext) === JSON.stringify(origT1.ext) && pT1.x !== origT1.x, '粘贴保留棋子名称、角色卡、数值、状态和扩展字段，不追加“副本”');
+  check(JSON.stringify(pArea.style) === JSON.stringify(origArea.style) && pArea.rotation === origArea.rotation
+    && JSON.stringify(pTer.cells) === JSON.stringify(findShape(p1, fixture.terrain).cells) && pTer.style.texture === null && pTer.style.fill === '#2266aa',
+    '粘贴保留形状样式、旋转、地形占格与纹理样式');
+  check(pT1.z > Math.max(...origIds.map((id, i) => { const x = findToken(p1, id) || findShape(p1, id); return x ? x.z : 0; }))
+    && pT2.z > pT1.z && pTer.z > pArea.z, '粘贴对象位于各自集合顶层，并保持批次内的相对层级顺序');
+  const independent = await ev(([tk, sh]) => {
+    const A = __tmw, s = A.scene(), c = s.tokens.find(t => t.id === tk), o = s.tokens[0], cs = s.shapes.find(x => x.id === sh);
+    return { card: c.card !== o.card, ext: c.ext !== o.ext, extMarker: c.ext.marker !== o.ext.marker, terrainCells: cs.cells !== s.shapes.find(x => x.kind === 'terrain').cells };
+  }, [pT1.id, pTer.id]);
+  check(independent.card && independent.ext && independent.extMarker && independent.terrainCells, '粘贴后的角色卡、嵌套扩展字段和地形占格是独立深拷贝');
+  check((await ev(() => JSON.stringify(__tmw.Clipboard.data))) === snapText, '粘贴不修改剪贴板快照，后续重复粘贴仍使用同一来源');
+
+  await ev(id => __tmw.actions.bindCard(id, '粘贴后改卡\nHP 9'), pT1.id);
+  let chkCopy = await ev(([copyId, origId]) => ({ copy: __tmw.findToken(copyId).card.text, orig: __tmw.findToken(origId).card.text }), [pT1.id, fixture.t1]);
+  check(chkCopy.copy === '粘贴后改卡\nHP 9' && chkCopy.orig === '甲\nHP 20\nMP 5\nSP 3', '修改粘贴副本的角色卡不影响原件');
+  await page.keyboard.press('Control+z');
+  await frames();
+  check((await ev(id => __tmw.findToken(id).card.text, pT1.id)) === '甲\nHP 20\nMP 5\nSP 3', '撤销副本改卡恢复其内容');
+
+  let beforeRepeat = await info();
+  await page.keyboard.press('Control+v');
+  await frames();
+  let p2 = await info();
+  const allIdsAfterTwo = p2.selected.map(r => r.slice(r.indexOf(':') + 1));
+  check(p2.tokens.length === 7 && p2.shapes.length === 6 && allIdsAfterTwo.length === 4 && allIdsAfterTwo.every(id => !pastedIds1.includes(id) && !origIds.includes(id)),
+    '重复 Ctrl+V 再生成一批独立对象，ID 不与原件或第一批重复');
+  check(p2.undo === beforeRepeat.undo + 1 && p2.clip.pasteCount === 2, '每次重复粘贴各记一条历史');
+  const p2TokenIds = p2.selected.filter(r => r.startsWith('token:')).map(r => r.slice(6));
+  const independent2 = await ev(([a, b]) => { const s = __tmw.scene(), x = s.tokens.find(t => t.id === a), y = s.tokens.find(t => t.id === b); return { card: x.card !== y.card, ext: x.ext !== y.ext }; }, [p1Tokens[0], p2TokenIds[0]]);
+  check(independent2.card && independent2.ext, '重复粘贴得到的副本彼此也不共享角色卡或扩展对象');
+  await page.keyboard.press('Control+z');
+  check((await info()).tokens.length === 5 && (await info()).shapes.length === 4, '撤销一次只移除最后一批粘贴');
+  await page.keyboard.press('Control+y');
+  check((await info()).tokens.length === 7 && (await info()).shapes.length === 6, '重做恢复最后一批粘贴');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await frames();
+  st = await info();
+  check(st.tokens.length === 3 && st.shapes.length === 2 && st.undo === 0 && st.clip.has, '两次撤销移除两批粘贴，回到复制前数据，剪贴板仍可继续使用');
+  await clickMap(420, 650, { button: 'right' });
+  await page.locator('.ctx-menu').waitFor();
+  const blankMenu = (await page.locator('.ctx-menu').innerText()).replace(/\s+/g, ' ');
+  check(blankMenu.includes('粘贴') && blankMenu.includes('适应窗口'), '有剪贴板内容时，空白处右键菜单提供“粘贴”：' + blankMenu);
+  await page.locator('.ctx-menu .ctx-item:text-is("粘贴")').click();
+  await frames();
+  st = await info();
+  check(st.tokens.length === 5 && st.shapes.length === 4 && st.undo === 1 && st.undoLabel === '粘贴所选对象', '通过空白处右键菜单也能粘贴整批对象');
+  await page.keyboard.press('Control+z');
+  await frames();
+  check((await info()).tokens.length === 3 && (await info()).shapes.length === 2, '撤销右键菜单粘贴恢复源场景');
+
+  console.log('\n剪切与粘贴');
+  await dragMap(100, 100, 360, 360);
+  const cut0 = await info();
+  await page.keyboard.press('Control+x');
+  await frames();
+  let cut = await info();
+  const cutOldIds = [fixture.t1, fixture.t2, fixture.area, fixture.terrain];
+  check(cut.tokens.length === 1 && cut.tokens[0].id === fixture.t3 && cut.shapes.length === 0 && cut.selectedCount === 0,
+    'Ctrl+X 一次移除整组四类来源对象（含混合棋子、形状、地形）');
+  check(cut.undo === cut0.undo + 1 && cut.undoLabel === '剪切所选对象' && cut.clip.has && cut.clip.count === 4 && cut.clip.cutPending,
+    '剪切只记一条历史，剪贴板保存快照并标记等待首次粘贴');
+  await page.keyboard.press('Control+v');
+  await frames();
+  let back = await info();
+  check(back.tokens.length === 3 && back.shapes.length === 2 && back.selectedCount === 4 && back.undo === cut.undo + 1 && back.undoLabel === '粘贴所选对象',
+    '剪切后的首次粘贴还原整组对象并只记一条历史');
+  check(back.selected.every(r => !cutOldIds.includes(r.slice(r.indexOf(':') + 1))) && !back.clip.cutPending,
+    '粘贴生成新 ID 的独立对象，首次粘贴后剪贴板转为普通复制状态');
+  const restoredT1 = findToken(back, back.selected.filter(r => r.startsWith('token:')).map(r => r.slice(6))[0]);
+  const restoredT2 = findToken(back, back.selected.filter(r => r.startsWith('token:')).map(r => r.slice(6))[1]);
+  const restoredArea = findShape(back, back.selected.filter(r => r.startsWith('shape:')).map(r => r.slice(6))[0]);
+  const restoredTer = findShape(back, back.selected.filter(r => r.startsWith('shape:')).map(r => r.slice(6))[1]);
+  check(restoredT1.x === 160 && restoredT1.y === 160 && restoredT2.x === 288 && restoredT2.y === 160
+    && restoredArea.x === 128 && restoredArea.y === 256 && restoredTer.x === 224 && restoredTer.y === 256
+    && restoredT1.name === '甲' && restoredT1.data.hpCurrent === 20 && restoredT1.card.text === '甲\nHP 20\nMP 5\nSP 3',
+    '剪切后的首次粘贴严格回到原地图坐标，并保留对象属性与角色卡');
+  check(restoredArea.rotation === 1 && near(restoredArea.style.fillOpacity, 0.6) && restoredTer.style.fill === '#2266aa'
+    && JSON.stringify(restoredTer.cells) === JSON.stringify([0, 0]), '剪切粘贴保留形状样式、旋转与地形数据');
+  await page.keyboard.press('Control+z');
+  st = await info();
+  check(st.tokens.length === 1 && st.shapes.length === 0 && st.undoLabel === '剪切所选对象', '撤销粘贴先回到剪切后的状态');
+  await page.keyboard.press('Control+z');
+  await frames();
+  st = await info();
+  check(st.tokens.length === 3 && st.shapes.length === 2 && sortedIds(st.tokens).join() === [fixture.t1, fixture.t2, fixture.t3].sort().join()
+    && sortedIds(st.shapes).join() === [fixture.area, fixture.terrain].sort().join(), '再撤销剪切，整批原始对象连同原 ID 一起恢复');
+  await page.keyboard.press('Control+y');
+  await page.keyboard.press('Control+y');
+  await frames();
+  st = await info();
+  check(st.tokens.length === 3 && st.shapes.length === 2 && !st.tokens.some(t => t.id === fixture.t1) && !st.shapes.some(x => x.id === fixture.area),
+    '连续两次重做整批执行剪切和粘贴，得到粘贴时生成的新 ID 对象');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await frames();
+  st = await info();
+  check(st.tokens.some(t => t.id === fixture.t1) && st.shapes.some(x => x.id === fixture.area) && st.tokens.length === 3 && st.shapes.length === 2,
+    '再次两次撤销回到原始对象，准备跨场景测试');
+
+  await dragMap(100, 100, 360, 360);
+  const del0 = await info();
+  await page.keyboard.press('Delete');
+  await frames();
+  st = await info();
+  check(st.tokens.length === 1 && st.tokens[0].id === fixture.t3 && st.shapes.length === 0 && st.selectedCount === 0
+    && st.undo === del0.undo + 1 && st.undoLabel === '删除所选对象', 'Delete 一次删除多选中的全部棋子、形状和地形，只记一条历史');
+  await page.keyboard.press('Control+z');
+  await frames();
+  st = await info();
+  check(st.tokens.length === 3 && st.shapes.length === 2 && sortedIds(st.tokens).join() === [fixture.t1, fixture.t2, fixture.t3].sort().join()
+    && sortedIds(st.shapes).join() === [fixture.area, fixture.terrain].sort().join(), '一次 Ctrl+Z 恢复整批批量删除的对象');
+
+  console.log('\n跨场景粘贴与临时剪贴板生命周期');
+  await dragMap(100, 100, 360, 360);
+  await page.keyboard.press('Control+c');
+  const cross0 = await info();
+  const target = await ev(() => { __tmw.actions.addScene(); return { sceneId: __tmw.scene().id }; });
+  st = await info();
+  check(target.sceneId !== fixture.scene && st.sceneId === target.sceneId && st.tokens.length === 0 && st.shapes.length === 0
+    && st.selectedCount === 0 && st.clip.has, '同一工程内新建并切换到空场景后选区清空，剪贴板仍保留');
+  const beforeCrossPaste = await info();
+  await page.keyboard.press('Control+v');
+  await frames();
+  st = await info();
+  check(st.tokens.length === 2 && st.shapes.length === 2 && st.selectedCount === 4 && st.undo === beforeCrossPaste.undo + 1,
+    '在新场景 Ctrl+V 成功粘贴整组混合对象');
+  const crossT1 = findToken(st, st.selected.filter(r => r.startsWith('token:')).map(r => r.slice(6))[0]);
+  const crossArea = findShape(st, st.selected.filter(r => r.startsWith('shape:')).map(r => r.slice(6))[0]);
+  check(crossT1.name === '甲' && crossT1.card.text === '甲\nHP 20\nMP 5\nSP 3' && crossArea.rotation === 1
+    && crossArea.templateId === 'tpl_builtin_square' && st.selected.every(r => !origIds.includes(r.slice(r.indexOf(':') + 1))), '跨场景粘贴保留完整数据，并共享工程级模板引用');
+  check(crossT1.x - crossArea.x === 32 && crossArea.x !== 128, '跨场景粘贴保持组内相对布局，并放在目标场景当前视口附近');
+  // 直接比较两个场景里的角色卡引用，确认不是序列化后的假独立。
+  const crossRef = await ev(([srcScene, srcToken, dstToken]) => {
+    const p = __tmw.project(), a = p.scenes.find(s => s.id === srcScene).tokens.find(t => t.id === srcToken);
+    const b = __tmw.scene().tokens.find(t => t.id === dstToken);
+    return a.card !== b.card;
+  }, [fixture.scene, fixture.t1, crossT1.id]);
+  check(crossRef, '跨场景粘贴的角色卡是独立副本，不与源场景对象共享引用');
+  await ev(id => __tmw.switchScene(id), fixture.scene);
+  st = await info();
+  check(st.selectedCount === 0 && st.clip.has, '切回源场景后选区清空，剪贴板在同一工程内仍有效');
+  const beforeBackPaste = await info();
+  await page.keyboard.press('Control+v');
+  await frames();
+  st = await info();
+  check(st.tokens.length === 5 && st.shapes.length === 4 && st.undo === beforeBackPaste.undo + 1 && st.clip.pasteCount > 0, '切回源场景仍可继续粘贴快照');
+  await page.keyboard.press('Control+z');
+  await frames();
+  st = await info();
+  check(st.tokens.length === 3 && st.shapes.length === 2, '撤销跨回源的粘贴，恢复源场景');
+
+  console.log('\n失效引用会整批拒绝粘贴');
+  const depTpl = 'tpl_dep_test';
+  const depShape = await ev(id => {
+    const A = __tmw;
+    A.actions.addTemplate({ id: id, name: '临时依赖形状', builtIn: false, generator: null, params: null, cells: [0, 0, 1, 0], cols: 2, rows: 1, meta: {}, ext: {} });
+    const s = A.actions.addShape(id, null, 800, 600, 0);
+    A.History.clear(); A.select('shape', s.id); A.changed();
+    return s.id;
+  }, depTpl);
+  await page.keyboard.press('Control+c');
+  await ev(id => { __tmw.actions.deleteTemplate(id); }, depTpl);   // 不等待内部确认框，下一步用真实按钮确认
+  await page.locator('#modal-root .modal').waitFor();
+  await page.locator('#modal-root .modal .modal-foot button:text-is("删除")').click();
+  await page.waitForFunction(id => !__tmw.project().shapeLibrary.some(t => t.id === id), depTpl);
+  await frames();
+  const noTpl = await info();
+  check(noTpl.shapes.every(x => x.id !== depShape) && noTpl.clip.has, '模板删除后关联形状被移除，但剪贴板仍保留复制时的快照');
+  await page.keyboard.press('Control+v');
+  await frames();
+  st = await info();
+  check(st.tokens.length === noTpl.tokens.length && st.shapes.length === noTpl.shapes.length && st.undo === noTpl.undo && st.toast.includes('模板已不存在'),
+    '形状模板已删除时粘贴给出原因，不插入任何对象，也不留下半批数据或历史');
+  await page.keyboard.press('Control+z');
+  await frames();
+  check((await info()).shapes.some(x => x.id === depShape), '撤销删除模板可恢复模板形状，剪贴板内容未损坏');
+
+  await page.setInputFiles('#file-token', path.join(ASSETS, 'token.png'));
+  await page.waitForFunction(() => Object.values(__tmw.project().assets).some(a => a.kind === 'token'));
+  const imageToken = await ev(() => {
+    const A = __tmw, asset = Object.values(A.project().assets).find(a => a.kind === 'token');
+    const t = A.actions.addToken({ name: '图片棋子', assetId: asset.id, x: 960, y: 160 });
+    A.History.clear(); A.select('token', t.id); A.changed();
+    return { id: t.id, assetId: asset.id };
+  });
+  await page.keyboard.press('Control+c');
+  await ev(id => { __tmw.actions.deleteAsset(id); }, imageToken.assetId);
+  await page.locator('#modal-root .modal').waitFor();
+  await page.locator('#modal-root .modal .modal-foot button:text-is("删除")').click();
+  await page.waitForFunction(id => !__tmw.project().assets[id], imageToken.assetId);
+  await frames();
+  const noAsset = await info();
+  check(!noAsset.tokens.find(t => t.id === imageToken.id).assetId && noAsset.clip.has, '素材删除后原图片棋子移除引用，剪贴板仍持有原素材 ID');
+  await page.keyboard.press('Control+v');
+  await frames();
+  st = await info();
+  check(st.tokens.length === noAsset.tokens.length && st.shapes.length === noAsset.shapes.length && st.undo === noAsset.undo && st.toast.includes('图片素材已不存在'),
+    '图片素材已删除时粘贴整批取消并明确提示，不改动场景和历史');
+
+  console.log('\n快捷键登记与切换工程清理剪贴板');
+  const keyInfo = await ev(() => ({
+    text: __tmw.Keys.list().map(g => g.group + '：' + g.items.map(i => i.keys.join('/') + ' ' + i.label).join(' | ')).join('\n'),
+    combos: __tmw.Keys.bindings.map(b => b.combos)
+  }));
+  const combos = keyInfo.combos.flat();
+  check(['Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+D'].every(c => combos.includes(c)),
+    '默认快捷键登记了撤销、两种重做、复制、剪切、粘贴和创建副本');
+  check(keyInfo.text.includes('Ctrl+Z 撤销') && keyInfo.text.includes('Ctrl+Y/Ctrl+Shift+Z 重做') && keyInfo.text.includes('Ctrl+C 复制'), '快捷键说明面板会列出新增的编辑快捷键');
+  await page.click('#btn-keys');
+  await page.locator('#modal-root .modal').waitFor();
+  const helpText = (await page.locator('#modal-root .modal').innerText()).replace(/\s+/g, ' ');
+  check(helpText.includes('Ctrl+Z') && helpText.includes('Ctrl+Y') && helpText.includes('Ctrl+C') && helpText.includes('Ctrl+V'), '顶栏“快捷键”弹窗实际显示这些组合键');
+  await page.keyboard.press('Escape');
+  check((await page.locator('#modal-root .modal').count()) === 0, 'Esc 可关闭快捷键说明弹窗');
+  check((await info()).clip.has, '打开快捷键弹窗不破坏剪贴板');
+
+  const oldProj = (await info()).projectId;
+  await page.locator('#left button:text-is("新建工程")').click();
+  await page.waitForTimeout(300);
+  st = await info();
+  check(st.projectId !== oldProj && st.tokens.length === 0 && st.shapes.length === 0 && !st.clip.has, '切换到另一工程后剪贴板失效');
+  const new0 = await info();
+  await page.keyboard.press('Control+v');
+  await frames();
+  st = await info();
+  check(st.tokens.length === new0.tokens.length && st.shapes.length === new0.shapes.length && st.undo === new0.undo, '新工程中 Ctrl+V 不会带入旧工程的剪贴板对象');
+
+  check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  console.log('\n全部通过：' + passed + ' 项断言');
+  await browser.close();
+  browser = null;
+})().catch(async e => {
+  console.error('\n测试失败：' + e.message);
+  console.error(e.stack);
+  if (browser) {
+    try { await Promise.race([browser.close(), new Promise(r => setTimeout(r, 3000))]); } catch (err) {}
+  }
+  process.exit(1);
+});

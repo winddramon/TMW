@@ -129,7 +129,7 @@ Keys.list = function () {
 // 当前工具是否正处在一次未结束的交互中（拖动、平移、迷雾笔刷、测量拖动）
 function toolBusy() {
   const st = Tools.state;
-  return !!(st && (st.drag || st.pan || st.stroke || st.start || (st.m && st.m.dragging)));
+  return !!(st && (st.drag || st.pan || st.stroke || st.start || st.marquee || (st.m && st.m.dragging)));
 }
 
 // 默认快捷键
@@ -147,13 +147,41 @@ Keys.registerDefaults = function () {
     }
   });
   Keys.register({
-    id: 'delete-selected', keys: 'Delete', group: '编辑', label: '删除所选棋子或形状（可撤销）',
-    when: function () { return !!App.state.selection; },
+    id: 'undo', keys: 'Ctrl+Z', group: '编辑', label: '撤销上一步操作',
+    when: function () { return !toolBusy() && History.canUndo(); },
+    run: function () { UI.hideMenu(); App.undo(); }
+  });
+  Keys.register({
+    id: 'redo', keys: ['Ctrl+Y', 'Ctrl+Shift+Z'], group: '编辑', label: '重做上一步撤销的操作',
+    when: function () { return !toolBusy() && History.canRedo(); },
+    run: function () { UI.hideMenu(); App.redo(); }
+  });
+  Keys.register({
+    id: 'copy-selected', keys: 'Ctrl+C', group: '编辑', label: '复制所选对象到应用内剪贴板',
+    when: function () { return !toolBusy() && App.state.selected.length > 0; },
+    run: function () { UI.hideMenu(); Clipboard.copySelection(); }
+  });
+  Keys.register({
+    id: 'cut-selected', keys: 'Ctrl+X', group: '编辑', label: '剪切所选对象（可撤销）',
+    when: function () { return !toolBusy() && App.state.selected.length > 0; },
+    run: function () { UI.hideMenu(); Clipboard.cutSelection(); }
+  });
+  Keys.register({
+    id: 'paste-clipboard', keys: 'Ctrl+V', group: '编辑', label: '粘贴剪贴板中的对象（可撤销）',
+    when: function () { return !toolBusy() && Clipboard.hasData(); },
+    run: function () { UI.hideMenu(); Clipboard.paste(); }
+  });
+  Keys.register({
+    id: 'duplicate-selected', keys: 'Ctrl+D', group: '编辑', label: '创建所选对象的副本（可撤销）',
+    when: function () { return !toolBusy() && App.state.selected.length > 0; },
+    run: function () { UI.hideMenu(); Actions.createCopies(); }
+  });
+  Keys.register({
+    id: 'delete-selected', keys: 'Delete', group: '编辑', label: '删除所选对象（可撤销）',
+    when: function () { return !toolBusy() && App.state.selected.length > 0; },
     run: function () {
       UI.hideMenu();
-      const sel = App.state.selection;
-      if (sel.type === 'token') Actions.deleteToken(sel.id);
-      else if (sel.type === 'shape') Actions.deleteShape(sel.id);
+      Actions.deleteSelection();
     }
   });
 };

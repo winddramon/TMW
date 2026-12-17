@@ -625,35 +625,37 @@ function drawGrid(scene, ext) {
 }
 
 function drawSelection(scene) {
-  const sel = App.state.selection;
-  if (!sel) return;
+  const refs = App.state.selected || [];
+  if (!refs.length) return;
   const ctx = Render.ctx, px = 1 / Render.cam.scale;
-  ctx.save();
-  if (sel.type === 'token') {
-    const t = App.findToken(sel.id);
-    if (!t) { ctx.restore(); return; }
-    const r = App.tokenRadius(scene, t);
-    tokenPath(ctx, t.base.x, t.base.y, r + 3 * px, t.base.shape);
-    ctx.lineWidth = 2.5 * px;
-    if (t.base.locked || !t.base.visible) { ctx.setLineDash([6 * px, 4 * px]); ctx.strokeStyle = '#c3cbd8'; }
-    else ctx.strokeStyle = '#ffd166';
-    ctx.stroke();
-  } else {
-    const s = App.findShape(sel.id);
-    const geo = s && Shapes.resolve(App.project(), s);
-    if (!geo) { ctx.restore(); return; }
-    const g = scene.grid.size, ox = scene.grid.offsetX + s.x, oy = scene.grid.offsetY + s.y, E = geo.edges;
-    ctx.beginPath();
-    for (let i = 0; i < E.length; i += 4) {
-      ctx.moveTo(ox + E[i] * g, oy + E[i + 1] * g);
-      ctx.lineTo(ox + E[i + 2] * g, oy + E[i + 3] * g);
+  refs.forEach(function (ref) {
+    ctx.save();
+    if (ref.type === 'token') {
+      const t = App.findToken(ref.id);
+      if (!t) { ctx.restore(); return; }
+      const r = App.tokenRadius(scene, t);
+      tokenPath(ctx, t.base.x, t.base.y, r + 3 * px, t.base.shape);
+      ctx.lineWidth = 2.5 * px;
+      if (t.base.locked || !t.base.visible) { ctx.setLineDash([6 * px, 4 * px]); ctx.strokeStyle = '#c3cbd8'; }
+      else ctx.strokeStyle = '#ffd166';
+      ctx.stroke();
+    } else {
+      const s = App.findShape(ref.id);
+      const geo = s && Shapes.resolve(App.project(), s);
+      if (!geo) { ctx.restore(); return; }
+      const g = scene.grid.size, ox = scene.grid.offsetX + s.x, oy = scene.grid.offsetY + s.y, E = geo.edges;
+      ctx.beginPath();
+      for (let i = 0; i < E.length; i += 4) {
+        ctx.moveTo(ox + E[i] * g, oy + E[i + 1] * g);
+        ctx.lineTo(ox + E[i + 2] * g, oy + E[i + 3] * g);
+      }
+      ctx.lineCap = 'square'; ctx.lineWidth = 3 * px; ctx.strokeStyle = '#ffd166'; ctx.stroke();
+      const b = geo.bounds;
+      ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px; ctx.strokeStyle = 'rgba(255,209,102,0.85)';
+      ctx.strokeRect(ox + b.minX * g - 5 * px, oy + b.minY * g - 5 * px, (b.maxX - b.minX + 1) * g + 10 * px, (b.maxY - b.minY + 1) * g + 10 * px);
     }
-    ctx.lineCap = 'square'; ctx.lineWidth = 3 * px; ctx.strokeStyle = '#ffd166'; ctx.stroke();
-    const b = geo.bounds;
-    ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px; ctx.strokeStyle = 'rgba(255,209,102,0.85)';
-    ctx.strokeRect(ox + b.minX * g - 5 * px, oy + b.minY * g - 5 * px, (b.maxX - b.minX + 1) * g + 10 * px, (b.maxY - b.minY + 1) * g + 10 * px);
-  }
-  ctx.restore();
+    ctx.restore();
+  });
 }
 
 function drawPings() {

@@ -305,7 +305,7 @@ Actions.duplicateShape = function (id) {
   copy.name = copy.name + ' 副本';
   if (copy.snap !== 'off') { copy.x += g.size; copy.y += g.size; } else { copy.x += g.size / 4; copy.y += g.size / 4; }
   copy.z = maxZ(scene.shapes, function (s) { return s.z; }) + 1;
-  History.tx('复制形状').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, copy).commit();
+  History.tx('创建副本').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, copy).commit();
   App.select('shape', copy.id);
   App.changed();
 };
@@ -582,7 +582,7 @@ Actions.duplicateToken = function (id) {
     copy.base.x = q.x; copy.base.y = q.y;
   } else { copy.base.x += g / 2; copy.base.y += g / 2; }
   copy.base.z = maxZ(scene.tokens, function (x) { return x.base.z; }) + 1;
-  History.tx('复制棋子').insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, copy).commit();
+  History.tx('创建副本').insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, copy).commit();
   App.select('token', copy.id);
   App.changed();
 };

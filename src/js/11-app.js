@@ -1,10 +1,11 @@
 // 应用状态与启动：当前工程、选中对象、摄像机事件、自动保存。
 App.state = {
-  project: null, index: [], selection: null,
+  project: null, index: [], selection: null, selected: [],
   ui: {
     fogMode: 'reveal', fogBrush: 3, tableExpanded: true,
     pendingShape: { templateId: 'tpl_builtin_square' }, shapeParams: {}, shapeRotation: {}, tokenImageTarget: null,
-    pendingTerrain: { texture: 'brick', tint: '#ffffff' }
+    pendingTerrain: { texture: 'brick', tint: '#ffffff' },
+    marqueeFilter: { token: true, area: true, terrain: false }
   }
 };
 App.pings = [];
@@ -81,11 +82,28 @@ App.hitTest = function (mx, my) {
 };
 
 App.select = function (type, id, opts) {
-  const cur = App.state.selection;
-  const same = (!type && !cur) || (cur && type && cur.type === type && cur.id === id);
-  App.state.selection = type ? { type: type, id: id } : null;
-  if (opts && opts.source === 'table' && type === 'token') {
-    const t = App.findToken(id);
+  App.setSelection(type ? [{ type: type, id: id }] : [], opts);
+};
+// selected 是多选的唯一数据源；selection 保留为选中项中的最后一个，兼容单对象面板和已有扩展接口。
+App.setSelection = function (items, opts) {
+  const scene = App.scene(), out = [], seen = new Set();
+  (items || []).forEach(function (it) {
+    if (!it || !it.type || !it.id) return;
+    const key = it.type + ':' + it.id;
+    if (seen.has(key)) return;
+    const exists = scene && (it.type === 'token'
+      ? scene.tokens.some(function (t) { return t.id === it.id; })
+      : it.type === 'shape' && scene.shapes.some(function (s) { return s.id === it.id; }));
+    if (!exists) return;
+    seen.add(key);
+    out.push({ type: it.type, id: it.id });
+  });
+  const cur = App.state.selected || [];
+  const same = cur.length === out.length && cur.every(function (it, i) { return it.type === out[i].type && it.id === out[i].id; });
+  App.state.selected = out;
+  App.state.selection = out.length ? out[out.length - 1] : null;
+  if (opts && opts.source === 'table' && out.length && out[out.length - 1].type === 'token') {
+    const t = App.findToken(out[out.length - 1].id);
     if (t) {
       const s = Render.toScreen(t.base.x, t.base.y);
       if (s.x < 0 || s.y < 0 || s.x > Render.width || s.y > Render.height) Render.centerOn(t.base.x, t.base.y);
@@ -93,6 +111,68 @@ App.select = function (type, id, opts) {
   }
   Render.requestDraw();
   UI.syncSelection(same ? { source: opts && opts.source, right: false } : opts);
+};
+App.isSelected = function (type, id) {
+  return (App.state.selected || []).some(function (it) { return it.type === type && it.id === id; });
+};
+App.selectedItems = function () {
+  return (App.state.selected || []).map(function (it) {
+    return { type: it.type, id: it.id, item: it.type === 'token' ? App.findToken(it.id) : App.findShape(it.id) };
+  }).filter(function (it) { return !!it.item; });
+};
+// 对象在画布上的轴对齐外接范围（地图坐标）；形状按旋转后的占格外接框计算。
+App.objectBounds = function (ref) {
+  const scene = App.scene(), g = scene && scene.grid;
+  if (!scene || !ref) return null;
+  if (ref.type === 'token') {
+    const t = App.findToken(ref.id);
+    if (!t) return null;
+    const r = App.tokenRadius(scene, t);
+    return { minX: t.base.x - r, minY: t.base.y - r, maxX: t.base.x + r, maxY: t.base.y + r };
+  }
+  const s = App.findShape(ref.id);
+  if (!s) return null;
+  const geo = Shapes.resolve(App.project(), s), b = geo && geo.bounds;
+  if (!b) return null;
+  const ox = g.offsetX + s.x, oy = g.offsetY + s.y;
+  return { minX: ox + b.minX * g.size, minY: oy + b.minY * g.size,
+    maxX: ox + (b.maxX + 1) * g.size, maxY: oy + (b.maxY + 1) * g.size };
+};
+App.boundsOfItems = function (refs) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  (refs || []).forEach(function (ref) {
+    const b = App.objectBounds(ref);
+    if (!b) return;
+    if (b.minX < minX) minX = b.minX; if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX; if (b.maxY > maxY) maxY = b.maxY;
+  });
+  return minX === Infinity ? null : { minX: minX, minY: minY, maxX: maxX, maxY: maxY };
+};
+// 框选只纳入当前图层可见、类型选项已勾选，并完整落在框内的对象。
+App.marqueeSelects = function (ref) {
+  const scene = App.scene(), f = App.state.ui.marqueeFilter;
+  if (ref.type === 'token') {
+    const t = App.findToken(ref.id);
+    return !!(f.token && scene.view.tokens && t && t.base.visible);
+  }
+  const s = App.findShape(ref.id);
+  if (!s || !f) return false;
+  if (s.kind === 'terrain') return !!(f.terrain && scene.view.terrain !== false && s.visible);
+  return !!(f.area && scene.view.shapes && s.visible);
+};
+App.marqueeHits = function (rect) {
+  const scene = App.scene(), out = [];
+  if (!scene || !rect) return out;
+  const eps = 1e-6;
+  const visit = function (type, id) {
+    const ref = { type: type, id: id };
+    if (!App.marqueeSelects(ref)) return;
+    const b = App.objectBounds(ref);
+    if (b && b.minX >= rect.minX - eps && b.maxX <= rect.maxX + eps && b.minY >= rect.minY - eps && b.maxY <= rect.maxY + eps) out.push(ref);
+  };
+  scene.tokens.forEach(function (t) { visit('token', t.id); });
+  scene.shapes.forEach(function (s) { visit('shape', s.id); });
+  return out;
 };
 
 // 形状工具：当前模板与放置位置
@@ -222,7 +302,9 @@ App.openProject = async function (project, opts) {
   if (App.state.project && !opts.skipSave) { try { await App.flushSave(); } catch (err) { console.warn(err); } }
   App.state.project = project;
   History.clear();
+  App.state.selected = [];
   App.state.selection = null;
+  if (App.Clipboard) App.Clipboard.clear();
   App.pings.length = 0;
   Render.clearImages();
   Render.invalidateFog();
@@ -252,6 +334,7 @@ App.switchScene = function (id) {
   const p = App.project();
   if (!p || !p.scenes.some(function (s) { return s.id === id; })) return;
   if (p.activeSceneId !== id) { p.activeSceneId = id; App.markDirty(); }
+  App.state.selected = [];
   App.state.selection = null;
   App.pings.length = 0;
   Render.invalidateFog();
@@ -268,12 +351,12 @@ App.ensureValid = function () {
     p.activeSceneId = s.id;
   }
   if (!p.scenes.some(function (s) { return s.id === p.activeSceneId; })) p.activeSceneId = p.scenes[p.scenes.length - 1].id;
-  const sel = App.state.selection;
-  if (sel) {
-    const s = App.scene();
-    const exists = sel.type === 'token' ? s.tokens.some(function (t) { return t.id === sel.id; }) : s.shapes.some(function (x) { return x.id === sel.id; });
-    if (!exists) App.state.selection = null;
-  }
+  const s = App.scene();
+  const valid = s ? (App.state.selected || []).filter(function (sel) {
+    return sel.type === 'token' ? s.tokens.some(function (t) { return t.id === sel.id; }) : sel.type === 'shape' && s.shapes.some(function (x) { return x.id === sel.id; });
+  }) : [];
+  App.state.selected = valid;
+  App.state.selection = valid.length ? valid[valid.length - 1] : null;
 };
 
 App.undo = function () {
@@ -306,6 +389,28 @@ App.commitMove = function (type, id, before) {
     if (!s || (s.x === before.x && s.y === before.y)) return;
     History.tx('移动形状').replace(['scene:' + scene.id, 'shape:' + id], before, s).commit();
   }
+  App.changed();
+};
+// 拖动期间直接修改坐标，松手时为整组记录一条历史；取消时由工具恢复全部原位。
+App.commitSelectionMove = function (drag) {
+  const scene = App.scene();
+  if (!scene || !drag || !drag.items) return;
+  const changed = drag.items.filter(function (saved) {
+    const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);
+    if (!item) return false;
+    return saved.type === 'token'
+      ? item.base.x !== saved.before.base.x || item.base.y !== saved.before.base.y
+      : item.x !== saved.before.x || item.y !== saved.before.y;
+  });
+  if (!changed.length) return;
+  const label = changed.length === 1 ? (changed[0].type === 'token' ? '移动棋子' : '移动形状') : '移动所选对象';
+  const tx = History.tx(label);
+  changed.forEach(function (saved) {
+    const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);
+    if (saved.type === 'token') tx.replace(['scene:' + scene.id, 'token:' + saved.id], saved.before, item);
+    else tx.replace(['scene:' + scene.id, 'shape:' + saved.id], saved.before, item);
+  });
+  tx.commit();
   App.changed();
 };
 
@@ -403,7 +508,7 @@ function bindCanvas(canvas) {
     ev.preventDefault();
     const p = pointerPos(ev, canvas);
     const hit = App.hitTest(p.mx, p.my);
-    if (hit) App.select(hit.type, hit.id, { source: 'canvas' });
+    if (hit && !App.isSelected(hit.type, hit.id)) App.select(hit.type, hit.id, { source: 'canvas' });
     const items = UI.buildMenu(hit);
     if (items.length) UI.showMenu(ev.clientX, ev.clientY, items);
   });

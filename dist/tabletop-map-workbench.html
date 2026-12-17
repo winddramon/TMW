@@ -258,7 +258,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1（2026-12-17）\n--------------------------------\n\n· 地形纹理从 18 种扩充到 55 种，新增家具、陈设、覆盖物、隔断四组。\n· 墙体和门窗新增“立体”画法：只有南侧外露的一排画正面，其余画顶面，外露边加描边和投影。\n· 物件和覆盖物是透明底或镶边贴图，放置时默认不描边框。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n首个正式版本：单文件、离线可用的跑团地图工具。\n\n· 地图与场景：导入 / 替换地图、网格与场景范围、缩放平移、本地自动保存、工程导入导出。\n· 形状与地形：内置与自定义形状、90° 旋转、18 种像素纹理地形；填充与边框可设“无色”。\n· 棋子与角色卡：纯色 / 图片棋子、吸附与层级；角色卡自动识别名字及最大 HP / MP / SP，支持血条、死阈和按角色卡重设。\n· 数据表与先攻：直接编辑名称、先攻、生命 / 法力 / 精神的当前与最大值、状态备注；支持排序、清空先攻值、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、名称标签、整场截图、撤销 / 重做、快捷键。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，不再把正文或升级点数说明里的 HP / MP / SP 数字误读为属性。\n· 选中棋子后，数据表自动滚动到对应行时会避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1（2026-12-17）\n--------------------------------\n\n· 地形纹理从 18 种扩充到 55 种，新增家具、陈设、覆盖物、隔断四组。\n· 墙体和门窗新增“立体”画法：只有南侧外露的一排画正面，其余画顶面，外露边加描边和投影。\n· 物件和覆盖物是透明底或镶边贴图，放置时默认不描边框。\n· 框选与整组编辑：可用可勾选类型的框选选择棋子、形状、地形，支持整组移动、创建副本、复制、剪切与粘贴；新增 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z 撤销重做。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n首个正式版本：单文件、离线可用的跑团地图工具。\n\n· 地图与场景：导入 / 替换地图、网格与场景范围、缩放平移、本地自动保存、工程导入导出。\n· 形状与地形：内置与自定义形状、90° 旋转、18 种像素纹理地形；填充与边框可设“无色”。\n· 棋子与角色卡：纯色 / 图片棋子、吸附与层级；角色卡自动识别名字及最大 HP / MP / SP，支持血条、死阈和按角色卡重设。\n· 数据表与先攻：直接编辑名称、先攻、生命 / 法力 / 精神的当前与最大值、状态备注；支持排序、清空先攻值、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、名称标签、整场截图、撤销 / 重做、快捷键。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，不再把正文或升级点数说明里的 HP / MP / SP 数字误读为属性。\n· 选中棋子后，数据表自动滚动到对应行时会避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -3101,35 +3101,37 @@ function drawGrid(scene, ext) {
 }
 
 function drawSelection(scene) {
-  const sel = App.state.selection;
-  if (!sel) return;
+  const refs = App.state.selected || [];
+  if (!refs.length) return;
   const ctx = Render.ctx, px = 1 / Render.cam.scale;
-  ctx.save();
-  if (sel.type === 'token') {
-    const t = App.findToken(sel.id);
-    if (!t) { ctx.restore(); return; }
-    const r = App.tokenRadius(scene, t);
-    tokenPath(ctx, t.base.x, t.base.y, r + 3 * px, t.base.shape);
-    ctx.lineWidth = 2.5 * px;
-    if (t.base.locked || !t.base.visible) { ctx.setLineDash([6 * px, 4 * px]); ctx.strokeStyle = '#c3cbd8'; }
-    else ctx.strokeStyle = '#ffd166';
-    ctx.stroke();
-  } else {
-    const s = App.findShape(sel.id);
-    const geo = s && Shapes.resolve(App.project(), s);
-    if (!geo) { ctx.restore(); return; }
-    const g = scene.grid.size, ox = scene.grid.offsetX + s.x, oy = scene.grid.offsetY + s.y, E = geo.edges;
-    ctx.beginPath();
-    for (let i = 0; i < E.length; i += 4) {
-      ctx.moveTo(ox + E[i] * g, oy + E[i + 1] * g);
-      ctx.lineTo(ox + E[i + 2] * g, oy + E[i + 3] * g);
+  refs.forEach(function (ref) {
+    ctx.save();
+    if (ref.type === 'token') {
+      const t = App.findToken(ref.id);
+      if (!t) { ctx.restore(); return; }
+      const r = App.tokenRadius(scene, t);
+      tokenPath(ctx, t.base.x, t.base.y, r + 3 * px, t.base.shape);
+      ctx.lineWidth = 2.5 * px;
+      if (t.base.locked || !t.base.visible) { ctx.setLineDash([6 * px, 4 * px]); ctx.strokeStyle = '#c3cbd8'; }
+      else ctx.strokeStyle = '#ffd166';
+      ctx.stroke();
+    } else {
+      const s = App.findShape(ref.id);
+      const geo = s && Shapes.resolve(App.project(), s);
+      if (!geo) { ctx.restore(); return; }
+      const g = scene.grid.size, ox = scene.grid.offsetX + s.x, oy = scene.grid.offsetY + s.y, E = geo.edges;
+      ctx.beginPath();
+      for (let i = 0; i < E.length; i += 4) {
+        ctx.moveTo(ox + E[i] * g, oy + E[i + 1] * g);
+        ctx.lineTo(ox + E[i + 2] * g, oy + E[i + 3] * g);
+      }
+      ctx.lineCap = 'square'; ctx.lineWidth = 3 * px; ctx.strokeStyle = '#ffd166'; ctx.stroke();
+      const b = geo.bounds;
+      ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px; ctx.strokeStyle = 'rgba(255,209,102,0.85)';
+      ctx.strokeRect(ox + b.minX * g - 5 * px, oy + b.minY * g - 5 * px, (b.maxX - b.minX + 1) * g + 10 * px, (b.maxY - b.minY + 1) * g + 10 * px);
     }
-    ctx.lineCap = 'square'; ctx.lineWidth = 3 * px; ctx.strokeStyle = '#ffd166'; ctx.stroke();
-    const b = geo.bounds;
-    ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px; ctx.strokeStyle = 'rgba(255,209,102,0.85)';
-    ctx.strokeRect(ox + b.minX * g - 5 * px, oy + b.minY * g - 5 * px, (b.maxX - b.minX + 1) * g + 10 * px, (b.maxY - b.minY + 1) * g + 10 * px);
-  }
-  ctx.restore();
+    ctx.restore();
+  });
 }
 
 function drawPings() {
@@ -3205,17 +3207,36 @@ Tools.set = function (id) {
 
 Tools.register({
   id: 'select', label: '选择', cursor: 'default',
-  hint: '点击选中棋子或形状后可拖动；拖动空白处平移地图，滚轮缩放。',
-  down: function (p) {
+  hint: '点击选中棋子或形状，空白处拖动框选（可按住 Shift 追加），中键拖动平移；右侧勾选框选类型。',
+  down: function (p, ev) {
     const hit = App.hitTest(p.mx, p.my);
     if (hit) {
-      App.select(hit.type, hit.id, { source: 'canvas' });
-      const item = hit.type === 'token' ? App.findToken(hit.id) : App.findShape(hit.id);
-      if (!item || (hit.type === 'token' && item.base.locked)) { Tools.state = {}; return; }
-      Tools.state = { drag: { type: hit.type, id: hit.id, before: U.clone(item), sx: p.sx, sy: p.sy, mx: p.mx, my: p.my, moved: false } };
+      const base = App.state.selected.slice();
+      let collapseOnClick = false;
+      if (ev && ev.shiftKey) {
+        if (App.isSelected(hit.type, hit.id)) {
+          App.setSelection(base.filter(function (it) { return !(it.type === hit.type && it.id === hit.id); }), { source: 'canvas' });
+          Tools.state = {};
+          return;
+        }
+        App.setSelection(base.concat([hit]), { source: 'canvas' });
+      } else if (App.isSelected(hit.type, hit.id)) {
+        collapseOnClick = base.length > 1;
+      } else {
+        App.select(hit.type, hit.id, { source: 'canvas' });
+      }
+      const items = App.selectedItems().map(function (it) {
+        return { type: it.type, id: it.id, before: U.clone(it.item) };
+      });
+      const blocked = items.some(function (it) { return it.type === 'token' && it.before.base.locked; }) ? '所选对象中有锁定的棋子，整组不能移动' : null;
+      Tools.state = { drag: { items: items, anchorType: hit.type, anchorId: hit.id, mx: p.mx, my: p.my, sx: p.sx, sy: p.sy,
+        moved: false, blocked: blocked, notified: false, collapseOnClick: collapseOnClick } };
     } else {
-      App.select(null, null, { source: 'canvas' });
-      Tools.state = { pan: { sx: p.sx, sy: p.sy, tx: Render.cam.tx, ty: Render.cam.ty } };
+      const add = !!(ev && ev.shiftKey);
+      const prior = App.state.selected.slice();
+      if (!add) App.select(null, null, { source: 'canvas' });
+      Tools.state = { marquee: { sx: p.sx, sy: p.sy, mx: p.mx, my: p.my, curMx: p.mx, curMy: p.my, moved: false,
+        base: add ? prior : [], prior: prior } };
     }
   },
   move: function (p) {
@@ -3224,24 +3245,40 @@ Tools.register({
       const d = st.drag;
       if (!d.moved && Math.hypot(p.sx - d.sx, p.sy - d.sy) < 3) return;
       d.moved = true;
-      const dx = p.mx - d.mx, dy = p.my - d.my;
-      if (d.type === 'token') {
-        const t = App.findToken(d.id);
-        if (!t) return;
-        let nx = d.before.base.x + dx, ny = d.before.base.y + dy;
-        if (t.base.snap !== 'off') { const q = Grid.snapPoint(scene.grid, nx, ny, t.base.snap, t.base.sizeCells * scene.grid.size / 2); nx = q.x; ny = q.y; }
-        t.base.x = nx; t.base.y = ny;
-      } else {
-        const s = App.findShape(d.id);
-        if (!s) return;
-        let nx = d.before.x + dx, ny = d.before.y + dy;
-        if (s.snap !== 'off') { const q = Grid.snapPoint(scene.grid, nx, ny, s.snap); nx = q.x; ny = q.y; }
-        s.x = nx; s.y = ny;
+      if (d.blocked) {
+        if (!d.notified) { d.notified = true; UI.toast(d.blocked, 'warn'); }
+        return;
       }
+      // 以鼠标抓住的对象为整组基准，只吸附一次，其余对象应用同一个位移，保持组内相对布局。
+      const anchor = d.items.find(function (it) { return it.type === d.anchorType && it.id === d.anchorId; });
+      if (!anchor) return;
+      const dx = p.mx - d.mx, dy = p.my - d.my;
+      let nx = (anchor.type === 'token' ? anchor.before.base.x : anchor.before.x) + dx;
+      let ny = (anchor.type === 'token' ? anchor.before.base.y : anchor.before.y) + dy;
+      const snap = anchor.type === 'token' ? anchor.before.base.snap : anchor.before.snap;
+      if (snap !== 'off') {
+        const q = anchor.type === 'token'
+          ? Grid.snapPoint(scene.grid, nx, ny, snap, anchor.before.base.sizeCells * scene.grid.size / 2)
+          : Grid.snapPoint(scene.grid, nx, ny, snap);
+        nx = q.x; ny = q.y;
+      }
+      const gx = nx - (anchor.type === 'token' ? anchor.before.base.x : anchor.before.x);
+      const gy = ny - (anchor.type === 'token' ? anchor.before.base.y : anchor.before.y);
+      d.items.forEach(function (saved) {
+        const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);
+        if (!item) return;
+        if (saved.type === 'token') {
+          item.base.x = saved.before.base.x + gx; item.base.y = saved.before.base.y + gy;
+        } else {
+          item.x = saved.before.x + gx; item.y = saved.before.y + gy;
+        }
+      });
       Render.requestDraw();
-    } else if (st.pan) {
-      Render.cam.tx = st.pan.tx + (p.sx - st.pan.sx);
-      Render.cam.ty = st.pan.ty + (p.sy - st.pan.sy);
+    } else if (st.marquee) {
+      const mq = st.marquee;
+      if (!mq.moved && Math.hypot(p.sx - mq.sx, p.sy - mq.sy) < 3) return;
+      mq.moved = true;
+      mq.curMx = p.mx; mq.curMy = p.my;
       Render.requestDraw();
     } else {
       const hit = App.hitTest(p.mx, p.my);
@@ -3252,21 +3289,43 @@ Tools.register({
     const st = Tools.state;
     Tools.state = {};
     // 一次拖动只记为一次历史操作
-    if (st.drag && st.drag.moved) App.commitMove(st.drag.type, st.drag.id, st.drag.before);
+    if (st.drag && st.drag.moved && !st.drag.blocked) App.commitSelectionMove(st.drag);
+    else if (st.drag && !st.drag.moved && st.drag.collapseOnClick) App.select(st.drag.anchorType, st.drag.anchorId, { source: 'canvas' });
+    else if (st.marquee && st.marquee.moved) {
+      const m = st.marquee;
+      const hits = App.marqueeHits({ minX: Math.min(m.mx, m.curMx), maxX: Math.max(m.mx, m.curMx), minY: Math.min(m.my, m.curMy), maxY: Math.max(m.my, m.curMy) });
+      App.setSelection((m.base || []).concat(hits), { source: 'canvas' });
+    }
   },
   cancel: function () {
     const st = Tools.state;
     Tools.state = {};
-    if (st.drag && st.drag.moved) {
-      if (st.drag.type === 'token') {
-        const t = App.findToken(st.drag.id);
-        if (t) { t.base.x = st.drag.before.base.x; t.base.y = st.drag.before.base.y; }
-      } else {
-        const s = App.findShape(st.drag.id);
-        if (s) { s.x = st.drag.before.x; s.y = st.drag.before.y; }
-      }
+    if (st.drag && st.drag.moved && !st.drag.blocked) {
+      st.drag.items.forEach(function (saved) {
+        const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);
+        if (!item) return;
+        if (saved.type === 'token') { item.base.x = saved.before.base.x; item.base.y = saved.before.base.y; }
+        else { item.x = saved.before.x; item.y = saved.before.y; }
+      });
       Render.requestDraw();
+    } else if (st.marquee) {
+      App.setSelection(st.marquee.prior || [], { right: true });
     }
+  },
+  overlay: function () {
+    const mq = Tools.state.marquee;
+    if (!mq || !mq.moved) return;
+    const ctx = Render.ctx, px = 1 / Render.cam.scale;
+    const x = Math.min(mq.mx, mq.curMx), y = Math.min(mq.my, mq.curMy);
+    const w = Math.abs(mq.curMx - mq.mx), h = Math.abs(mq.curMy - mq.my);
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,209,102,0.12)';
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = px;
+    ctx.setLineDash([5 * px, 4 * px]);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
   }
 });
 
@@ -3735,7 +3794,7 @@ Actions.duplicateShape = function (id) {
   copy.name = copy.name + ' 副本';
   if (copy.snap !== 'off') { copy.x += g.size; copy.y += g.size; } else { copy.x += g.size / 4; copy.y += g.size / 4; }
   copy.z = maxZ(scene.shapes, function (s) { return s.z; }) + 1;
-  History.tx('复制形状').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, copy).commit();
+  History.tx('创建副本').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, copy).commit();
   App.select('shape', copy.id);
   App.changed();
 };
@@ -4012,7 +4071,7 @@ Actions.duplicateToken = function (id) {
     copy.base.x = q.x; copy.base.y = q.y;
   } else { copy.base.x += g / 2; copy.base.y += g / 2; }
   copy.base.z = maxZ(scene.tokens, function (x) { return x.base.z; }) + 1;
-  History.tx('复制棋子').insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, copy).commit();
+  History.tx('创建副本').insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, copy).commit();
   App.select('token', copy.id);
   App.changed();
 };
@@ -4257,14 +4316,214 @@ Actions.fogStrokeCancel = function (stroke) {
   Render.requestDraw();
 };
 
+// ---- 10-clipboard.js ----
+// 多选后的整组命令与工程内剪贴板。剪贴板只保存本页内存中的独立快照，不写入工程和撤销历史。
+const Clipboard = App.Clipboard = {
+  data: null, pasteCount: 0, cutPending: false,
+  clear: function () {
+    this.data = null; this.pasteCount = 0; this.cutPending = false;
+  },
+  hasData: function () {
+    return !!(this.data && App.project() && this.data.projectId === App.project().id);
+  }
+};
+
+function selectedRefs() {
+  return (App.state.selected || []).slice();
+}
+function itemByRef(ref) {
+  return ref.type === 'token' ? App.findToken(ref.id) : App.findShape(ref.id);
+}
+function objectCountLabel(n) { return n + ' 个对象'; }
+function topZ(list, getZ) {
+  return list.reduce(function (m, x) { return Math.max(m, getZ(x)); }, 0);
+}
+function removeRefsTx(refs, label) {
+  const scene = App.scene(), tx = History.tx(label);
+  // 同一数组从后往前移除，记录的下标才能在撤销时逐条正确插回。
+  const removeType = function (type, list, typePath) {
+    const picked = refs.filter(function (r) { return r.type === type && list.some(function (x) { return x.id === r.id; }); });
+    picked.sort(function (a, b) {
+      return list.findIndex(function (x) { return x.id === b.id; }) - list.findIndex(function (x) { return x.id === a.id; });
+    });
+    picked.forEach(function (r) {
+      const i = list.findIndex(function (x) { return x.id === r.id; });
+      if (i >= 0) tx.remove(['scene:' + scene.id, typePath], i);
+    });
+  };
+  removeType('shape', scene.shapes, 'shapes');
+  removeType('token', scene.tokens, 'tokens');
+  return tx.commit();
+}
+
+Actions.deleteSelection = function (refs) {
+  refs = refs || selectedRefs();
+  if (!refs.length) return false;
+  if (refs.length === 1) {
+    if (refs[0].type === 'token') { Actions.deleteToken(refs[0].id); return true; }
+    Actions.deleteShape(refs[0].id);
+    return true;
+  }
+  if (!removeRefsTx(refs, '删除所选对象')) return false;
+  App.ensureValid();
+  App.changed();
+  UI.toast('已删除 ' + objectCountLabel(refs.length) + '（可撤销）');
+  return true;
+};
+
+// “创建副本”：立即在当前场景生成独立对象；与剪贴板的“复制”分开。
+Actions.createCopies = function (refs) {
+  refs = (refs || selectedRefs()).slice();
+  if (!refs.length) return;
+  if (refs.length === 1) {
+    if (refs[0].type === 'token') Actions.duplicateToken(refs[0].id);
+    else Actions.duplicateShape(refs[0].id);
+    return;
+  }
+  const scene = App.scene(), items = refs.map(function (ref) { return { ref: ref, item: itemByRef(ref) }; }).filter(function (x) { return !!x.item; });
+  if (!items.length) return;
+  const primary = App.state.selection;
+  const anchor = items.find(function (x) { return primary && x.ref.type === primary.type && x.ref.id === primary.id; }) || items[0], g = scene.grid;
+  let dx = g.size / 2, dy = g.size / 2;
+  if (anchor.ref.type === 'token') {
+    const b = anchor.item.base;
+    if (b.snap === 'off') { dx = g.size / 2; dy = g.size / 2; }
+    else {
+      const q = Grid.snapPoint(g, b.x + g.size, b.y + g.size, b.snap, b.sizeCells * g.size / 2);
+      dx = q.x - b.x; dy = q.y - b.y;
+    }
+  } else if (anchor.item.snap === 'off') { dx = g.size / 4; dy = g.size / 4; }
+  else {
+    const q = Grid.snapPoint(g, anchor.item.x + g.size, anchor.item.y + g.size, anchor.item.snap);
+    dx = q.x - anchor.item.x; dy = q.y - anchor.item.y;
+  }
+  const newRefs = [];
+  const tokens = items.filter(function (x) { return x.ref.type === 'token'; }).sort(function (a, b) { return a.item.base.z - b.item.base.z; });
+  const shapes = items.filter(function (x) { return x.ref.type === 'shape'; }).sort(function (a, b) { return a.item.z - b.item.z; });
+  const tokenCopies = [], shapeCopies = [];
+  let z = topZ(scene.tokens, function (t) { return t.base.z; });
+  tokens.forEach(function (x) {
+    const c = U.clone(x.item);
+    c.id = U.uid('tk'); c.base.name += ' 副本';
+    c.base.x += dx; c.base.y += dy; c.base.z = ++z;
+    tokenCopies.push(c); newRefs.push({ type: 'token', id: c.id });
+  });
+  z = topZ(scene.shapes, function (s) { return s.z; });
+  shapes.forEach(function (x) {
+    const c = U.clone(x.item);
+    c.id = U.uid('sh'); c.name += ' 副本';
+    c.x += dx; c.y += dy; c.z = ++z;
+    shapeCopies.push(c); newRefs.push({ type: 'shape', id: c.id });
+  });
+  const tx = History.tx('创建副本');
+  tokenCopies.forEach(function (c) { tx.insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, c); });
+  shapeCopies.forEach(function (c) { tx.insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, c); });
+  tx.commit();
+  App.setSelection(newRefs, { source: 'canvas' });
+  App.changed();
+  UI.toast('已创建 ' + objectCountLabel(newRefs.length));
+};
+
+Clipboard.snapshot = function (refs) {
+  const scene = App.scene(), p = App.project();
+  if (!scene || !p || !refs.length) return null;
+  const tokenRefs = refs.filter(function (r) { return r.type === 'token' && App.findToken(r.id); });
+  const shapeRefs = refs.filter(function (r) { return r.type === 'shape' && App.findShape(r.id); });
+  const tokens = tokenRefs.map(function (r) { return U.clone(App.findToken(r.id)); }).sort(function (a, b) { return a.base.z - b.base.z; });
+  const shapes = shapeRefs.map(function (r) { return U.clone(App.findShape(r.id)); }).sort(function (a, b) { return a.z - b.z; });
+  if (!tokens.length && !shapes.length) return null;
+  return {
+    projectId: p.id, sourceSceneId: scene.id, sourceGridSize: scene.grid.size,
+    tokens: tokens, shapes: shapes, bounds: App.boundsOfItems(tokenRefs.concat(shapeRefs))
+  };
+};
+
+Clipboard.copySelection = function () {
+  const refs = selectedRefs(), snap = Clipboard.snapshot(refs);
+  if (!snap) return false;
+  Clipboard.data = snap; Clipboard.pasteCount = 0; Clipboard.cutPending = false;
+  UI.toast('已复制 ' + objectCountLabel(refs.length));
+  return true;
+};
+
+Clipboard.cutSelection = function () {
+  const refs = selectedRefs(), snap = Clipboard.snapshot(refs);
+  if (!snap) return false;
+  if (!removeRefsTx(refs, '剪切所选对象')) return false;
+  Clipboard.data = snap; Clipboard.pasteCount = 0; Clipboard.cutPending = true;
+  App.ensureValid();
+  App.changed();
+  UI.toast('已剪切 ' + objectCountLabel(refs.length) + '（可撤销）');
+  return true;
+};
+
+Clipboard.validate = function (snap) {
+  const p = App.project();
+  if (!snap || !p || snap.projectId !== p.id) return '剪贴板属于其他工程，不能粘贴';
+  for (const s of snap.shapes) {
+    if (s.kind === 'terrain') continue;
+    if (!Shapes.getTemplate(p, s.templateId)) return '形状“' + s.name + '”的模板已不存在，无法粘贴';
+  }
+  for (const t of snap.tokens) {
+    if (t.base.assetId && !p.assets[t.base.assetId]) return '棋子“' + t.base.name + '”的图片素材已不存在，无法粘贴';
+  }
+  return '';
+};
+
+Clipboard.paste = function () {
+  const snap = Clipboard.data, scene = App.scene(), p = App.project();
+  if (!snap) { UI.toast('剪贴板里没有可粘贴的对象', 'warn'); return false; }
+  const problem = Clipboard.validate(snap);
+  if (problem) { UI.toast(problem, 'warn'); return false; }
+  const b = snap.bounds, sourceCX = (b.minX + b.maxX) / 2, sourceCY = (b.minY + b.maxY) / 2;
+  let dx = 0, dy = 0;
+  if (Clipboard.cutPending) {
+    // 剪切后的第一次粘贴回到原地图坐标，不改变组内布局。
+  } else {
+    const v = Render.viewCenter(), step = scene.grid.size / 4, serial = Clipboard.pasteCount + 1;
+    dx = v.x + step * serial - sourceCX;
+    dy = v.y + step * serial - sourceCY;
+  }
+  const newRefs = [], tokenCopies = [], shapeCopies = [];
+  let z = topZ(scene.tokens, function (t) { return t.base.z; });
+  snap.tokens.forEach(function (src) {
+    const c = U.clone(src);
+    c.id = U.uid('tk'); c.base.x += dx; c.base.y += dy; c.base.z = ++z;
+    tokenCopies.push(c); newRefs.push({ type: 'token', id: c.id });
+  });
+  z = topZ(scene.shapes, function (s) { return s.z; });
+  snap.shapes.forEach(function (src) {
+    const c = U.clone(src);
+    c.id = U.uid('sh'); c.x += dx; c.y += dy; c.z = ++z;
+    shapeCopies.push(c); newRefs.push({ type: 'shape', id: c.id });
+  });
+  const tx = History.tx('粘贴所选对象');
+  tokenCopies.forEach(function (c) { tx.insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, c); });
+  shapeCopies.forEach(function (c) { tx.insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, c); });
+  if (!tx.commit()) return false;
+  Clipboard.pasteCount++;
+  Clipboard.cutPending = false;
+  App.setSelection(newRefs, { source: 'clipboard' });
+  // 纯剪切首次粘贴回原位时，若目标已在视口外，只移动镜头，不改变坐标。
+  const nb = App.boundsOfItems(newRefs);
+  if (nb) {
+    const a = Render.toScreen(nb.minX, nb.minY), b2 = Render.toScreen(nb.maxX, nb.maxY);
+    if (a.x < 0 || a.y < 0 || b2.x > Render.width || b2.y > Render.height) Render.centerOn((nb.minX + nb.maxX) / 2, (nb.minY + nb.maxY) / 2);
+  }
+  App.changed();
+  UI.toast('已粘贴 ' + objectCountLabel(newRefs.length) + '（可撤销）');
+  return true;
+};
+
 // ---- 11-app.js ----
 // 应用状态与启动：当前工程、选中对象、摄像机事件、自动保存。
 App.state = {
-  project: null, index: [], selection: null,
+  project: null, index: [], selection: null, selected: [],
   ui: {
     fogMode: 'reveal', fogBrush: 3, tableExpanded: true,
     pendingShape: { templateId: 'tpl_builtin_square' }, shapeParams: {}, shapeRotation: {}, tokenImageTarget: null,
-    pendingTerrain: { texture: 'brick', tint: '#ffffff' }
+    pendingTerrain: { texture: 'brick', tint: '#ffffff' },
+    marqueeFilter: { token: true, area: true, terrain: false }
   }
 };
 App.pings = [];
@@ -4341,11 +4600,28 @@ App.hitTest = function (mx, my) {
 };
 
 App.select = function (type, id, opts) {
-  const cur = App.state.selection;
-  const same = (!type && !cur) || (cur && type && cur.type === type && cur.id === id);
-  App.state.selection = type ? { type: type, id: id } : null;
-  if (opts && opts.source === 'table' && type === 'token') {
-    const t = App.findToken(id);
+  App.setSelection(type ? [{ type: type, id: id }] : [], opts);
+};
+// selected 是多选的唯一数据源；selection 保留为选中项中的最后一个，兼容单对象面板和已有扩展接口。
+App.setSelection = function (items, opts) {
+  const scene = App.scene(), out = [], seen = new Set();
+  (items || []).forEach(function (it) {
+    if (!it || !it.type || !it.id) return;
+    const key = it.type + ':' + it.id;
+    if (seen.has(key)) return;
+    const exists = scene && (it.type === 'token'
+      ? scene.tokens.some(function (t) { return t.id === it.id; })
+      : it.type === 'shape' && scene.shapes.some(function (s) { return s.id === it.id; }));
+    if (!exists) return;
+    seen.add(key);
+    out.push({ type: it.type, id: it.id });
+  });
+  const cur = App.state.selected || [];
+  const same = cur.length === out.length && cur.every(function (it, i) { return it.type === out[i].type && it.id === out[i].id; });
+  App.state.selected = out;
+  App.state.selection = out.length ? out[out.length - 1] : null;
+  if (opts && opts.source === 'table' && out.length && out[out.length - 1].type === 'token') {
+    const t = App.findToken(out[out.length - 1].id);
     if (t) {
       const s = Render.toScreen(t.base.x, t.base.y);
       if (s.x < 0 || s.y < 0 || s.x > Render.width || s.y > Render.height) Render.centerOn(t.base.x, t.base.y);
@@ -4353,6 +4629,68 @@ App.select = function (type, id, opts) {
   }
   Render.requestDraw();
   UI.syncSelection(same ? { source: opts && opts.source, right: false } : opts);
+};
+App.isSelected = function (type, id) {
+  return (App.state.selected || []).some(function (it) { return it.type === type && it.id === id; });
+};
+App.selectedItems = function () {
+  return (App.state.selected || []).map(function (it) {
+    return { type: it.type, id: it.id, item: it.type === 'token' ? App.findToken(it.id) : App.findShape(it.id) };
+  }).filter(function (it) { return !!it.item; });
+};
+// 对象在画布上的轴对齐外接范围（地图坐标）；形状按旋转后的占格外接框计算。
+App.objectBounds = function (ref) {
+  const scene = App.scene(), g = scene && scene.grid;
+  if (!scene || !ref) return null;
+  if (ref.type === 'token') {
+    const t = App.findToken(ref.id);
+    if (!t) return null;
+    const r = App.tokenRadius(scene, t);
+    return { minX: t.base.x - r, minY: t.base.y - r, maxX: t.base.x + r, maxY: t.base.y + r };
+  }
+  const s = App.findShape(ref.id);
+  if (!s) return null;
+  const geo = Shapes.resolve(App.project(), s), b = geo && geo.bounds;
+  if (!b) return null;
+  const ox = g.offsetX + s.x, oy = g.offsetY + s.y;
+  return { minX: ox + b.minX * g.size, minY: oy + b.minY * g.size,
+    maxX: ox + (b.maxX + 1) * g.size, maxY: oy + (b.maxY + 1) * g.size };
+};
+App.boundsOfItems = function (refs) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  (refs || []).forEach(function (ref) {
+    const b = App.objectBounds(ref);
+    if (!b) return;
+    if (b.minX < minX) minX = b.minX; if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX; if (b.maxY > maxY) maxY = b.maxY;
+  });
+  return minX === Infinity ? null : { minX: minX, minY: minY, maxX: maxX, maxY: maxY };
+};
+// 框选只纳入当前图层可见、类型选项已勾选，并完整落在框内的对象。
+App.marqueeSelects = function (ref) {
+  const scene = App.scene(), f = App.state.ui.marqueeFilter;
+  if (ref.type === 'token') {
+    const t = App.findToken(ref.id);
+    return !!(f.token && scene.view.tokens && t && t.base.visible);
+  }
+  const s = App.findShape(ref.id);
+  if (!s || !f) return false;
+  if (s.kind === 'terrain') return !!(f.terrain && scene.view.terrain !== false && s.visible);
+  return !!(f.area && scene.view.shapes && s.visible);
+};
+App.marqueeHits = function (rect) {
+  const scene = App.scene(), out = [];
+  if (!scene || !rect) return out;
+  const eps = 1e-6;
+  const visit = function (type, id) {
+    const ref = { type: type, id: id };
+    if (!App.marqueeSelects(ref)) return;
+    const b = App.objectBounds(ref);
+    if (b && b.minX >= rect.minX - eps && b.maxX <= rect.maxX + eps && b.minY >= rect.minY - eps && b.maxY <= rect.maxY + eps) out.push(ref);
+  };
+  scene.tokens.forEach(function (t) { visit('token', t.id); });
+  scene.shapes.forEach(function (s) { visit('shape', s.id); });
+  return out;
 };
 
 // 形状工具：当前模板与放置位置
@@ -4482,7 +4820,9 @@ App.openProject = async function (project, opts) {
   if (App.state.project && !opts.skipSave) { try { await App.flushSave(); } catch (err) { console.warn(err); } }
   App.state.project = project;
   History.clear();
+  App.state.selected = [];
   App.state.selection = null;
+  if (App.Clipboard) App.Clipboard.clear();
   App.pings.length = 0;
   Render.clearImages();
   Render.invalidateFog();
@@ -4512,6 +4852,7 @@ App.switchScene = function (id) {
   const p = App.project();
   if (!p || !p.scenes.some(function (s) { return s.id === id; })) return;
   if (p.activeSceneId !== id) { p.activeSceneId = id; App.markDirty(); }
+  App.state.selected = [];
   App.state.selection = null;
   App.pings.length = 0;
   Render.invalidateFog();
@@ -4528,12 +4869,12 @@ App.ensureValid = function () {
     p.activeSceneId = s.id;
   }
   if (!p.scenes.some(function (s) { return s.id === p.activeSceneId; })) p.activeSceneId = p.scenes[p.scenes.length - 1].id;
-  const sel = App.state.selection;
-  if (sel) {
-    const s = App.scene();
-    const exists = sel.type === 'token' ? s.tokens.some(function (t) { return t.id === sel.id; }) : s.shapes.some(function (x) { return x.id === sel.id; });
-    if (!exists) App.state.selection = null;
-  }
+  const s = App.scene();
+  const valid = s ? (App.state.selected || []).filter(function (sel) {
+    return sel.type === 'token' ? s.tokens.some(function (t) { return t.id === sel.id; }) : sel.type === 'shape' && s.shapes.some(function (x) { return x.id === sel.id; });
+  }) : [];
+  App.state.selected = valid;
+  App.state.selection = valid.length ? valid[valid.length - 1] : null;
 };
 
 App.undo = function () {
@@ -4566,6 +4907,28 @@ App.commitMove = function (type, id, before) {
     if (!s || (s.x === before.x && s.y === before.y)) return;
     History.tx('移动形状').replace(['scene:' + scene.id, 'shape:' + id], before, s).commit();
   }
+  App.changed();
+};
+// 拖动期间直接修改坐标，松手时为整组记录一条历史；取消时由工具恢复全部原位。
+App.commitSelectionMove = function (drag) {
+  const scene = App.scene();
+  if (!scene || !drag || !drag.items) return;
+  const changed = drag.items.filter(function (saved) {
+    const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);
+    if (!item) return false;
+    return saved.type === 'token'
+      ? item.base.x !== saved.before.base.x || item.base.y !== saved.before.base.y
+      : item.x !== saved.before.x || item.y !== saved.before.y;
+  });
+  if (!changed.length) return;
+  const label = changed.length === 1 ? (changed[0].type === 'token' ? '移动棋子' : '移动形状') : '移动所选对象';
+  const tx = History.tx(label);
+  changed.forEach(function (saved) {
+    const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);
+    if (saved.type === 'token') tx.replace(['scene:' + scene.id, 'token:' + saved.id], saved.before, item);
+    else tx.replace(['scene:' + scene.id, 'shape:' + saved.id], saved.before, item);
+  });
+  tx.commit();
   App.changed();
 };
 
@@ -4663,7 +5026,7 @@ function bindCanvas(canvas) {
     ev.preventDefault();
     const p = pointerPos(ev, canvas);
     const hit = App.hitTest(p.mx, p.my);
-    if (hit) App.select(hit.type, hit.id, { source: 'canvas' });
+    if (hit && !App.isSelected(hit.type, hit.id)) App.select(hit.type, hit.id, { source: 'canvas' });
     const items = UI.buildMenu(hit);
     if (items.length) UI.showMenu(ev.clientX, ev.clientY, items);
   });
@@ -4837,7 +5200,7 @@ Keys.list = function () {
 // 当前工具是否正处在一次未结束的交互中（拖动、平移、迷雾笔刷、测量拖动）
 function toolBusy() {
   const st = Tools.state;
-  return !!(st && (st.drag || st.pan || st.stroke || st.start || (st.m && st.m.dragging)));
+  return !!(st && (st.drag || st.pan || st.stroke || st.start || st.marquee || (st.m && st.m.dragging)));
 }
 
 // 默认快捷键
@@ -4855,13 +5218,41 @@ Keys.registerDefaults = function () {
     }
   });
   Keys.register({
-    id: 'delete-selected', keys: 'Delete', group: '编辑', label: '删除所选棋子或形状（可撤销）',
-    when: function () { return !!App.state.selection; },
+    id: 'undo', keys: 'Ctrl+Z', group: '编辑', label: '撤销上一步操作',
+    when: function () { return !toolBusy() && History.canUndo(); },
+    run: function () { UI.hideMenu(); App.undo(); }
+  });
+  Keys.register({
+    id: 'redo', keys: ['Ctrl+Y', 'Ctrl+Shift+Z'], group: '编辑', label: '重做上一步撤销的操作',
+    when: function () { return !toolBusy() && History.canRedo(); },
+    run: function () { UI.hideMenu(); App.redo(); }
+  });
+  Keys.register({
+    id: 'copy-selected', keys: 'Ctrl+C', group: '编辑', label: '复制所选对象到应用内剪贴板',
+    when: function () { return !toolBusy() && App.state.selected.length > 0; },
+    run: function () { UI.hideMenu(); Clipboard.copySelection(); }
+  });
+  Keys.register({
+    id: 'cut-selected', keys: 'Ctrl+X', group: '编辑', label: '剪切所选对象（可撤销）',
+    when: function () { return !toolBusy() && App.state.selected.length > 0; },
+    run: function () { UI.hideMenu(); Clipboard.cutSelection(); }
+  });
+  Keys.register({
+    id: 'paste-clipboard', keys: 'Ctrl+V', group: '编辑', label: '粘贴剪贴板中的对象（可撤销）',
+    when: function () { return !toolBusy() && Clipboard.hasData(); },
+    run: function () { UI.hideMenu(); Clipboard.paste(); }
+  });
+  Keys.register({
+    id: 'duplicate-selected', keys: 'Ctrl+D', group: '编辑', label: '创建所选对象的副本（可撤销）',
+    when: function () { return !toolBusy() && App.state.selected.length > 0; },
+    run: function () { UI.hideMenu(); Actions.createCopies(); }
+  });
+  Keys.register({
+    id: 'delete-selected', keys: 'Delete', group: '编辑', label: '删除所选对象（可撤销）',
+    when: function () { return !toolBusy() && App.state.selected.length > 0; },
     run: function () {
       UI.hideMenu();
-      const sel = App.state.selection;
-      if (sel.type === 'token') Actions.deleteToken(sel.id);
-      else if (sel.type === 'shape') Actions.deleteShape(sel.id);
+      Actions.deleteSelection();
     }
   });
 };
@@ -4991,7 +5382,13 @@ UI.renderToolOptions = function (force) {
   UI._optTool = id;
   const ui = App.state.ui;
   const kids = [h('span', {class:'hint'}, tool.label + '：' + (tool.hint || ''))];
-  if (id === 'fog') {
+  if (id === 'select') {
+    kids.push(h('span', {class:'muted'}, '框选类型：'));
+    [['token', '棋子'], ['area', '形状'], ['terrain', '地形']].forEach(function (entry) {
+      kids.push(h('label', {class:'check'}, h('input', {type:'checkbox', 'data-marquee-kind': entry[0], checked: !!ui.marqueeFilter[entry[0]],
+        onchange: function (ev) { ui.marqueeFilter[entry[0]] = ev.target.checked; }}), h('span', null, entry[1])));
+    });
+  } else if (id === 'fog') {
     const brushLabel = h('span', {class:'muted'}, '笔刷 ' + ui.fogBrush + ' 格');
     kids.push(
       btn('笔刷揭示', function () { ui.fogMode = 'reveal'; UI.renderToolOptions(true); }, {cls:'small' + (ui.fogMode === 'reveal' ? ' active' : '')}),
@@ -5239,14 +5636,44 @@ UI.renderLeft = function () {
 
 // ---------- 右侧面板：选中对象属性 / 场景设置 ----------
 UI.renderRight = function () {
-  const root = $('right'), scene = App.scene(), sel = App.state.selection;
+  const root = $('right'), scene = App.scene(), selected = App.selectedItems();
   if (!scene) { root.replaceChildren(); return; }
   let els;
-  if (sel && sel.type === 'token' && App.findToken(sel.id)) els = renderTokenPanel(scene, App.findToken(sel.id));
-  else if (sel && sel.type === 'shape' && App.findShape(sel.id)) els = renderShapePanel(scene, App.findShape(sel.id));
+  if (selected.length > 1) els = renderMultiSelection(selected);
+  else if (selected.length === 1 && selected[0].type === 'token') els = renderTokenPanel(scene, selected[0].item);
+  else if (selected.length === 1 && selected[0].type === 'shape') els = renderShapePanel(scene, selected[0].item);
   else els = renderScenePanel(scene);
   root.replaceChildren.apply(root, els);
 };
+
+function renderMultiSelection(selected) {
+  let tokens = 0, areas = 0, terrains = 0;
+  selected.forEach(function (x) {
+    if (x.type === 'token') tokens++;
+    else if (x.item.kind === 'terrain') terrains++;
+    else areas++;
+  });
+  const parts = [];
+  if (tokens) parts.push('棋子 ' + tokens);
+  if (areas) parts.push('形状 ' + areas);
+  if (terrains) parts.push('地形 ' + terrains);
+  const actions = [
+    btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制所选对象到应用内剪贴板（Ctrl+C）'}),
+    btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'把所选对象放入剪贴板并移除原对象（Ctrl+X）'}),
+    btn('创建副本', function () { Actions.createCopies(); }, {cls:'small', title:'立即向右下创建一批独立副本（Ctrl+D）'}),
+    btn('删除', function () { Actions.deleteSelection(); }, {cls:'small danger', title:'删除所有所选对象（Delete，可撤销）'})
+  ];
+  if (Clipboard.hasData()) actions.push(btn('粘贴', function () { Clipboard.paste(); }, {cls:'small', title:'粘贴剪贴板中的对象（Ctrl+V）'}));
+  return [
+    section('选区', actions,
+      h('div', {id:'multi-selection-summary', style:{marginBottom:'8px'}}, '已选 ' + selected.length + ' 个对象：' + parts.join('、')),
+      h('div', {class:'muted small-text'}, '整组移动时以鼠标抓住的对象为吸附基准；只要组内有锁定棋子，整组不会移动。')),
+    section('剪贴板与快捷键', null,
+      h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+C 复制、Ctrl+X 剪切、Ctrl+V 粘贴、Ctrl+D 创建副本。'),
+      h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+Z 撤销、Ctrl+Y 或 Ctrl+Shift+Z 重做。'),
+      h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, '剪贴板只保留在当前工程和本次页面会话中，不写入工程文件。'))
+  ];
+}
 
 function renderScenePanel(scene) {
   const p = App.project(), g = scene.grid, sid = scene.id;
@@ -5316,7 +5743,10 @@ function renderTokenPanel(scene, t) {
   const els = [];
 
   els.push(section('棋子',
-    [btn('复制', function () { Actions.duplicateToken(id); }, {cls:'small'}), btn('删除', function () { Actions.deleteToken(id); }, {cls:'small danger'})],
+    [btn('创建副本', function () { Actions.duplicateToken(id); }, {cls:'small', title:'立即向右下创建一个独立副本（Ctrl+D）'}),
+      btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制到应用内剪贴板（Ctrl+C）'}),
+      btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'剪切到剪贴板并移除原对象（Ctrl+X）'}),
+      btn('删除', function () { Actions.deleteToken(id); }, {cls:'small danger'})],
     row(labeled('名称', textInput(b.name, function (ev) { set('base', { name: ev.target.value }, '修改棋子名称'); })),
         labeled('缩写', textInput(b.abbr, function (ev) { set('base', { abbr: ev.target.value.slice(0, 3) }, '修改棋子缩写'); }, null, {maxlength: 3}), 'narrow')),
     row(labeled('尺寸（格）', numInput(b.sizeCells, function (ev) {
@@ -5496,7 +5926,10 @@ function renderShapePanel(scene, s) {
 
   els.push(section(word,
     [btn('旋转', function () { Actions.rotateShape(id); }, {cls:'small', title:'顺时针旋转 90°'}),
-     btn('复制', function () { Actions.duplicateShape(id); }, {cls:'small'}), btn('删除', function () { Actions.deleteShape(id); }, {cls:'small danger'})],
+     btn('创建副本', function () { Actions.duplicateShape(id); }, {cls:'small', title:'立即向右下创建一个独立副本（Ctrl+D）'}),
+     btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制到应用内剪贴板（Ctrl+C）'}),
+     btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'剪切到剪贴板并移除原对象（Ctrl+X）'}),
+     btn('删除', function () { Actions.deleteShape(id); }, {cls:'small danger'})],
     row(labeled('名称', textInput(s.name, function (ev) { set({ name: ev.target.value }, '修改' + word + '名称'); }))),
     h('div', {class:'muted small-text', style:{marginBottom: tpl && !tpl.builtIn ? '6px' : '0'}},
       (terrain ? '地形 · ' + (Textures.get(st.texture) || { name: '纯色' }).name + ' · ' + s.cols + '×' + s.rows + ' 格'
@@ -5603,8 +6036,6 @@ UI.renderTable = function () {
     btn('按角色卡全部重设', function () { UI.resetAllTokensByCard(); }, {id:'btn-reset-all-cards', cls:'small', disabled: rows.length === 0, title:'重新读取当前场景所有已绑定棋子的角色卡，重设名字、生命值、法力值、精神值和死阈（可撤销）'})
   );
   if (!expanded) { body.replaceChildren(); return; }
-  const sel = App.state.selection;
-  const selId = sel && sel.type === 'token' ? sel.id : null;
   const thead = h('thead', null, h('tr', null,
     h('th', {style:{width:'4.2%'}}, '#'),
     Schema.FIELDS.map(function (f) {
@@ -5613,7 +6044,7 @@ UI.renderTable = function () {
     }),
     h('th', {class:'sort', style:{width:'7%'}}, '排序'),
     h('th', {style:{width:'12.2%'}}, '操作')));
-  const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, t.id === selId); }));
+  const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, App.isSelected('token', t.id)); }));
   body.replaceChildren(h('table', {class:'data'}, thead, tbody));
 };
 
@@ -5793,12 +6224,12 @@ UI.revealTableRow = function (tr) {
 };
 // 地图与表格之间的选中联动
 UI.syncSelection = function (opts) {
-  const sel = App.state.selection;
-  const id = sel && sel.type === 'token' ? sel.id : null;
+  const primary = App.state.selection;
+  const revealId = primary && primary.type === 'token' ? primary.id : null;
   document.querySelectorAll('#bottom-body tr[data-id]').forEach(function (tr) {
-    const on = tr.getAttribute('data-id') === id;
+    const rid = tr.getAttribute('data-id'), on = App.isSelected('token', rid);
     tr.classList.toggle('selected', on);
-    if (on && opts && opts.source === 'canvas') UI.revealTableRow(tr);
+    if (on && opts && opts.source === 'canvas' && rid === revealId) UI.revealTableRow(tr);
   });
   if (!opts || opts.right !== false) UI.renderRight();
 };
@@ -5904,12 +6335,28 @@ UI.showMenu = function (x, y, items) {
 };
 UI.hideMenu = function () { $('menu-root').replaceChildren(); };
 
+function selectionMenuItems() {
+  const n = App.state.selected.length;
+  const items = [
+    {label:'创建副本', action: function () { Actions.createCopies(); }},
+    {label:'复制', action: function () { Clipboard.copySelection(); }},
+    {label:'剪切', action: function () { Clipboard.cutSelection(); }},
+    {sep: true},
+    {label:'删除所选对象（' + n + '）', danger: true, action: function () { Actions.deleteSelection(); }}
+  ];
+  if (Clipboard.hasData()) items.push({sep: true}, {label:'粘贴', action: function () { Clipboard.paste(); }});
+  return items;
+}
 UI.buildMenu = function (hit) {
+  if (hit && App.isSelected(hit.type, hit.id) && App.state.selected.length > 1) return selectionMenuItems();
   if (hit && hit.type === 'token') {
     const t = App.findToken(hit.id);
     if (!t) return [];
     return [
-      {label:'复制棋子', action: function () { Actions.duplicateToken(t.id); }},
+      {label:'创建副本', action: function () { Actions.duplicateToken(t.id); }},
+      {label:'复制', action: function () { Clipboard.copySelection(); }},
+      {label:'剪切', action: function () { Clipboard.cutSelection(); }},
+      {sep: true},
       {label: t.base.locked ? '解除锁定' : '锁定棋子', action: function () { Actions.updateToken(t.id, 'base', {locked: !t.base.locked}, t.base.locked ? '解除锁定' : '锁定棋子'); }},
       {label: t.base.visible ? '隐藏棋子' : '显示棋子', action: function () { Actions.updateToken(t.id, 'base', {visible: !t.base.visible}, t.base.visible ? '隐藏棋子' : '显示棋子'); }},
       {sep: true},
@@ -5927,7 +6374,10 @@ UI.buildMenu = function (hit) {
     const word = s.kind === 'terrain' ? '地形' : '形状';
     const tpl = Shapes.getTemplate(App.project(), s.templateId);
     const items = [
-      {label:'复制' + word, action: function () { Actions.duplicateShape(s.id); }},
+      {label:'创建副本', action: function () { Actions.duplicateShape(s.id); }},
+      {label:'复制', action: function () { Clipboard.copySelection(); }},
+      {label:'剪切', action: function () { Clipboard.cutSelection(); }},
+      {sep: true},
       {label:'旋转' + word, action: function () { Actions.rotateShape(s.id); }},
       {label: s.visible ? '隐藏' + word : '显示' + word, action: function () { Actions.updateShape(s.id, {visible: !s.visible}, s.visible ? '隐藏' + word : '显示' + word); }},
       {sep: true},
@@ -5940,10 +6390,12 @@ UI.buildMenu = function (hit) {
     items.push({sep: true}, {label:'删除' + word, danger: true, action: function () { Actions.deleteShape(s.id); }});
     return items;
   }
-  return [
+  const blank = [
     {label:'适应窗口', action: function () { Render.fit(); }},
     {label:'恢复默认缩放', action: function () { Render.resetZoom(); }}
   ];
+  if (Clipboard.hasData()) blank.push({sep: true}, {label:'粘贴', action: function () { Clipboard.paste(); }});
+  return blank;
 };
 
 // ---------- 自定义形状编辑器 ----------

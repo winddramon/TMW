@@ -330,9 +330,9 @@ let browser = null;
   st = await state();
   check(st.tokens[2].x === mage.x + 128 && st.tokens[2].y === mage.y + 64, '法师被拖动到新的格子上');
   check(st.undo === undo0 + 1, '一次拖动记为 1 条历史');
-  await btn('#right', '复制').click();
+  await btn('#right', '创建副本').click();
   st = await state();
-  check(st.tokens.length === 5, '复制棋子后共 5 枚');
+  check(st.tokens.length === 5, '创建副本后共 5 枚');
   const copy = st.tokens[4];
   check(copy.id !== mage.id && copy.name === '法师 副本' && copy.data.initiative === 18, '复制品是独立记录');
   await field('#right', '名称').fill('法师 副本改');
@@ -346,9 +346,9 @@ let browser = null;
   await clickMap(96, 352);
   st = await state();
   check(st.selection && st.selection.type === 'shape' && st.selection.id === st.shapes[0].id, '选中方形');
-  await btn('#right', '复制').click();
+  await btn('#right', '创建副本').click();
   st = await state();
-  check(st.shapes.length === 5 && st.shapes[4].name === '方形 副本', '复制形状');
+  check(st.shapes.length === 5 && st.shapes[4].name === '方形 副本', '创建形状副本');
   await clickMap(st.shapes[4].x + 96, st.shapes[4].y + 96, { button: 'right' });
   await page.locator('.ctx-menu .ctx-item:text-is("删除形状")').click();
   st = await state();
@@ -1385,8 +1385,8 @@ let browser = null;
   await page.waitForFunction(() => document.querySelector('#modal-root .card-bind-text').value.indexOf('文件里的角色') === 0);
   check(/识别到最大生命值 8/.test(await page.locator('#modal-root .modal-body').innerText()), '从文件读取角色卡并识别生命值');
   await btn('.modal', '取消').click();
-  // 复制棋子：角色卡是独立副本；导出往返保留
-  await btn('#right', '复制').click();
+  // 创建棋子副本：角色卡是独立副本；导出往返保留
+  await btn('#right', '创建副本').click();
   const copyInfo = await ev((id) => {
     const A = __tmw, p = A.project(), s = A.scene(), orig = A.findToken(id), copy = s.tokens[s.tokens.length - 1];
     A.actions.bindCard(copy.id, '副本改过的卡\nHP 3');
@@ -1396,7 +1396,7 @@ let browser = null;
       origHp: orig.card && orig.card.maxHp, backText: back.card && back.card.text, backHp: back.card && back.card.maxHp };
   }, cardTok.id);
   check(copyInfo.copyId !== copyInfo.origId && !copyInfo.same && copyInfo.copyText === '副本改过的卡\nHP 3' && copyInfo.origText === '无血量怪\n只是一段描述' && copyInfo.origHp === null
-    && copyInfo.backText === copyInfo.origText && copyInfo.backHp === null, '复制棋子得到独立的角色卡副本；修改副本不影响原棋子；角色卡随工程导出往返保留：' + JSON.stringify(copyInfo));
+    && copyInfo.backText === copyInfo.origText && copyInfo.backHp === null, '创建副本得到独立的角色卡；修改副本不影响原棋子；角色卡随工程导出往返保留：' + JSON.stringify(copyInfo));
   // 解除绑定
   await row(cardTok.id).locator('td.idx').click();
   await btn('#right', '解除绑定').click();
