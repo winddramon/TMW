@@ -1,0 +1,62 @@
+# 跑团地图工作台
+
+一个单文件、纯前端、离线可用的跑团地图工具，面向主持人单人使用，适合投屏、截图或直播展示。
+
+无需安装或联网：用桌面版 Chrome / Edge 打开 [`dist/tabletop-map-workbench.html`](dist/tabletop-map-workbench.html) 即可使用。
+
+## 功能
+
+- **地图与场景**：导入 / 替换地图、调整网格和场景范围、多场景管理、缩放与平移。
+- **形状与地形**：内置形状、自定义形状和 90° 旋转；18 种像素纹理地形与纯色地形。
+- **棋子与角色卡**：纯色 / 图片棋子、吸附与层级；绑定纯文本角色卡，自动识别名字及最大 HP / MP / SP，支持血条、死阈和按角色卡重设。
+- **棋子数据表与先攻**：直接编辑名称、先攻、生命 / 法力 / 精神的当前与最大值、状态备注；按先攻排序、手动调整顺序、清空先攻值、导出先攻。
+- **战斗辅助**：战争迷雾、测量、位置指示、名称标签、整场截图到剪贴板。
+- **其它**：撤销 / 重做、本地自动保存、工程导入 / 导出、快捷键。
+
+## 使用
+
+1. 用浏览器打开 [`dist/tabletop-map-workbench.html`](dist/tabletop-map-workbench.html)。
+2. 在左侧新建工程并导入一张地图（PNG / JPG / WebP）。
+3. 调整网格，放置形状、地形和棋子，在底部数据表里编辑数据。
+4. 用左侧"导出工程"随时备份；刷新页面会自动恢复最近打开的工程。
+
+更完整的使用说明见 [交接文档.md](交接文档.md)。
+
+## 开发
+
+需要 Node.js，无运行时依赖。
+
+```bash
+# 修改 src/ 后重新生成单文件产物
+node build.mjs
+```
+
+修改 `src/version.txt` 或 `src/更新履历.txt` 后同样重新运行 `node build.mjs`，顶栏版本号与更新履历弹窗会一起更新。
+
+### 测试
+
+验收测试使用 Playwright 驱动 Chromium：
+
+```bash
+npm install --no-save playwright
+npx playwright install chromium
+node tests/acceptance.js
+```
+
+测试通过操作真实页面覆盖主要功能，当前共 472 项断言。
+
+## 目录结构
+
+```text
+.
+├── dist/tabletop-map-workbench.html   单文件成品
+├── src/                               源码（index.html、styles.css、js/、版本与履历）
+├── tests/                             验收测试、测试素材与截图
+├── build.mjs                          构建脚本
+├── 交接文档.md                        完整使用与维护说明
+└── README.md
+```
+
+## 数据与隐私
+
+地图、棋子和工程数据只保存在当前浏览器的 IndexedDB 中（不可用时降级为 localStorage），不会上传到任何服务器。换浏览器、换电脑或清理浏览器数据前，请先使用"导出工程"备份。

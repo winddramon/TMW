@@ -1,0 +1,254 @@
+// 工具系统：每个工具都有明确的进入、退出和事件处理边界。
+// 新增工具只需调用 Tools.register({...})，不需要改动画布事件分发和渲染层。
+const Tools = App.Tools = { defs: {}, currentId: 'select', state: {} };
+
+Tools.register = function (def) {
+  Tools.defs[def.id] = def;
+  // 内置工具的按钮写在页面里；扩展工具在登记时自动补一个工具栏按钮
+  const box = document.getElementById('tool-buttons');
+  if (box && def.label && !box.querySelector('.tool-btn[data-tool="' + def.id + '"]')) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tool-btn';
+    b.setAttribute('data-tool', def.id);
+    b.textContent = def.label;
+    box.appendChild(b);
+  }
+};
+Tools.current = function () { return Tools.defs[Tools.currentId]; };
+Tools.set = function (id) {
+  if (!Tools.defs[id] || id === Tools.currentId) return;
+  const prev = Tools.defs[Tools.currentId];
+  if (prev && prev.exit) prev.exit();
+  Tools.currentId = id;
+  Tools.state = {};
+  const cur = Tools.defs[id];
+  if (cur.enter) cur.enter();
+  if (Render.canvas) Render.canvas.style.cursor = cur.cursor || 'default';
+  UI.renderToolbar();
+  UI.updateStatus();
+  Render.requestDraw();
+};
+
+Tools.register({
+  id: 'select', label: '选择', cursor: 'default',
+  hint: '点击选中棋子或形状后可拖动；拖动空白处平移地图，滚轮缩放。',
+  down: function (p) {
+    const hit = App.hitTest(p.mx, p.my);
+    if (hit) {
+      App.select(hit.type, hit.id, { source: 'canvas' });
+      const item = hit.type === 'token' ? App.findToken(hit.id) : App.findShape(hit.id);
+      if (!item || (hit.type === 'token' && item.base.locked)) { Tools.state = {}; return; }
+      Tools.state = { drag: { type: hit.type, id: hit.id, before: U.clone(item), sx: p.sx, sy: p.sy, mx: p.mx, my: p.my, moved: false } };
+    } else {
+      App.select(null, null, { source: 'canvas' });
+      Tools.state = { pan: { sx: p.sx, sy: p.sy, tx: Render.cam.tx, ty: Render.cam.ty } };
+    }
+  },
+  move: function (p) {
+    const st = Tools.state, scene = App.scene();
+    if (st.drag) {
+      const d = st.drag;
+      if (!d.moved && Math.hypot(p.sx - d.sx, p.sy - d.sy) < 3) return;
+      d.moved = true;
+      const dx = p.mx - d.mx, dy = p.my - d.my;
+      if (d.type === 'token') {
+        const t = App.findToken(d.id);
+        if (!t) return;
+        let nx = d.before.base.x + dx, ny = d.before.base.y + dy;
+        if (t.base.snap !== 'off') { const q = Grid.snapPoint(scene.grid, nx, ny, t.base.snap, t.base.sizeCells * scene.grid.size / 2); nx = q.x; ny = q.y; }
+        t.base.x = nx; t.base.y = ny;
+      } else {
+        const s = App.findShape(d.id);
+        if (!s) return;
+        let nx = d.before.x + dx, ny = d.before.y + dy;
+        if (s.snap !== 'off') { const q = Grid.snapPoint(scene.grid, nx, ny, s.snap); nx = q.x; ny = q.y; }
+        s.x = nx; s.y = ny;
+      }
+      Render.requestDraw();
+    } else if (st.pan) {
+      Render.cam.tx = st.pan.tx + (p.sx - st.pan.sx);
+      Render.cam.ty = st.pan.ty + (p.sy - st.pan.sy);
+      Render.requestDraw();
+    } else {
+      const hit = App.hitTest(p.mx, p.my);
+      Render.canvas.style.cursor = hit ? (hit.type === 'token' && App.findToken(hit.id).base.locked ? 'not-allowed' : 'move') : 'default';
+    }
+  },
+  up: function () {
+    const st = Tools.state;
+    Tools.state = {};
+    // 一次拖动只记为一次历史操作
+    if (st.drag && st.drag.moved) App.commitMove(st.drag.type, st.drag.id, st.drag.before);
+  },
+  cancel: function () {
+    const st = Tools.state;
+    Tools.state = {};
+    if (st.drag && st.drag.moved) {
+      if (st.drag.type === 'token') {
+        const t = App.findToken(st.drag.id);
+        if (t) { t.base.x = st.drag.before.base.x; t.base.y = st.drag.before.base.y; }
+      } else {
+        const s = App.findShape(st.drag.id);
+        if (s) { s.x = st.drag.before.x; s.y = st.drag.before.y; }
+      }
+      Render.requestDraw();
+    }
+  }
+});
+
+Tools.register({
+  id: 'pan', label: '移动', cursor: 'grab',
+  hint: '按住拖动平移地图；滚轮缩放。',
+  down: function (p) { Tools.state = { pan: { sx: p.sx, sy: p.sy, tx: Render.cam.tx, ty: Render.cam.ty } }; Render.canvas.style.cursor = 'grabbing'; },
+  move: function (p) {
+    const st = Tools.state;
+    if (!st.pan) return;
+    Render.cam.tx = st.pan.tx + (p.sx - st.pan.sx);
+    Render.cam.ty = st.pan.ty + (p.sy - st.pan.sy);
+    Render.requestDraw();
+  },
+  up: function () { Tools.state = {}; Render.canvas.style.cursor = 'grab'; },
+  cancel: function () { Tools.state = {}; }
+});
+
+Tools.register({
+  id: 'shape', label: '形状', cursor: 'crosshair',
+  hint: '点击地图放置形状；可连续放置。再次点击工具按钮或右侧“退出”返回选择工具。',
+  enter: function () { Tools.state = { ghost: null }; },
+  move: function (p) { Tools.state.ghost = App.shapeGhostAt(p.mx, p.my); Render.requestDraw(); },
+  down: function (p) {
+    const g = App.shapeGhostAt(p.mx, p.my);
+    if (!g) { UI.toast('请先在左侧形状库中选择一个形状模板', 'warn'); return; }
+    Actions.addShape(g.templateId, g.params, g.x, g.y, g.rotation);
+    Tools.state.ghost = App.shapeGhostAt(p.mx, p.my);
+  },
+  leave: function () { Tools.state.ghost = null; Render.requestDraw(); },
+  overlay: function (scene) {
+    const g = Tools.state.ghost;
+    if (g) Render.drawGhost(scene, g);
+  }
+});
+
+// 地形：按住拖动，从起始格到松开的那一格拉出一块矩形（沿一行拖就是 1×N 的墙）
+Tools.register({
+  id: 'terrain', label: '地形', cursor: 'crosshair',
+  hint: '按住拖动拉出一块矩形地形（沿一行拖就是 1×N 的墙）；可连续绘制。',
+  enter: function () { Tools.state = { start: null, cur: null }; },
+  down: function (p) {
+    const c = Grid.cellAt(App.scene().grid, p.mx, p.my);
+    Tools.state = { start: c, cur: c };
+  },
+  move: function (p) {
+    const st = Tools.state;
+    if (!st.start) return;
+    st.cur = Grid.cellAt(App.scene().grid, p.mx, p.my);
+    Render.requestDraw();
+  },
+  up: function (p) {
+    const st = Tools.state, scene = App.scene();
+    if (!st.start || !scene) return;
+    const g = scene.grid, cur = Grid.cellAt(g, p.mx, p.my), pt = App.pendingTerrain();
+    const cx0 = Math.min(st.start.cx, cur.cx), cy0 = Math.min(st.start.cy, cur.cy);
+    Tools.state = { start: null, cur: null };
+    Actions.addTerrain({
+      texture: pt.texture, tint: pt.tint, fillOpacity: pt.def ? pt.def.opacity : 1,
+      cols: Math.abs(cur.cx - st.start.cx) + 1, rows: Math.abs(cur.cy - st.start.cy) + 1,
+      x: g.offsetX + cx0 * g.size, y: g.offsetY + cy0 * g.size
+    });
+  },
+  cancel: function () { Tools.state = { start: null, cur: null }; Render.requestDraw(); },
+  leave: function () { Tools.state.start = null; Render.requestDraw(); },
+  overlay: function (scene) {
+    const st = Tools.state;
+    if (!st.start || !st.cur) return;
+    const g = scene.grid, cx0 = Math.min(st.start.cx, st.cur.cx), cy0 = Math.min(st.start.cy, st.cur.cy);
+    Render.drawTerrainGhost(scene, {
+      cols: Math.abs(st.cur.cx - st.start.cx) + 1, rows: Math.abs(st.cur.cy - st.start.cy) + 1,
+      x: g.offsetX + cx0 * g.size, y: g.offsetY + cy0 * g.size
+    }, App.pendingTerrain());
+  }
+});
+
+Tools.register({
+  id: 'fog', label: '迷雾', cursor: 'crosshair',
+  hint: '按住拖动，用笔刷揭示或遮盖区域；一次连续绘制记为一次可撤销操作。',
+  enter: function () { Tools.state = { cursor: null, stroke: null }; Actions.ensureFog(); },
+  down: function (p) {
+    Tools.state.stroke = Actions.fogStrokeStart();
+    Actions.fogStrokePaint(Tools.state.stroke, p.mx, p.my);
+    Tools.state.cursor = { mx: p.mx, my: p.my };
+  },
+  move: function (p) {
+    const st = Tools.state;
+    st.cursor = { mx: p.mx, my: p.my };
+    if (st.stroke) Actions.fogStrokePaint(st.stroke, p.mx, p.my);
+    Render.requestDraw();
+  },
+  up: function () {
+    const st = Tools.state;
+    Actions.fogStrokeEnd(st.stroke);
+    st.stroke = null;
+  },
+  cancel: function () {
+    const st = Tools.state;
+    Actions.fogStrokeCancel(st.stroke);
+    st.stroke = null;
+  },
+  leave: function () { Tools.state.cursor = null; Render.requestDraw(); },
+  overlay: function (scene) {
+    const st = Tools.state;
+    if (!st.cursor) return;
+    const f = scene.fog, cs = f.cellSize, px = 1 / Render.cam.scale, ctx = Render.ctx;
+    const rad = Math.round((App.state.ui.fogBrush - 1) / 2);
+    const cx = (Math.floor(st.cursor.mx / cs) + 0.5) * cs, cy = (Math.floor(st.cursor.my / cs) + 0.5) * cs;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, (rad + 0.5) * cs, 0, Math.PI * 2);
+    ctx.lineWidth = 3.5 * px; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.stroke();
+    ctx.lineWidth = 1.5 * px; ctx.strokeStyle = App.state.ui.fogMode === 'cover' ? '#ff6b6b' : '#ffffff'; ctx.stroke();
+    ctx.restore();
+  }
+});
+
+Tools.register({
+  id: 'measure', label: '测量', cursor: 'crosshair', layer: 'aux',
+  hint: '按住拖动测量两点之间的距离；测量线只是临时显示，不修改场景数据。',
+  enter: function () { Tools.state = { m: null }; },
+  exit: function () { Tools.state = {}; Render.requestDraw(); },
+  down: function (p) { Tools.state.m = { x0: p.mx, y0: p.my, x1: p.mx, y1: p.my, dragging: true }; Render.requestDraw(); },
+  move: function (p) {
+    const m = Tools.state.m;
+    if (m && m.dragging) { m.x1 = p.mx; m.y1 = p.my; Render.requestDraw(); }
+  },
+  up: function (p) {
+    const m = Tools.state.m;
+    if (m) { m.x1 = p.mx; m.y1 = p.my; m.dragging = false; }
+    Render.requestDraw();
+  },
+  overlay: function (scene) {
+    const m = Tools.state.m;
+    if (!m) return;
+    const ctx = Render.ctx, px = 1 / Render.cam.scale, g = scene.grid;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(m.x0, m.y0); ctx.lineTo(m.x1, m.y1);
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 5 * px; ctx.stroke();
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.5 * px; ctx.stroke();
+    [[m.x0, m.y0], [m.x1, m.y1]].forEach(function (q) {
+      ctx.beginPath(); ctx.arc(q[0], q[1], 5 * px, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd166'; ctx.fill();
+      ctx.lineWidth = 1.5 * px; ctx.strokeStyle = '#111418'; ctx.stroke();
+    });
+    ctx.restore();
+    const r = Grid.measure(g, m.x0, m.y0, m.x1, m.y1);
+    let text = r.cells.toFixed(1) + ' 格';
+    if (g.distance > 0) text += ' · ' + r.units.toFixed(1) + (g.unit ? ' ' + g.unit : '');
+    Render.drawLabel(text, (m.x0 + m.x1) / 2, (m.y0 + m.y1) / 2 - 18 * px);
+  }
+});
+
+Tools.register({
+  id: 'ping', label: '指示', cursor: 'crosshair',
+  hint: '点击地图添加短暂的位置高亮，方便直播时指示目标。',
+  down: function (p) { App.addPing(p.mx, p.my); }
+});

@@ -1,0 +1,418 @@
+// 数据模型与版本：工程 / 场景 / 形状 / 棋子 / 迷雾。
+// 所有对象都有稳定 ID；扩展数据统一放在各对象的 ext 字段中。
+// 棋子数据分为 base（基础与位置）、data（规则无关的字段值）、display（显示开关）三部分。
+const Schema = App.Schema = {};
+
+Schema.FORMAT = 'tabletop-map-workbench';
+Schema.VERSION = 1;
+
+// 棋子字段注册表：字段有稳定 ID，界面名称只是显示用。
+// 后续规则模块可以在这里登记新字段，表格和右侧面板会自动出现对应控件。
+Schema.FIELDS = [
+  // width 是扩展字段通用的像素宽度；tableWidth 是数据表里可伸缩的列宽（百分比）。
+  // short 是数据表表头的缩写：右侧面板仍显示完整中文名称，表头用 HP / MHP、MP / MMP、SP / MSP 节省宽度。
+  { id: 'name', label: '名称', type: 'text', group: 'base', width: 150, tableWidth: '14.4%' },
+  { id: 'initiative', label: '先攻值', type: 'number', group: 'data', width: 80, tableWidth: '6.8%' },
+  { id: 'hpCurrent', label: '当前生命值', short: 'HP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
+  { id: 'hpMax', label: '最大生命值', short: 'MHP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
+  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
+  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
+  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
+  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
+  { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '14%' }
+];
+// 先攻顺序（token.data.initiativeOrder）是程序内部的排序结果：由“按先攻值排序”和上下移按钮维护，
+// 依赖它决定表格顺序，但不再作为可编辑字段出现在字段注册表、数据表列和右侧面板里。
+Schema.FIELD_MAP = {};
+Schema.registerField = function (def) {
+  if (!def || !def.id || Schema.FIELD_MAP[def.id]) return;
+  Schema.FIELDS.push(def);
+  Schema.FIELD_MAP[def.id] = def;
+  // 给当前工程里已有的棋子补上默认值；这只是结构补齐，不进入编辑历史
+  const p = App.state && App.state.project;
+  if (!p) return;
+  const group = def.group === 'base' ? 'base' : 'data';
+  p.scenes.forEach(function (s) {
+    s.tokens.forEach(function (t) {
+      if (t[group] && t[group][def.id] === undefined) t[group][def.id] = def.type === 'number' ? null : '';
+    });
+  });
+};
+Schema.FIELDS.forEach(function (f) { Schema.FIELD_MAP[f.id] = f; });
+
+Schema.getField = function (token, id) {
+  const f = Schema.FIELD_MAP[id];
+  if (!f) return undefined;
+  return f.group === 'base' ? token.base[id] : token.data[id];
+};
+Schema.setField = function (token, id, value) {
+  const f = Schema.FIELD_MAP[id];
+  if (!f) return;
+  if (f.group === 'base') token.base[id] = value; else token.data[id] = value;
+};
+Schema.fieldPath = function (sceneId, tokenId, fieldId) {
+  const f = Schema.FIELD_MAP[fieldId];
+  return ['scene:' + sceneId, 'token:' + tokenId, f.group === 'base' ? 'base' : 'data', fieldId];
+};
+
+Schema.TOKEN_COLORS = ['#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c', '#3498db', '#9b59b6', '#e84393', '#7f8c8d', '#16a085'];
+
+// 地图尺寸（单位：格）与棋子尺寸的范围。地图尺寸上限暂定 50×50，改这两个常量即可。
+Schema.MAP_MIN = 3; Schema.MAP_MAX = 50;
+Schema.TOKEN_SIZE_MIN = 1; Schema.TOKEN_SIZE_MAX = 5;
+// 棋子外形：圆形、方形、切角方形
+Schema.TOKEN_SHAPES = [
+  { id: 'circle', label: '圆形' },
+  { id: 'square', label: '方形' },
+  { id: 'cut', label: '切角方形' }
+];
+Schema.defaultSize = function () { return { cols: 25, rows: 19, auto: true }; };
+// 按图片像素尺寸折算成格数（向上取整，不裁掉图片内容）
+Schema.sizeForImage = function (w, h, gridSize) {
+  return { cols: Math.max(Schema.MAP_MIN, Math.ceil(w / gridSize)), rows: Math.max(Schema.MAP_MIN, Math.ceil(h / gridSize)) };
+};
+Schema.normalizeSize = function (size, map, gridSize) {
+  if (!size || typeof size !== 'object' || !U.isNum(size.cols) || !U.isNum(size.rows)) {
+    if (map) { const fit = Schema.sizeForImage(map.w, map.h, gridSize); return { cols: fit.cols, rows: fit.rows, auto: true }; }
+    return Schema.defaultSize();
+  }
+  return { cols: Math.max(1, Math.round(size.cols)), rows: Math.max(1, Math.round(size.rows)), auto: !!size.auto };
+};
+// 棋子边缘颜色的默认值：纯色棋子取填充色的深色，图片棋子取白色
+Schema.defaultTokenEdge = function (base) { return base.assetId ? '#ffffff' : U.shade(base.color, -0.35); };
+
+// ---------- 角色卡 ----------
+// 角色卡是纯文本，存在棋子上（token.card），一枚棋子一张，互不引用。
+// cardInfo 从文本里读出名字（第一行非空文字，去掉 Markdown 标记）和最大生命值 / 最大法力值 / 最大精神值；
+// 格式不统一时尽量识别。HP 可写生命值 / 生命 / 体力，MP 可写法力值 / 法力，SP 可写精神值 / 精神。
+Schema.cardNameOf = function (lines) {
+  for (const raw of lines) {
+    let s = raw.replace(/[\u00a0\u3000\t]/g, ' ').trim();
+    if (!s || /^[-*_]{3,}$/.test(s.replace(/\s/g, ''))) continue;                                   // 空行、水平线
+    s = s.replace(/^#{1,6}\s*/, '').replace(/\s*#+\s*$/, '');                                      // 标题
+    s = s.replace(/^(?:>\s*)+/, '');                                                                // 引用
+    s = s.replace(/^(?:[-*+]|\d+[.)])\s+/, '');                                                     // 列表
+    s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');        // 图片、链接
+    s = s.replace(/(\*\*|__|~~|`+|\*|_)(.+?)\1/g, '$2');                                           // 成对的强调、行内代码
+    s = s.replace(/<\/?[A-Za-z][^>]*>/g, '');                                                      // HTML 标签
+    s = s.trim();
+    if (s) return s.slice(0, 60);
+  }
+  return '';
+};
+// 角色卡上的三类数值标签。既可以单独成行（HP 45 / 法力值 20），也可以写在同一行（HP45 MP10 SP5）。
+// “最大”前缀可省略；法力值、法力（以及魔力的常见写法）视为 MP，精神值 / 精神视为 SP。
+const CARD_STAT_SOURCE = '(?:最大)?(?:HP|MP|SP|生命值|生命|体力|法力值|法力|魔力值|魔力|精神值|精神力|精神)(?![A-Za-z])';
+// 只有“以数值标签开头”的行才当作属性行。角色卡正文里常出现“5HP（0/7）1MP（0/7）1SP（0/7）”
+// 这类升级点数说明、“5HP/1SP/1MP 为 1 点”这类消耗说明，以及“失去 1 点精神”这类叙述；
+// 这些行里的数字不是棋子的属性，不能因为同一行出现了 HP / MP / SP 字样就拿来当最大值。
+// 允许 Markdown 的引用、列表、标题和强调符号开头，例如 `- HP 45`、`**MP** 10`。
+Schema.cardStatLine = function (line) {
+  let text = String(line || '');
+  try { text = text.normalize('NFKC'); } catch (err) { /* 旧环境没有 normalize 时按原样解析 */ }
+  text = text.replace(/＝/g, '=');
+  let s = text.replace(/^[\s\uFEFF\u200B]+/, '');
+  for (let i = 0; i < 4; i++) {
+    const before = s;
+    s = s.replace(/^>\s*/, '')
+      .replace(/^(?:[-*+]\s+|\d+[.)、]\s*)/, '')
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^(?:\*\*|__)(?=\S)/, '');
+    if (s === before) break;
+  }
+  const m = new RegExp('^' + CARD_STAT_SOURCE, 'i').exec(s);
+  if (!m) return null;
+  const label = m[0], next = s.charAt(label.length);
+  // 中文标签后面应紧跟数值或分隔符，避免把“精神崩溃”“法力通道”这类词当成属性标签
+  if (/^[\u4e00-\u9fff]/.test(label) && next && !/[\s:：=＝\d+\-＋－（(【\[上最总数为是]/.test(next)) return null;
+  return text;
+};
+Schema.cardStatKind = function (label) {
+  if (/HP|生命|体力/i.test(label)) return 'hp';
+  if (/MP|法力|魔力/i.test(label)) return 'mp';
+  return 'sp';
+};
+// 从某个标签后面的片段里取值：
+// 先截掉片段后面出现的其他字段（字母/中文标签 + 冒号、等号或数字，例如 AC: 15、等级3、速度 6）；
+// 算式里 "10+魅力=12" 的“魅力=12”不算新字段（前面是运算符），这样 MP智力+魅力=10 也能取到 10；
+// 然后有“=”取最后一个“=”后的第一个数字，否则有“当前/最大”取后者，否则取第一个数字。
+Schema.cardStatValue = function (seg, min) {
+  let s = String(seg || '');
+  const boundary = /[A-Za-z]{2,8}\s*(?:[:：=]|\d)|[\u4e00-\u9fff]{1,8}\s*(?:[:：=]|\d)/g;
+  let cut = -1, m;
+  while ((m = boundary.exec(s))) {
+    if (m.index <= 0) continue;   // 片段开头就是标签：留给后面的数字规则处理，不当成下一个字段
+    let j = m.index - 1;
+    while (j >= 0 && /\s/.test(s[j])) j--;
+    if (j >= 0 && '+＋-－*＊×xX/÷('.indexOf(s[j]) >= 0) continue;   // 算式中的一项，不是下一个字段
+    cut = m.index; break;
+  }
+  if (cut > 0) s = s.slice(0, cut);
+  const eq = s.lastIndexOf('=');
+  let hit = null;
+  if (eq >= 0) hit = /(\d+(?:\.\d+)?)/.exec(s.slice(eq + 1));
+  else {
+    const frac = /(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/.exec(s);
+    hit = frac ? [frac[0], frac[2]] : /(\d+(?:\.\d+)?)/.exec(s);
+  }
+  if (!hit) return null;
+  const n = Math.round(Number(hit[1]));
+  return Number.isFinite(n) && n >= min ? Math.min(n, 9999) : null;
+};
+// 只解析通过 Schema.cardStatLine 判定的属性行：从一行里找出三类数值标签（同一行可以出现多个），
+// 分别返回识别到的最大生命值 / 最大法力值 / 最大精神值；不是属性行时三项都是 null。
+// 识别不到的那一项是 null。HP 最低为 1；MP / SP 的 0 是合法上限（例如不会施法的角色 MP 0），所以最低为 0。
+Schema.cardStatsOf = function (line) {
+  const text = Schema.cardStatLine(line);
+  if (text === null) return { hp: null, mp: null, sp: null };
+  const re = new RegExp(CARD_STAT_SOURCE, 'gi');
+  const marks = [];
+  let m;
+  while ((m = re.exec(text))) {
+    if (/^(?:HP|MP|SP)/i.test(m[0]) && m.index > 0 && /[A-Za-z]/.test(text[m.index - 1])) continue;   // 不把 IMP、DSP 之类的单词当成标签
+    marks.push({ index: m.index, end: m.index + m[0].length, kind: Schema.cardStatKind(m[0]) });
+  }
+  const out = { hp: null, mp: null, sp: null };
+  marks.forEach(function (mk, i) {
+    if (out[mk.kind] !== null) return;
+    const seg = text.slice(mk.end, i + 1 < marks.length ? marks[i + 1].index : text.length);
+    const val = Schema.cardStatValue(seg, mk.kind === 'hp' ? 1 : 0);
+    if (val !== null) out[mk.kind] = val;
+  });
+  return out;
+};
+// 兼容旧接口：分别取一行里的最大生命值 / 最大法力值 / 最大精神值
+Schema.cardHpOf = function (line) { return Schema.cardStatsOf(line).hp; };
+Schema.cardMpOf = function (line) { return Schema.cardStatsOf(line).mp; };
+Schema.cardSpOf = function (line) { return Schema.cardStatsOf(line).sp; };
+// 返回 { name, maxHp, maxMp, maxSp, line, mpLine, spLine }；对应的 max 值为 null 表示没有识别到该项，
+// line / mpLine / spLine 是用到的那一行（同一行可能同时提供多项数据）。
+Schema.cardInfo = function (text) {
+  const lines = String(text || '').split(/\r\n|\r|\n/);
+  const out = { name: Schema.cardNameOf(lines), maxHp: null, maxMp: null, maxSp: null, line: null, mpLine: null, spLine: null };
+  for (const raw of lines) {
+    const line = raw.replace(/[\u00a0\u3000\t]/g, ' ').replace(/＝/g, '=').trim();
+    if (!line) continue;
+    const found = Schema.cardStatsOf(line);
+    if (out.maxHp === null && found.hp !== null) { out.maxHp = found.hp; out.line = line; }
+    if (out.maxMp === null && found.mp !== null) { out.maxMp = found.mp; out.mpLine = line; }
+    if (out.maxSp === null && found.sp !== null) { out.maxSp = found.sp; out.spLine = line; }
+    if (out.maxHp !== null && out.maxMp !== null && out.maxSp !== null) break;
+  }
+  return out;
+};
+Schema.normalizeCard = function (c) {
+  if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) return null;
+  return {
+    name: typeof c.name === 'string' ? c.name : '', text: c.text,
+    maxHp: U.isNum(c.maxHp) ? c.maxHp : null, maxMp: U.isNum(c.maxMp) ? c.maxMp : null, maxSp: U.isNum(c.maxSp) ? c.maxSp : null,
+    boundAt: typeof c.boundAt === 'string' ? c.boundAt : ''
+  };
+};
+
+Schema.defaultStyle = function () {
+  return { fill: '#e74c3c', fillOpacity: 0.35, border: true, borderColor: '#e74c3c', borderWidth: 2 };
+};
+// 地形的默认样式：不透明、深色描边；texture 为空时是纯色块
+Schema.defaultTerrainStyle = function () {
+  return { fill: '#8b9199', fillOpacity: 1, border: true, borderColor: '#1f2329', borderWidth: 2, texture: null, tint: '#ffffff' };
+};
+
+// 视觉绑定：字段 → 视觉组件。首版内置“生命值 → 血条”。
+// 后续可增加文字、颜色、边框、状态图标等绑定类型，渲染层按 type 分发。
+Schema.defaultBindings = function () {
+  return [{
+    id: 'hp-bar', type: 'bar', source: 'hpCurrent', max: 'hpMax', target: 'hpBar', label: '生命值',
+    colorStops: [{ min: 0.5, color: '#3fb950' }, { min: 0.25, color: '#e3b341' }, { min: 0, color: '#f85149' }]
+  }];
+};
+
+Schema.newProject = function (name) {
+  const now = new Date().toISOString();
+  const scene = Schema.newScene('场景 1');
+  return {
+    id: U.uid('proj'), name: name || '未命名工程', version: Schema.VERSION, createdAt: now, updatedAt: now,
+    assets: {}, shapeLibrary: [], scenes: [scene], activeSceneId: scene.id,
+    visualBindings: Schema.defaultBindings(), ext: {}
+  };
+};
+
+Schema.newScene = function (name) {
+  return {
+    id: U.uid('sc'), name: name || '新场景', background: '#20242e', map: null,
+    grid: Grid.create(), size: Schema.defaultSize(), shapes: [], tokens: [], fog: Fog.create(),
+    view: { shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, ext: {}
+  };
+};
+
+Schema.newToken = function (o) {
+  o = o || {};
+  const name = o.name || '棋子';
+  const color = o.color || Schema.TOKEN_COLORS[0];
+  return {
+    id: U.uid('tk'),
+    base: {
+      name: name, abbr: o.abbr || U.makeAbbr(name), assetId: o.assetId || null,
+      color: color, borderColor: o.borderColor || (o.assetId ? '#ffffff' : U.shade(color, -0.35)), shape: o.shape || 'circle',
+      x: U.num(o.x, 0), y: U.num(o.y, 0), sizeCells: U.clamp(U.num(o.sizeCells, 1), Schema.TOKEN_SIZE_MIN, Schema.TOKEN_SIZE_MAX),
+      snap: Grid.normalizeSnap(o.snap, Grid.DEFAULT_TOKEN_SNAP), visible: true, locked: false, z: 0, note: ''
+    },
+    data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null, deathThreshold: null, status: '' },
+    display: { label: true, hpBar: true },
+    card: null,
+    ext: {}
+  };
+};
+
+Schema.newShape = function (tpl, x, y, params, rotation) {
+  return {
+    id: U.uid('sh'), kind: 'area', templateId: tpl.id, name: tpl.name, x: x, y: y,
+    style: Schema.defaultStyle(), visible: true, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0,
+    rotation: Shapes.normRotation(rotation), params: params ? U.clone(params) : null, ext: {}
+  };
+};
+// 地形对象：和形状存放在同一个集合里（kind = 'terrain'），自带占格单元、不引用模板。
+// 几何以实例的 cells 为准，矩形只是其中一种；以后逐格绘制、合并、挖洞都只是改 cells。
+Schema.newTerrain = function (o) {
+  return {
+    id: U.uid('sh'), kind: 'terrain', templateId: null, name: o.name || '地形', x: o.x, y: o.y,
+    style: Object.assign(Schema.defaultTerrainStyle(), { texture: o.texture || null, tint: o.tint || '#ffffff', fill: o.fill || '#8b9199' },
+      o.fillOpacity === undefined ? null : { fillOpacity: o.fillOpacity }),
+    visible: true, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0, rotation: 0, params: null,
+    cells: o.cells.slice(), cols: o.cols, rows: o.rows, ext: {}
+  };
+};
+
+// 校验导入或恢复的工程数据；返回问题列表，空数组表示通过。
+Schema.validate = function (p) {
+  const errs = [];
+  const bad = function (m) { errs.push(m); };
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return ['文件内容不是有效的工程对象'];
+  if (typeof p.id !== 'string' || !p.id) bad('缺少工程 ID');
+  if (typeof p.name !== 'string') bad('缺少工程名称');
+  if (!U.isNum(p.version) || p.version < 1) bad('缺少有效的数据版本号');
+  if (!p.assets || typeof p.assets !== 'object' || Array.isArray(p.assets)) bad('素材表（assets）格式不正确');
+  else Object.keys(p.assets).forEach(function (k) {
+    const a = p.assets[k];
+    if (!a || typeof a.dataUrl !== 'string' || a.dataUrl.indexOf('data:image/') !== 0 || !U.isNum(a.w) || !U.isNum(a.h)) bad('素材 ' + k + ' 缺少图片数据或尺寸');
+  });
+  if (!Array.isArray(p.shapeLibrary)) bad('形状库（shapeLibrary）格式不正确');
+  else p.shapeLibrary.forEach(function (t, i) {
+    if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || !Array.isArray(t.cells) || t.cells.length % 2 !== 0 || !U.isNum(t.cols) || !U.isNum(t.rows)) bad('形状库第 ' + (i + 1) + ' 项格式不正确');
+  });
+  if (!Array.isArray(p.scenes)) bad('场景列表（scenes）格式不正确');
+  else p.scenes.forEach(function (s, i) {
+    const at = '场景 ' + (i + 1);
+    if (!s || typeof s.id !== 'string' || typeof s.name !== 'string') { bad(at + ' 缺少 ID 或名称'); return; }
+    if (!s.grid || !Grid.TYPES[s.grid.type] || !Grid.TYPES[s.grid.type].valid(s.grid)) bad(at + ' 的网格设置无效');
+    if (s.map !== null && s.map !== undefined) {
+      if (typeof s.map !== 'object' || !p.assets || !p.assets[s.map.assetId]) bad(at + ' 引用了不存在的地图图片');
+    }
+    if (!Array.isArray(s.shapes) || !Array.isArray(s.tokens)) { bad(at + ' 的形状或棋子列表格式不正确'); return; }
+    s.shapes.forEach(function (sh) {
+      if (!sh || typeof sh.id !== 'string' || !U.isNum(sh.x) || !U.isNum(sh.y)) { bad(at + ' 中有形状对象格式不正确'); return; }
+      if (sh.kind === 'terrain') {
+        if (!Array.isArray(sh.cells) || !sh.cells.length || sh.cells.length % 2 !== 0 || !U.isNum(sh.cols) || !U.isNum(sh.rows)) bad(at + ' 中有地形对象格式不正确');
+      } else if (typeof sh.templateId !== 'string') bad(at + ' 中有形状对象格式不正确');
+      else if (!Shapes.getTemplate(p, sh.templateId)) bad(at + ' 中的形状引用了不存在的模板 ' + sh.templateId);
+    });
+    s.tokens.forEach(function (t) {
+      if (!t || typeof t.id !== 'string' || !t.base || !U.isNum(t.base.x) || !U.isNum(t.base.y) || typeof t.data !== 'object') bad(at + ' 中有棋子对象格式不正确');
+    });
+    if (!s.fog || typeof s.fog !== 'object') bad(at + ' 的迷雾数据格式不正确');
+  });
+  return errs;
+};
+
+// 版本迁移：v1 为首个版本。以后升级数据结构时在这里按版本号逐步迁移，
+// 而不是把旧工程直接判定为不兼容。
+Schema.migrate = function (p) {
+  if (!p || typeof p !== 'object') throw new Error('工程数据为空');
+  if (U.isNum(p.version) && p.version > Schema.VERSION) {
+    throw new Error('工程数据版本为 ' + p.version + '，高于当前应用支持的版本 ' + Schema.VERSION);
+  }
+  return p;
+};
+
+// 补齐可选字段的默认值（只在结构校验通过后调用）。
+Schema.normalize = function (p) {
+  p.ext = p.ext || {};
+  if (!Array.isArray(p.visualBindings) || !p.visualBindings.length) p.visualBindings = Schema.defaultBindings();
+  p.scenes.forEach(function (s) {
+    s.ext = s.ext || {};
+    s.view = Object.assign({ shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, s.view || {});
+    s.grid = Grid.normalize(s.grid);
+    s.fog = Fog.normalize(s.fog);
+    if (s.map === undefined) s.map = null;
+    // 旧工程没有地图尺寸：按图片折算并跟随图片；没有图片时用默认尺寸
+    s.size = Schema.normalizeSize(s.size, s.map, s.grid.size);
+    s.tokens.forEach(function (t) {
+      t.ext = t.ext || {};
+      t.base = Object.assign({ name: '棋子', abbr: '', assetId: null, color: Schema.TOKEN_COLORS[0], borderColor: null, shape: 'circle', x: 0, y: 0, sizeCells: 1, snap: Grid.DEFAULT_TOKEN_SNAP, visible: true, locked: false, z: 0, note: '' }, t.base);
+      t.base.name = String(t.base.name || '棋子');
+      t.base.abbr = String(t.base.abbr || U.makeAbbr(t.base.name)).slice(0, 3);
+      t.base.borderColor = /^#[0-9a-f]{6}$/i.test(t.base.borderColor) ? t.base.borderColor : Schema.defaultTokenEdge(t.base);
+      t.base.shape = Schema.TOKEN_SHAPES.some(function (sh) { return sh.id === t.base.shape; }) ? t.base.shape : 'circle';
+      // 旧工程里超出 1～5 格的尺寸保持原样，直到用户在面板里重新设置
+      t.base.sizeCells = U.clamp(U.num(t.base.sizeCells, 1), 0.5, 20);
+      t.base.visible = t.base.visible !== false;
+      t.base.locked = !!t.base.locked;
+      t.base.snap = Grid.normalizeSnap(t.base.snap, Grid.DEFAULT_TOKEN_SNAP);
+      t.base.note = String(t.base.note || '');
+      t.data = Object.assign({}, t.data);
+      if (!U.isNum(t.data.initiativeOrder)) t.data.initiativeOrder = null;   // 内部先攻顺序标记：不给用户直接编辑，旧工程缺失时补 null
+      if (!U.isNum(t.data.deathThreshold) || t.data.deathThreshold < 0) t.data.deathThreshold = null;   // 死阈：留空表示取最大生命值的一半
+      Schema.FIELDS.forEach(function (f) {
+        if (f.group !== 'data') return;
+        if (f.type === 'number') { if (!U.isNum(t.data[f.id])) t.data[f.id] = null; }
+        else if (typeof t.data[f.id] !== 'string') t.data[f.id] = '';
+      });
+      t.display = Object.assign({ label: true, hpBar: true }, t.display || {});
+      t.card = Schema.normalizeCard(t.card);   // 旧工程没有角色卡，按未绑定处理
+    });
+    s.shapes.forEach(function (sh) {
+      sh.ext = sh.ext || {};
+      if (sh.kind === 'terrain' && Array.isArray(sh.cells)) {
+        sh.templateId = null;
+        sh.params = null;
+        sh.cols = Math.max(1, U.int(sh.cols, 1, 1000, 1));
+        sh.rows = Math.max(1, U.int(sh.rows, 1, 1000, 1));
+        sh.cells = sh.cells.filter(function (v, i) { return Number.isInteger(v) && (i % 2 === 0 ? (v >= 0 && v < sh.cols) : (v >= 0 && v < sh.rows)); });
+        if (!sh.cells.length) { sh.cells = [0, 0]; sh.cols = 1; sh.rows = 1; }
+        sh.style = Object.assign(Schema.defaultTerrainStyle(), sh.style || {});
+        if (typeof sh.style.texture !== 'string' || !Textures.has(sh.style.texture)) sh.style.texture = null;
+        if (!/^#[0-9a-f]{6}$/i.test(sh.style.tint)) sh.style.tint = '#ffffff';
+      } else {
+        sh.kind = 'area';   // 旧工程没有 kind，按形状处理
+        sh.style = Object.assign(Schema.defaultStyle(), sh.style || {});
+        if (sh.params === undefined) sh.params = null;
+      }
+      sh.rotation = Shapes.normRotation(sh.rotation);   // 旧工程没有这个字段，按 0 处理
+      sh.visible = sh.visible !== false;
+      if (sh.snap === 'edge') sh.snap = 'vertex';   // “格子边缘”只对棋子有意义；形状以左上角为基准，等同于网格交点
+      sh.snap = Grid.normalizeSnap(sh.snap, Grid.DEFAULT_SHAPE_SNAP);
+      if (!U.isNum(sh.z)) sh.z = 0;
+    });
+  });
+  if (!p.scenes.some(function (s) { return s.id === p.activeSceneId; })) p.activeSceneId = p.scenes[0].id;
+  return p;
+};
+
+// 序列化：迷雾位图转成 base64 字符串，便于写入 JSON。
+Schema.serialize = function (p) {
+  const out = U.clone(p);
+  out.scenes.forEach(function (s) {
+    const f = s.fog;
+    if (f && f.cells instanceof Uint8Array) f.cells = U.u8ToB64(f.cells);
+  });
+  return out;
+};
+Schema.deserialize = function (o) {
+  const p = U.clone(o);
+  p.scenes.forEach(function (s) {
+    const f = s.fog;
+    if (f && typeof f.cells === 'string') f.cells = U.b64ToU8(f.cells);
+    else if (!(f && f.cells instanceof Uint8Array)) f.cells = new Uint8Array(0);
+  });
+  return p;
+};

@@ -1,0 +1,1206 @@
+// 界面：工具栏、左右面板、棋子数据表、弹窗、右键菜单、自定义形状编辑器。
+const UI = App.UI = {};
+const $ = function (id) { return document.getElementById(id); };
+const h = U.h;
+
+function section(title, actions) {
+  const els = [h('div', {class:'section-title'}, h('span', null, title), h('span', {class:'section-actions'}, actions || null))];
+  for (let i = 2; i < arguments.length; i++) els.push(arguments[i]);
+  return h('div', {class:'section'}, els);
+}
+function btn(label, onclick, opts) {
+  opts = opts || {};
+  return h('button', {type:'button', id: opts.id, class:'btn' + (opts.cls ? ' ' + opts.cls : ''), title: opts.title, disabled: opts.disabled, 'aria-label': opts.ariaLabel, onclick: onclick}, label);
+}
+function iconBtn(label, title, onclick, cls) {
+  return h('button', {type:'button', class:'icon-btn' + (cls ? ' ' + cls : ''), title: title, onclick: onclick}, label);
+}
+function row() { return h('div', {class:'row'}, Array.prototype.slice.call(arguments)); }
+function labeled(label, control, cls) {
+  const span = h('span', {class:'field-label'}, label);
+  const el = h('label', {class:'field' + (cls ? ' ' + cls : '')}, span, control);
+  el.setLabel = function (t) { span.textContent = t; };
+  return el;
+}
+function textInput(value, oninput, onchange, opts) {
+  opts = opts || {};
+  return h('input', {type:'text', value: value === null || value === undefined ? '' : value, maxlength: opts.maxlength, placeholder: opts.placeholder, oninput: oninput, onchange: onchange});
+}
+function numInput(value, onchange, opts) {
+  opts = opts || {};
+  return h('input', {type:'number', value: value === null || value === undefined ? '' : value, min: opts.min, max: opts.max, step: opts.step === undefined ? 'any' : opts.step, disabled: opts.disabled, onchange: onchange});
+}
+function colorInput(value, oninput) { return h('input', {type:'color', value: value, oninput: oninput}); }
+// “无色”切换按钮：按下时把填充设为透明或隐藏边框，再点一次恢复；与颜色输入并排显示
+function colorNoneBtn(kind, active, title, onclick) {
+  return h('button', {type:'button', 'data-none': kind, class:'btn small color-none-btn' + (active ? ' active' : ''),
+    'aria-pressed': active ? 'true' : 'false', title: title, onclick: onclick}, '无色');
+}
+function rangeInput(value, min, max, step, oninput, onchange) {
+  return h('input', {type:'range', min: min, max: max, step: step, value: value, oninput: function (ev) { oninput(Number(ev.target.value)); }, onchange: onchange});
+}
+function checkbox(label, checked, onchange) {
+  return h('label', {class:'check'}, h('input', {type:'checkbox', checked: checked, onchange: function (ev) { onchange(ev.target.checked); }}), h('span', null, label));
+}
+function selectInput(value, options, onchange) {
+  const el = h('select', {onchange: function (ev) { onchange(ev.target.value); }},
+    options.map(function (o) { return h('option', {value: o.id, selected: o.id === value}, o.label); }));
+  el.value = value;
+  return el;
+}
+
+// ---------- 初始化与工具栏 ----------
+UI.init = function () {
+  $('tool-buttons').addEventListener('click', function (ev) {   // 事件委托：后登记的工具按钮同样生效
+    const b = ev.target.closest('.tool-btn');
+    if (!b) return;
+    const id = b.getAttribute('data-tool');
+    Tools.set(Tools.currentId === id ? 'select' : id);   // 再次点击当前工具即退出
+  });
+  $('btn-undo').addEventListener('click', function () { App.undo(); });
+  $('btn-redo').addEventListener('click', function () { App.redo(); });
+  $('btn-keys').addEventListener('click', function () { UI.openKeysHelp(); });
+  $('btn-zoom-in').addEventListener('click', function () { Render.zoomAt(Render.width / 2, Render.height / 2, 1.25); UI.updateStatus(); });
+  $('btn-zoom-out').addEventListener('click', function () { Render.zoomAt(Render.width / 2, Render.height / 2, 0.8); UI.updateStatus(); });
+  $('btn-fit').addEventListener('click', function () { Render.fit(); UI.updateStatus(); });
+  $('btn-reset-zoom').addEventListener('click', function () { Render.resetZoom(); UI.updateStatus(); });
+  $('btn-screenshot').addEventListener('click', function () { UI.copyScreenshot(); });
+  $('btn-version').addEventListener('click', function () { UI.openChangelog(); });
+  $('file-map').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.setMap(f); });
+  $('file-token').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.importTokenAsset(f); });
+  $('file-token-image').addEventListener('change', function (ev) {
+    const f = ev.target.files[0]; ev.target.value = '';
+    const id = App.state.ui.tokenImageTarget; App.state.ui.tokenImageTarget = null;
+    if (f && id) Actions.setTokenImage(id, f);
+  });
+  $('file-project').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.importProject(f); });
+  $('file-card').addEventListener('change', function (ev) {
+    const f = ev.target.files[0]; ev.target.value = '';
+    if (!f) return;
+    if (f.size > 1024 * 1024) { UI.toast('角色卡文件过大（超过 1 MB）', 'error'); return; }
+    f.text().then(function (txt) {
+      const ta = document.querySelector('#modal-root .card-bind-text');
+      if (!ta) { UI.toast('请先打开“绑定角色卡”对话框', 'warn'); return; }
+      ta.value = txt;
+      ta.dispatchEvent(new Event('input'));
+    }).catch(function () { UI.toast('读取角色卡文件失败', 'error'); });
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    const t = ev.target, inSide = t.closest && (t.closest('.shape-submenu') || t.closest('.shape-menu-btn'));
+    if (!(t.closest && t.closest('.ctx-menu'))) UI.hideMenu();
+    if (UI.shapeMenu.open && !inSide) UI.closeShapeMenu();   // 点到二级菜单和它的一级按钮之外时收起
+  }, true);
+  window.addEventListener('blur', function () { UI.hideMenu(); UI.closeShapeMenu(); });
+  window.addEventListener('resize', function () { if (UI.shapeMenu.open) UI.renderShapeMenu(); });
+};
+
+UI.renderToolbar = function () {
+  document.querySelectorAll('#tool-buttons .tool-btn').forEach(function (b) {
+    const on = b.getAttribute('data-tool') === Tools.currentId;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const u = $('btn-undo'), r = $('btn-redo');
+  u.disabled = !History.canUndo();
+  r.disabled = !History.canRedo();
+  u.title = History.canUndo() ? '撤销：' + History.undoLabel() : '没有可撤销的操作';
+  r.title = History.canRedo() ? '重做：' + History.redoLabel() : '没有可重做的操作';
+  UI.updateZoom();
+  UI.renderToolOptions(false);
+  UI.updateSaveStatus();
+};
+
+UI._optTool = null;
+UI.renderToolOptions = function (force) {
+  const box = $('tool-options'), id = Tools.currentId, tool = Tools.current();
+  if (!tool || (!force && UI._optTool === id)) return;
+  UI._optTool = id;
+  const ui = App.state.ui;
+  const kids = [h('span', {class:'hint'}, tool.label + '：' + (tool.hint || ''))];
+  if (id === 'fog') {
+    const brushLabel = h('span', {class:'muted'}, '笔刷 ' + ui.fogBrush + ' 格');
+    kids.push(
+      btn('笔刷揭示', function () { ui.fogMode = 'reveal'; UI.renderToolOptions(true); }, {cls:'small' + (ui.fogMode === 'reveal' ? ' active' : '')}),
+      btn('笔刷遮盖', function () { ui.fogMode = 'cover'; UI.renderToolOptions(true); }, {cls:'small' + (ui.fogMode === 'cover' ? ' active' : '')}),
+      h('input', {type:'range', min:1, max:11, step:2, value: ui.fogBrush, oninput: function (ev) { ui.fogBrush = Number(ev.target.value); brushLabel.textContent = '笔刷 ' + ui.fogBrush + ' 格'; Render.requestDraw(); }}),
+      brushLabel,
+      btn('全部遮盖', function () { Actions.fogAll(true); }, {cls:'small'}),
+      btn('全部揭示', function () { Actions.fogAll(false); }, {cls:'small'})
+    );
+  } else if (id === 'shape') {
+    const ps = App.pendingShape();
+    let desc = '未选择（请在左侧“形状库”菜单中点击“放置”）';
+    if (ps) {
+      const geo = Shapes.resolve(App.project(), { templateId: ps.tpl.id, params: ps.params, rotation: ps.rotation });
+      desc = ps.tpl.name + (geo ? '（' + geo.cols + '×' + geo.rows + '）' : '') + (ps.rotation ? ' · 旋转 ' + ps.rotation * 90 + '°' : '');
+    }
+    kids.push(h('span', {class:'muted'}, '当前模板：' + desc));
+  } else if (id === 'measure') {
+    kids.push(btn('清除测量线', function () { Tools.state.m = null; Render.requestDraw(); }, {cls:'small'}));
+  } else if (id === 'terrain') {
+    const pt = App.pendingTerrain();
+    kids.push(h('span', {class:'muted'}, '当前纹理：' + (pt.def ? pt.def.name : '纯色（无纹理）') + ' · 在左侧“形状库 → 地形”里切换'));
+  }
+  if (id !== 'select') kids.push(h('span', {class:'spacer'}), btn('退出' + tool.label + '工具', function () { Tools.set('select'); }, {cls:'small'}));
+  box.replaceChildren.apply(box, kids);
+};
+
+UI.updateZoom = function () {
+  $('zoom-label').textContent = Math.round(Render.cam.scale * 100) + '%';
+};
+UI.updateSaveStatus = function () {
+  const el = $('save-status'), s = App.save;
+  let text = '尚未保存', cls = '';
+  if (s.state === 'saving') { text = '保存中…'; cls = 'saving'; }
+  else if (s.state === 'saved') { text = '已保存 ' + U.timeStr(s.lastAt); cls = 'saved'; }
+  else if (s.state === 'failed') { text = '保存失败'; cls = 'failed'; }
+  el.textContent = text;
+  el.className = 'save-status ' + cls;
+  el.title = s.state === 'failed' ? '浏览器本地存储空间不足或不可用，请使用“导出工程”备份' : '工程自动保存在当前浏览器中，不上传任何服务';
+};
+UI.updateStatus = function (p) {
+  const scene = App.scene(), tool = Tools.current();
+  $('status-tool').textContent = tool ? '工具：' + tool.label : '';
+  if (p && scene) {
+    const c = Grid.cellAt(scene.grid, p.mx, p.my);
+    $('status-pos').textContent = 'X ' + Math.round(p.mx) + '  Y ' + Math.round(p.my) + '  ·  格 (' + c.cx + ', ' + c.cy + ')';
+  }
+  if (scene) {
+    const nT = scene.shapes.filter(function (s) { return s.kind === 'terrain'; }).length;
+    $('status-info').textContent = scene.name + ' · 棋子 ' + scene.tokens.length + ' · 形状 ' + (scene.shapes.length - nT) + (nT ? ' · 地形 ' + nT : '') + ' · 缩放 ' + Math.round(Render.cam.scale * 100) + '%';
+  }
+};
+
+// 每个形状上次的非零填充透明度：点“无色”后可恢复到这个值（只用于界面记忆，不写入工程数据）
+UI.fillOpacityMemo = {};
+
+// ---------- 形状库：一级菜单（内置 / 自定义），点击后在其右侧弹出二级菜单 ----------
+UI.shapeMenu = { open: null };   // open: 'builtin' | 'custom' | null
+
+function shapeMenuBtn(group, label, count) {
+  const open = UI.shapeMenu.open === group;
+  return h('button', {type:'button', class:'shape-menu-btn' + (open ? ' active' : ''), 'data-group': group,
+    'aria-haspopup': 'true', 'aria-expanded': open ? 'true' : 'false',
+    onclick: function () {
+      UI.shapeMenu.open = open ? null : group;
+      UI.renderShapeMenu();
+      UI.syncShapeMenuButtons();
+    }},
+    h('span', {class:'name'}, label), h('span', {class:'meta'}, count + ' 个'), h('span', {class:'arrow'}, open ? '▾' : '▸'));
+}
+
+function builtinTplItem(tpl) {
+  const p = App.project(), ui = App.state.ui, gen = Shapes.GENERATORS[tpl.generator];
+  const params = ui.shapeParams[tpl.id] || (ui.shapeParams[tpl.id] = gen.clamp({}));
+  const sizeLabel = h('span', {class:'meta'});
+  const updateLabel = function () {
+    const g = Shapes.resolve(p, { templateId: tpl.id, params: params, rotation: ui.shapeRotation[tpl.id] || 0 });
+    sizeLabel.textContent = g.cols + '×' + g.rows + ' · ' + (g.cells.length / 2) + ' 格';
+  };
+  const inputs = gen.params.map(function (pd) {
+    return numInput(params[pd.key], function (ev) {
+      params[pd.key] = U.int(ev.target.value, pd.min, pd.max, pd.def);
+      ev.target.value = params[pd.key];
+      updateLabel();
+      UI.renderToolOptions(true);
+      Render.requestDraw();
+    }, {min: pd.min, max: pd.max, step: 1});
+  });
+  const item = h('div', {class:'tpl-item'},
+    h('div', {class:'tpl-head'},
+      h('span', {class:'name'}, tpl.name), sizeLabel,
+      btn('放置', function () { UI.closeShapeMenu(); App.placeTemplate(tpl.id); }, {cls:'small primary'}),
+      btn('旋转', function () { UI.rotateBuiltin(tpl.id); }, {cls:'small', title:'顺时针旋转 90°（只影响之后放置的形状）'}),
+      iconBtn('复制', '复制为自定义形状后修改', function () { UI.openShapeEditor({templateId: tpl.id, mode:'new'}); })),
+    h('div', {class:'tpl-params'}, gen.params.map(function (pd, i) { return labeled(pd.label, inputs[i]); })));
+  updateLabel();
+  return item;
+}
+
+function customTplItem(tpl) {
+  return h('div', {class:'tpl-item'},
+    h('div', {class:'tpl-head'},
+      h('span', {class:'name', title: tpl.name + '（' + tpl.cols + '×' + tpl.rows + ' · ' + (tpl.cells.length / 2) + ' 格）'}, tpl.name),
+      h('span', {class:'meta'}, tpl.cols + '×' + tpl.rows),
+      btn('放置', function () { UI.closeShapeMenu(); App.placeTemplate(tpl.id); }, {cls:'small primary'}),
+      btn('旋转', function () { Actions.rotateTemplate(tpl.id); }, {cls:'small', title:'顺时针旋转 90°（所有使用该形状的地方一起旋转）'}),
+      iconBtn('编辑', '编辑该形状', function () { UI.openShapeEditor({templateId: tpl.id, mode:'edit'}); }),
+      iconBtn('复制', '复制该形状', function () { Actions.duplicateTemplate(tpl.id); }),
+      iconBtn('删除', '删除该形状', function () { Actions.deleteTemplate(tpl.id); }, 'danger')));
+}
+
+function shapeGroupItems(group) {
+  const p = App.project();
+  if (group === 'builtin') return Shapes.BUILTIN.filter(function (t) { return !t.hidden; }).map(builtinTplItem);
+  if (group === 'terrain') return terrainSwatches();
+  if (!p.shapeLibrary.length) return [h('div', {class:'empty-note'}, '还没有自定义形状。点击“新建自定义形状”创建，保存后可在所有场景里重复使用。')];
+  return p.shapeLibrary.map(customTplItem);
+}
+
+// 地形库：按类别列出色板，点一下就选中这种纹理并进入地形工具
+function terrainSwatches() {
+  const cur = App.state.ui.pendingTerrain.texture;
+  const sw = function (id, name) {
+    return h('button', {type:'button', class:'tex-swatch' + (id === cur ? ' active' : ''), title: name, 'data-texture': id || '',
+      onclick: function () { UI.pickTerrainTexture(id); }}, Textures.swatch(id, 32), h('span', {class:'name'}, name));
+  };
+  const els = [h('div', {class:'tex-grid'}, sw(null, '纯色'))];
+  Textures.groups().forEach(function (g) {
+    els.push(h('div', {class:'tex-group'}, g.group), h('div', {class:'tex-grid'}, g.items.map(function (d) { return sw(d.id, d.name); })));
+  });
+  return els;
+}
+UI.pickTerrainTexture = function (id) {
+  App.state.ui.pendingTerrain.texture = id || null;
+  UI.closeShapeMenu();
+  if (Tools.currentId !== 'terrain') Tools.set('terrain');
+  else { UI.renderToolOptions(true); UI.updateStatus(); }
+  Render.requestDraw();
+};
+
+// 内置形状在形状库里的旋转属于放置设置：只影响之后放置的形状，不修改内置模板本身
+UI.rotateBuiltin = function (templateId) {
+  const ui = App.state.ui;
+  ui.shapeRotation[templateId] = Shapes.normRotation((ui.shapeRotation[templateId] || 0) + 1);
+  UI.renderShapeMenu();
+  UI.renderToolOptions(true);
+  Render.requestDraw();
+};
+
+UI.renderShapeMenu = function () {
+  const root = $('submenu-root'), open = UI.shapeMenu.open;
+  const anchor = open && App.project() ? document.querySelector('#left .shape-menu-btn[data-group="' + open + '"]') : null;
+  if (!anchor) { UI.shapeMenu.open = null; root.replaceChildren(); return; }
+  const box = h('div', {class:'shape-submenu', role:'menu'},
+    h('div', {class:'shape-submenu-title'}, open === 'builtin' ? '内置形状' : open === 'custom' ? '自定义形状' : '地形'),
+    shapeGroupItems(open));
+  root.replaceChildren(box);
+  // 定位：贴着左侧栏右缘、与一级按钮顶部对齐；超出窗口时收回窗口内
+  const r = anchor.getBoundingClientRect(), side = $('left').getBoundingClientRect();
+  const w = box.offsetWidth, hgt = box.offsetHeight;
+  let x = side.right + 4;
+  if (x + w > window.innerWidth - 6) x = Math.max(6, Math.min(r.left, window.innerWidth - w - 6));
+  box.style.left = x + 'px';
+  box.style.top = Math.max(6, Math.min(r.top, window.innerHeight - hgt - 6)) + 'px';
+};
+UI.syncShapeMenuButtons = function () {
+  document.querySelectorAll('#left .shape-menu-btn').forEach(function (b) {
+    const on = b.getAttribute('data-group') === UI.shapeMenu.open;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-expanded', on ? 'true' : 'false');
+    b.querySelector('.arrow').textContent = on ? '▾' : '▸';
+  });
+};
+UI.closeShapeMenu = function () {
+  if (!UI.shapeMenu.open) return;
+  UI.shapeMenu.open = null;
+  $('submenu-root').replaceChildren();
+  UI.syncShapeMenuButtons();
+};
+
+// ---------- 左侧面板：工程、场景、形状库、素材、显示 ----------
+UI.renderLeft = function () {
+  const root = $('left'), p = App.project(), scene = App.scene();
+  if (!p || !scene) { root.replaceChildren(); UI.renderShapeMenu(); return; }
+  const els = [];
+
+  const index = App.state.index.some(function (e) { return e.id === p.id; })
+    ? App.state.index
+    : [{ id: p.id, name: p.name, sceneCount: p.scenes.length }].concat(App.state.index);
+  els.push(section('工程', null,
+    row(labeled('当前工程', h('select', {onchange: function (ev) { Actions.switchProject(ev.target.value); }},
+      index.map(function (e) { return h('option', {value: e.id, selected: e.id === p.id}, e.name + '（' + e.sceneCount + ' 个场景）'); })))),
+    row(labeled('工程名称', textInput(p.name, null, function (ev) { Actions.renameProject(ev.target.value); }))),
+    row(btn('新建工程', function () { Actions.newProject(); }), btn('删除工程', function () { Actions.deleteProject(); }, {cls:'danger'})),
+    row(btn('导出工程', function () { Actions.exportProject(); }, {cls:'primary'}), btn('导入工程', function () { $('file-project').click(); }))
+  ));
+
+  els.push(section('场景', [btn('新建', function () { Actions.addScene(); }, {cls:'small'})],
+    h('ul', {class:'list'}, p.scenes.map(function (s) {
+      return h('li', {class:'list-item' + (s.id === scene.id ? ' active' : '')},
+        h('span', {class:'name', title:'切换到该场景', onclick: function () { App.switchScene(s.id); }}, s.name),
+        h('span', {class:'meta'}, s.tokens.length + ' 棋子'),
+        h('span', {class:'actions'},
+          iconBtn('复制', '复制场景', function () { Actions.duplicateScene(s.id); }),
+          iconBtn('改名', '重命名场景', function () { UI.prompt('场景名称', s.name, {title:'重命名场景'}).then(function (name) { if (name !== null) Actions.renameScene(s.id, name); }); }),
+          iconBtn('删除', '删除场景', function () { Actions.deleteScene(s.id); }, 'danger')));
+    }))
+  ));
+
+  els.push(section('形状库', [btn('新建自定义形状', function () { UI.openShapeEditor({mode:'new'}); }, {cls:'small'})],
+    h('div', {class:'shape-menu'},
+      shapeMenuBtn('builtin', '内置形状', Shapes.BUILTIN.filter(function (t) { return !t.hidden; }).length),
+      shapeMenuBtn('custom', '自定义形状', p.shapeLibrary.length),
+      shapeMenuBtn('terrain', '地形', Textures.defs.length))));
+
+  const tokenAssets = Object.keys(p.assets).map(function (k) { return p.assets[k]; }).filter(function (a) { return a.kind === 'token'; });
+  els.push(section('棋子与素材', null,
+    row(btn('纯色指示物', function () { Actions.addPlainToken(); }, {cls:'primary'}), btn('导入棋子图片', function () { $('file-token').click(); })),
+    tokenAssets.length
+      ? h('ul', {class:'list'}, tokenAssets.map(function (a) {
+        return h('li', {class:'list-item', 'data-asset-id': a.id},
+          h('span', {class:'name', title: a.name + '（' + a.w + '×' + a.h + ' 像素）'}, a.name),
+          btn('改名', function () { UI.renameAsset(a.id); }, {cls:'small', title:'重命名素材'}),
+          btn('创建棋子', function () { Actions.addImageToken(a.id); }, {cls:'small'}),
+          iconBtn('删除', '删除素材（可撤销）', function () { Actions.deleteAsset(a.id); }, 'danger'));
+      }))
+      : h('div', {class:'empty-note'}, '还没有棋子图片。导入后可重复创建带图片的棋子。')
+  ));
+
+  const v = scene.view;
+  els.push(section('显示', null, h('div', null,
+    checkbox('网格', scene.grid.visible, function (val) { Actions.updateGrid({ visible: val }); }),
+    checkbox('地形', v.terrain !== false, function (val) { Actions.setView('terrain', val); }),
+    checkbox('形状', v.shapes, function (val) { Actions.setView('shapes', val); }),
+    checkbox('棋子', v.tokens, function (val) { Actions.setView('tokens', val); }),
+    checkbox('迷雾', v.fog, function (val) { Actions.setView('fog', val); }),
+    checkbox('名称标签', v.labels, function (val) { Actions.setView('labels', val); }),
+    checkbox('生命值条', v.bars, function (val) { Actions.setView('bars', val); })
+  )));
+
+  root.replaceChildren.apply(root, els);
+  UI.renderShapeMenu();
+};
+
+// ---------- 右侧面板：选中对象属性 / 场景设置 ----------
+UI.renderRight = function () {
+  const root = $('right'), scene = App.scene(), sel = App.state.selection;
+  if (!scene) { root.replaceChildren(); return; }
+  let els;
+  if (sel && sel.type === 'token' && App.findToken(sel.id)) els = renderTokenPanel(scene, App.findToken(sel.id));
+  else if (sel && sel.type === 'shape' && App.findShape(sel.id)) els = renderShapePanel(scene, App.findShape(sel.id));
+  else els = renderScenePanel(scene);
+  root.replaceChildren.apply(root, els);
+};
+
+function renderScenePanel(scene) {
+  const p = App.project(), g = scene.grid, sid = scene.id;
+  const mapAsset = scene.map ? p.assets[scene.map.assetId] : null;
+  const z = scene.size, ext = App.worldExtent(scene);
+  const quiet = { left: false, right: false };
+  const els = [];
+
+  els.push(section('场景', null,
+    row(labeled('场景名称', textInput(scene.name, null, function (ev) { Actions.renameScene(sid, ev.target.value); }))),
+    row(labeled('背景颜色', colorInput(scene.background, function (ev) { Actions.setSceneProp('background', ev.target.value, '修改背景颜色', quiet); }))),
+    h('div', {class:'muted small-text', style:{marginBottom:'6px'}},
+      scene.map ? ('地图：' + (mapAsset ? mapAsset.name : '（图片缺失）') + '，' + scene.map.w + '×' + scene.map.h + ' 像素') : '尚未导入地图图片。'),
+    row(btn(scene.map ? '替换地图' : '导入地图', function () { $('file-map').click(); }, {cls:'primary'}),
+      scene.map ? btn('移除地图', function () { Actions.removeMap(); }) : null),
+    row(labeled('宽（格）', numInput(z.cols, function (ev) {
+        const v = U.parseNum(ev.target.value);
+        if (v === null) { UI.renderRight(); return; }
+        Actions.setMapSize(v, z.rows);
+      }, {min: Schema.MAP_MIN, max: Schema.MAP_MAX, step: 1})),
+        labeled('高（格）', numInput(z.rows, function (ev) {
+        const v = U.parseNum(ev.target.value);
+        if (v === null) { UI.renderRight(); return; }
+        Actions.setMapSize(z.cols, v);
+      }, {min: Schema.MAP_MIN, max: Schema.MAP_MAX, step: 1}))),
+    h('div', {class:'muted small-text'},
+      '地图范围 ' + ext.w + '×' + ext.h + ' 像素' + (z.auto ? ' · 尺寸跟随图片大小' : ' · 尺寸为手动指定')),
+    scene.map && (scene.map.w > ext.w + 0.5 || scene.map.h > ext.h + 0.5)
+      ? h('div', {class:'muted small-text'}, '图片超出地图范围的部分不显示。') : null,
+    scene.map && !z.auto
+      ? h('div', {style:{marginTop:'6px'}}, btn('按图片大小', function () { Actions.fitMapSize(); }, {cls:'small'})) : null
+  ));
+
+  const opLabel = labeled('透明度', rangeInput(g.opacity, 0, 1, 0.05, function (v) {
+    opLabel.setLabel('透明度 ' + Math.round(v * 100) + '%');
+    Actions.updateGrid({ opacity: v }, quiet);
+  }, function () { UI.renderRight(); }));
+  opLabel.setLabel('透明度 ' + Math.round(g.opacity * 100) + '%');
+  els.push(section('网格', null,
+    h('div', {style:{marginBottom:'8px'}}, checkbox('显示网格', g.visible, function (v) { Actions.updateGrid({ visible: v }); })),
+    row(labeled('格子尺寸（像素）', numInput(g.size, function (ev) { Actions.updateGrid({ size: U.parseNum(ev.target.value) }); }, {min:4, max:4000, step:1})),
+        labeled('网格颜色', colorInput(g.color, function (ev) { Actions.updateGrid({ color: ev.target.value }, quiet); }))),
+    row(labeled('横向偏移', numInput(g.offsetX, function (ev) { Actions.updateGrid({ offsetX: U.parseNum(ev.target.value) }); })),
+        labeled('纵向偏移', numInput(g.offsetY, function (ev) { Actions.updateGrid({ offsetY: U.parseNum(ev.target.value) }); }))),
+    row(opLabel),
+    // 每格距离和单位只影响测量，不常用，放在最后
+    row(labeled('每格距离', numInput(g.distance, function (ev) { Actions.updateGrid({ distance: U.parseNum(ev.target.value) }); }, {min:0})),
+        labeled('单位', textInput(g.unit, function (ev) { Actions.updateGrid({ unit: ev.target.value }, quiet); })))
+  ));
+
+  const f = scene.fog;
+  els.push(section('战争迷雾', null,
+    h('div', {style:{marginBottom:'8px'}}, checkbox('显示迷雾', f.enabled, function (v) { Actions.setFogEnabled(v); })),
+    row(btn('全部遮盖', function () { Actions.fogAll(true); }), btn('全部揭示', function () { Actions.fogAll(false); })),
+    h('div', {class:'muted small-text'},
+      f.cols ? ('已遮盖 ' + Math.round(Fog.coveredRatio(f) * 100) + '%（迷雾格 ' + f.cols + '×' + f.rows + '）') : '尚未生成迷雾数据。使用迷雾工具或上方按钮时自动生成。'),
+    h('div', {class:'muted small-text', style:{marginTop:'4px'}}, '迷雾只用于画面遮盖。笔刷模式与大小在顶部“迷雾”工具中调整。')
+  ));
+  return els;
+}
+
+function renderTokenPanel(scene, t) {
+  const b = t.base, id = t.id;
+  const live = { left: false, right: false };     // 实时编辑时不重建面板，避免输入框失去焦点
+  const set = function (group, patch, label, flags) { Actions.updateToken(id, group, patch, label, flags || live); };
+  const asset = b.assetId ? App.project().assets[b.assetId] : null;
+  const els = [];
+
+  els.push(section('棋子',
+    [btn('复制', function () { Actions.duplicateToken(id); }, {cls:'small'}), btn('删除', function () { Actions.deleteToken(id); }, {cls:'small danger'})],
+    row(labeled('名称', textInput(b.name, function (ev) { set('base', { name: ev.target.value }, '修改棋子名称'); })),
+        labeled('缩写', textInput(b.abbr, function (ev) { set('base', { abbr: ev.target.value.slice(0, 3) }, '修改棋子缩写'); }, null, {maxlength: 3}), 'narrow')),
+    row(labeled('尺寸（格）', numInput(b.sizeCells, function (ev) {
+      const v = U.parseNum(ev.target.value);
+      if (v === null) { UI.renderRight(); return; }
+      set('base', { sizeCells: U.clamp(Math.round(v), Schema.TOKEN_SIZE_MIN, Schema.TOKEN_SIZE_MAX) }, '修改棋子尺寸', { left: false });
+    }, {min: Schema.TOKEN_SIZE_MIN, max: Schema.TOKEN_SIZE_MAX, step: 1})),
+        labeled('外形', selectInput(b.shape, Schema.TOKEN_SHAPES, function (v) { set('base', { shape: v }, '修改棋子外形', { left: false }); }))),
+    row(labeled('填充颜色', colorInput(b.color, function (ev) { set('base', { color: ev.target.value }, '修改棋子填充颜色'); })),
+        labeled('边缘颜色', colorInput(b.borderColor, function (ev) { set('base', { borderColor: ev.target.value }, '修改棋子边缘颜色'); }))),
+    h('div', {class:'muted small-text', style:{marginBottom:'6px'}}, asset ? ('图片：' + asset.name + '（填充颜色被图片覆盖）') : '纯色指示物（未设置图片）'),
+    row(btn(asset ? '更换图片' : '设置图片', function () { App.state.ui.tokenImageTarget = id; $('file-token-image').click(); }, {cls:'small'}),
+      asset ? btn('移除图片', function () { set('base', { assetId: null }, '移除棋子图片', { left: false }); }, {cls:'small'}) : null),
+    row(labeled('吸附', selectInput(b.snap, Grid.TOKEN_SNAP_MODES, function (v) { set('base', { snap: v }, '修改吸附', { left: false }); }))),
+    h('div', {class:'muted small-text', style:{marginBottom:'8px'}},
+      b.snap === 'off' ? '拖到哪停在哪' : b.snap === 'edge' ? '以棋子外接正方形的左上角对齐网格线，边缘落在网格线上' : '以棋子中心对齐所选位置'),
+    h('div', {style:{margin:'0 0 6px'}},
+      checkbox('锁定', b.locked, function (v) { set('base', { locked: v }, v ? '锁定棋子' : '解除锁定', { left: false }); }),
+      checkbox('显示', b.visible, function (v) { set('base', { visible: v }, v ? '显示棋子' : '隐藏棋子', { left: false }); })),
+    row(btn('置顶', function () { Actions.reorder('token', id, 'front'); }, {cls:'small'}),
+        btn('上移', function () { Actions.reorder('token', id, 'up'); }, {cls:'small'}),
+        btn('下移', function () { Actions.reorder('token', id, 'down'); }, {cls:'small'}),
+        btn('置底', function () { Actions.reorder('token', id, 'back'); }, {cls:'small'})),
+    labeled('备注', h('textarea', {rows:2, oninput: function (ev) { set('base', { note: ev.target.value }, '修改棋子备注'); }}, b.note))
+  ));
+
+  // 角色卡：未绑定时给入口，已绑定时显示卡名和识别到的生命值 / 法力值 / 精神值
+  const card = t.card;
+  els.push(section('角色卡', null,
+    card
+      ? h('div', null,
+          h('div', {class:'card-name', title: card.name}, card.name || '（没有名字）'),
+          h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, UI.cardStatSummary(card)),
+          row(btn('查看', function () { UI.openCardViewer(id); }, {cls:'small primary'}),
+              btn('更换', function () { UI.openCardBind(id); }, {cls:'small'}),
+              btn('解除绑定', function () { Actions.unbindCard(id); }, {cls:'small danger'})))
+      : h('div', null,
+          h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, '未绑定角色卡。'),
+          btn('粘贴或导入角色卡', function () { UI.openCardBind(id); }))));
+
+  els.push(section('显示', null, h('div', null,
+    checkbox('名称标签', t.display.label, function (v) { set('display', { label: v }, '修改标签显示', { left: false }); }),
+    checkbox('生命值条', t.display.hpBar, function (v) { set('display', { hpBar: v }, '修改血条显示', { left: false }); })
+  )));
+
+  const dataFields = Schema.FIELDS.filter(function (f) { return f.group === 'data'; });
+  const dataRows = [], usedDataFields = {};
+  let deathRowsAdded = false;
+  const dataControl = function (f) {
+    const v = Schema.getField(t, f.id);
+    const input = f.type === 'number'
+      ? numInput(v, function (ev) { Actions.setTokenField(id, f.id, U.parseNum(ev.target.value), { left: false }); })
+      : textInput(v, function (ev) { Actions.setTokenField(id, f.id, ev.target.value, live); });
+    return labeled(f.label, input);
+  };
+  const addDeathRows = function () {
+    if (deathRowsAdded) return;
+    deathRowsAdded = true;
+    // 死阈：留空时取最大生命值的一半；下方小字说明当前死阈和角色状态
+    const th = App.deathThreshold(t), max = t.data.hpMax;
+    const hasMax = U.isNum(max) && max > 0;
+    let hint = hasMax
+      ? (U.isNum(t.data.deathThreshold) ? '生命值降到 -' + U.fmt(th) + ' 时死亡。' : '留空：取最大生命值的一半（当前 ' + U.fmt(th) + '），生命值降到 -' + U.fmt(th) + ' 时死亡。')
+      : '没有最大生命值时不显示死阈条。';
+    if (hasMax && U.isNum(t.data.hpCurrent) && t.data.hpCurrent <= 0) {
+      hint += App.isDead(t) ? '已死亡。' : '已进入死阈，还差 ' + U.fmt(th + t.data.hpCurrent) + ' 点。';
+    }
+    dataRows.push(
+      row(labeled('死阈', numInput(t.data.deathThreshold, function (ev) {
+        const v = U.parseNum(ev.target.value);
+        set('data', { deathThreshold: v === null ? null : U.clamp(Math.round(v), 0, 9999) }, '修改死阈', { left: false });
+      }, {min: 0, max: 9999, step: 1}))),
+      h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, hint));
+  };
+  // 当前 / 最大值配对的字段（hpCurrent + hpMax、mpCurrent + mpMax、spCurrent + spMax 以及扩展字段）
+  // 放在同一行，右侧面板不用为每个数字单独占一行；死阈仍然紧跟在生命值下面。
+  dataFields.forEach(function (f) {
+    if (usedDataFields[f.id]) return;
+    usedDataFields[f.id] = true;
+    const pair = f.id.slice(-7) === 'Current' ? dataFields.find(function (x) { return x.id === f.id.slice(0, -7) + 'Max'; }) : null;
+    if (pair && !usedDataFields[pair.id]) {
+      usedDataFields[pair.id] = true;
+      dataRows.push(row(dataControl(f), dataControl(pair)));
+    } else {
+      dataRows.push(row(dataControl(f)));
+    }
+    if (usedDataFields.hpMax) addDeathRows();
+  });
+  els.push(section('数据', null, dataRows));
+  return els;
+}
+
+// 角色卡面板上的识别结果摘要（沿用“卡片生命值：…”的写法，后面补上法力值和精神值）
+UI.cardStatSummary = function (card) {
+  const bits = [];
+  if (card.maxHp !== null && card.maxHp !== undefined) bits.push('卡片生命值：' + card.maxHp);
+  if (card.maxMp !== null && card.maxMp !== undefined) bits.push('卡片法力值：' + card.maxMp);
+  if (card.maxSp !== null && card.maxSp !== undefined) bits.push('卡片精神值：' + card.maxSp);
+  return bits.length ? bits.join(' · ') : '没有从卡片识别到生命值、法力值或精神值';
+};
+// 角色卡：查看窗口（只读纯文本）
+UI.openCardViewer = function (tokenId) {
+  const t = App.findToken(tokenId);
+  if (!t || !t.card) return;
+  UI.modal({
+    title: t.card.name || '角色卡', width: '720px',
+    content: h('pre', {class:'card-text'}, t.card.text),
+    actions: [{label:'关闭', kind:'primary'}]
+  });
+};
+// 版本号及更新履历：版本号与履历正文由构建脚本从 src/version.txt、src/更新履历.txt 内置
+UI.appInfo = function () {
+  const el = document.getElementById('app-info-data');
+  try { return JSON.parse(el ? el.textContent : '{}') || {}; }
+  catch (err) { return { version: '', changelog: el ? el.textContent : '' }; }
+};
+UI.openChangelog = function () {
+  const info = UI.appInfo();
+  UI.modal({
+    title: '版本号及更新履历', width: '680px',
+    content: h('div', null,
+      h('div', {class:'changelog-version'}, '当前版本：v' + (info.version || '未知')),
+      h('pre', {class:'changelog-text'}, info.changelog || '暂无更新履历')),
+    actions: [{label:'关闭', kind:'primary'}]
+  });
+};
+// 绑定角色卡：粘贴全文或从文件读取；实时显示识别到的名字和生命值
+UI.openCardBind = function (tokenId) {
+  if (!App.findToken(tokenId)) return;
+  const ta = h('textarea', {class:'card-bind-text', rows: 14, placeholder: '把角色卡全文粘贴到这里，或点“从文件读取”', oninput: refresh});
+  const hint = h('div', {class:'muted small-text', style:{marginTop:'8px'}});
+  const src = h('div', {class:'muted small-text'});
+  function refresh() {
+    if (!ta.value.trim()) { hint.textContent = ''; hint.className = 'muted small-text'; src.textContent = ''; return; }
+    const r = Schema.cardInfo(ta.value);
+    hint.className = 'small-text' + (r.maxHp === null && r.maxMp === null && r.maxSp === null ? ' muted' : '');
+    const found = [];
+    if (r.maxHp !== null) found.push('最大生命值 ' + r.maxHp);
+    if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
+    if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
+    hint.textContent = (r.name ? '名字：' + r.name + '。' : '没有读到名字，棋子名称保持不变。') +
+      (found.length ? '识别到' + found.join('、') + '，绑定后对应的当前生命值 / 法力值 / 精神值会重置为最大值。'
+        : '未识别到生命值：可以绑定，棋子的生命值、法力值和精神值保持不变。');
+    const sources = [];
+    [r.line, r.mpLine, r.spLine].forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
+    src.textContent = sources.length ? '来源：' + sources.join(' / ') : '';
+  }
+  UI.modal({
+    title: '绑定角色卡', width: '720px',
+    content: h('div', null, ta, hint, src),
+    actions: [
+      {label:'从文件读取', onClick: function () { $('file-card').click(); return false; }},
+      {label:'取消'},
+      {label:'绑定', kind:'primary', onClick: function () {
+        if (!ta.value.trim()) { UI.toast('请先粘贴角色卡内容，或从文件读取', 'warn'); return false; }
+        const r = Actions.bindCard(tokenId, ta.value);
+        if (r) {
+          const got = [];
+          if (r.maxHp !== null) got.push('最大生命值 ' + r.maxHp);
+          if (r.maxMp !== null) got.push('最大法力值 ' + r.maxMp);
+          if (r.maxSp !== null) got.push('最大精神值 ' + r.maxSp);
+          UI.toast(got.length ? '已绑定角色卡，' + got.join('、') : '已绑定角色卡（未识别到生命值、法力值或精神值，相关数值未改动）', 'ok');
+        }
+      }}
+    ]
+  });
+  refresh();
+};
+
+function renderShapePanel(scene, s) {
+  const id = s.id, st = s.style, terrain = s.kind === 'terrain', word = terrain ? '地形' : '形状';
+  const tpl = terrain ? null : Shapes.getTemplate(App.project(), s.templateId);
+  const gen = tpl && Shapes.GENERATORS[tpl.generator];
+  const live = { left: false, right: false };
+  const set = function (patch, label, flags) { Actions.updateShape(id, patch, label, flags || live); };
+  const els = [];
+
+  els.push(section(word,
+    [btn('旋转', function () { Actions.rotateShape(id); }, {cls:'small', title:'顺时针旋转 90°'}),
+     btn('复制', function () { Actions.duplicateShape(id); }, {cls:'small'}), btn('删除', function () { Actions.deleteShape(id); }, {cls:'small danger'})],
+    row(labeled('名称', textInput(s.name, function (ev) { set({ name: ev.target.value }, '修改' + word + '名称'); }))),
+    h('div', {class:'muted small-text', style:{marginBottom: tpl && !tpl.builtIn ? '6px' : '0'}},
+      (terrain ? '地形 · ' + (Textures.get(st.texture) || { name: '纯色' }).name + ' · ' + s.cols + '×' + s.rows + ' 格'
+        : '模板：' + (tpl ? tpl.name + (tpl.builtIn ? '（内置）' : '（自定义）') : '（缺失）')) + ' · 旋转 ' + (Shapes.normRotation(s.rotation) * 90) + '°'),
+    tpl && !tpl.builtIn ? row(btn('编辑模板', function () { UI.openShapeEditor({templateId: tpl.id, mode:'edit'}); }, {cls:'small'})) : null
+  ));
+
+  if (terrain) {
+    const full = Shapes.isRect(s.cells, s.cols, s.rows);
+    els.push(section('尺寸', null,
+      row(labeled('宽（格）', numInput(s.cols, function (ev) {
+        const v = U.parseNum(ev.target.value);
+        if (v === null) { UI.renderRight(); return; }
+        Actions.resizeTerrain(id, v, s.rows);
+      }, {min:1, max:100, step:1, disabled: !full})),
+          labeled('高（格）', numInput(s.rows, function (ev) {
+        const v = U.parseNum(ev.target.value);
+        if (v === null) { UI.renderRight(); return; }
+        Actions.resizeTerrain(id, s.cols, v);
+      }, {min:1, max:100, step:1, disabled: !full}))),
+      full ? null : h('div', {class:'muted small-text'}, '这块地形不是完整的矩形，不能直接改尺寸。')
+    ));
+    els.push(section('纹理', null,
+      h('div', {class:'tex-grid'}, [h('button', {type:'button', class:'tex-swatch' + (!st.texture ? ' active' : ''), title:'纯色（无纹理）',
+        onclick: function () { set({ style: { texture: null } }, '修改地形纹理', { left: false }); }}, Textures.swatch(null, 32), h('span', {class:'name'}, '纯色'))]
+        .concat(Textures.defs.map(function (d) {
+          return h('button', {type:'button', class:'tex-swatch' + (st.texture === d.id ? ' active' : ''), title: d.name,
+            onclick: function () { set({ style: { texture: d.id } }, '修改地形纹理', { left: false }); }}, Textures.swatch(d.id, 32), h('span', {class:'name'}, d.name));
+        }))),
+      st.texture ? row(labeled('色调', colorInput(st.tint || '#ffffff', function (ev) { set({ style: { tint: ev.target.value } }, '修改地形色调'); })),
+        btn('重置色调', function () { set({ style: { tint: '#ffffff' } }, '重置地形色调', { left: false }); }, {cls:'small'})) : null
+    ));
+  } else if (gen) {
+    const params = Object.assign({}, tpl.params, s.params || {});
+    els.push(section('尺寸参数', null, gen.params.map(function (pd) {
+      return row(labeled(pd.label, numInput(params[pd.key], function (ev) {
+        const next = Object.assign({}, params);
+        next[pd.key] = U.int(ev.target.value, pd.min, pd.max, pd.def);
+        set({ params: next }, '修改形状尺寸', { left: false });
+      }, {min: pd.min, max: pd.max, step: 1})));
+    })));
+  }
+
+  // “无色”：填充用 fillOpacity = 0，边框用 border = false（沿用原来的数据字段，旧工程无需迁移）。
+  // 原颜色、边框粗细都会保留；取消“无色”时恢复颜色，填充透明度恢复到上次的非零值。
+  const fillNone = !(st.fillOpacity > 0), mem = UI.fillOpacityMemo;
+  if (!fillNone) mem[id] = st.fillOpacity;
+  const toggleFillNone = function () {
+    if (fillNone) set({ style: { fillOpacity: mem[id] || 0.35 } }, '恢复填充', { left: false });
+    else { mem[id] = st.fillOpacity; set({ style: { fillOpacity: 0 } }, '填充设为无色', { left: false }); }
+  };
+  const borderNone = !st.border;
+  const toggleBorderNone = function () {
+    set({ style: { border: borderNone } }, borderNone ? '恢复边框' : '边框设为无色', { left: false });
+  };
+  const opLabel = labeled('填充透明度', rangeInput(st.fillOpacity, 0, 1, 0.05, function (v) {
+    if (v > 0) mem[id] = v;
+    opLabel.setLabel('填充透明度 ' + Math.round(v * 100) + '%');
+    set({ style: { fillOpacity: v } }, '修改填充透明度');
+  }, function () { UI.renderRight(); }));
+  opLabel.setLabel('填充透明度 ' + Math.round(st.fillOpacity * 100) + '%');
+  els.push(section('样式', null,
+    row(labeled('填充颜色', colorInput(st.fill, function (ev) { set({ style: { fill: ev.target.value } }, '修改形状颜色'); })),
+        colorNoneBtn('fill', fillNone, fillNone ? '当前填充无色，点击恢复填充' : '填充设为无色（透明）', toggleFillNone)),
+    row(labeled('边框颜色', colorInput(st.borderColor, function (ev) { set({ style: { borderColor: ev.target.value } }, '修改边框颜色'); })),
+        colorNoneBtn('border', borderNone, borderNone ? '当前边框无色，点击恢复边框' : '边框设为无色（透明）', toggleBorderNone)),
+    row(opLabel,
+        labeled('边框粗细', numInput(st.borderWidth, function (ev) {
+          const v = U.parseNum(ev.target.value);
+          if (v === null) { UI.renderRight(); return; }
+          set({ style: { borderWidth: U.clamp(v, 1, 12) } }, '修改边框粗细', { left: false });
+        }, {min:1, max:12, step:1})))
+  ));
+
+  els.push(section('图层与显示', null,
+    row(labeled('吸附', selectInput(s.snap, Grid.SNAP_MODES, function (v) { set({ snap: v }, '修改吸附', { left: false }); }))),
+    h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, '以形状左上角对齐所选位置'),
+    h('div', {style:{marginBottom:'8px'}},
+      checkbox('显示边框', st.border, function (v) { set({ style: { border: v } }, '修改边框显示', { left: false }); }),
+      checkbox('显示', s.visible, function (v) { set({ visible: v }, v ? '显示形状' : '隐藏形状', { left: false }); })),
+    row(btn('置顶', function () { Actions.reorder('shape', id, 'front'); }, {cls:'small'}),
+        btn('上移', function () { Actions.reorder('shape', id, 'up'); }, {cls:'small'}),
+        btn('下移', function () { Actions.reorder('shape', id, 'down'); }, {cls:'small'}),
+        btn('置底', function () { Actions.reorder('shape', id, 'back'); }, {cls:'small'}))
+  ));
+  return els;
+}
+
+// ---------- 底部：棋子数据表 ----------
+UI.renderTable = function () {
+  const bottom = $('bottom'), head = $('bottom-head'), body = $('bottom-body');
+  const scene = App.scene();
+  const rows = scene ? Actions.sortedTokens(scene) : [];
+  const expanded = App.state.ui.tableExpanded;
+  bottom.classList.toggle('expanded', expanded);
+  head.replaceChildren(
+    btn(expanded ? '▼ 收起棋子数据表' : '▲ 展开棋子数据表', function () { App.state.ui.tableExpanded = !App.state.ui.tableExpanded; UI.renderTable(); Render.resize(); }, {cls:'small'}),
+    h('span', {class:'muted'}, '当前场景 ' + rows.length + ' 枚棋子'),
+    btn('按先攻值排序', function () { Actions.sortByInitiative(); }, {cls:'small', disabled: rows.length < 2}),
+    btn('清空先攻值', function () { Actions.clearInitiatives(); }, {id:'btn-clear-initiative', cls:'small', disabled: rows.length === 0, title:'清空当前场景所有棋子的先攻值（可撤销）'}),
+    btn('导出先攻', function () { UI.exportInitiative(); }, {id:'btn-export-init', cls:'small', disabled: rows.length === 0, title:'把当前场景的棋子名称和先攻值复制到剪贴板（不含其他数值）'}),
+    btn('按角色卡全部重设', function () { UI.resetAllTokensByCard(); }, {id:'btn-reset-all-cards', cls:'small', disabled: rows.length === 0, title:'重新读取当前场景所有已绑定棋子的角色卡，重设名字、生命值、法力值、精神值和死阈（可撤销）'})
+  );
+  if (!expanded) { body.replaceChildren(); return; }
+  const sel = App.state.selection;
+  const selId = sel && sel.type === 'token' ? sel.id : null;
+  const thead = h('thead', null, h('tr', null,
+    h('th', {style:{width:'4.2%'}}, '#'),
+    Schema.FIELDS.map(function (f) {
+      // 内置数值列用 short 缩写成 HP / MHP、MP / MMP、SP / MSP 节省表头宽度，悬浮时显示完整名称
+      return h('th', {style:{width:f.tableWidth || ((f.width || 120) + 'px')}, title:f.short ? f.label : null, 'data-field':f.id}, f.short || f.label);
+    }),
+    h('th', {class:'sort', style:{width:'7%'}}, '排序'),
+    h('th', {style:{width:'12.2%'}}, '操作')));
+  const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, t.id === selId); }));
+  body.replaceChildren(h('table', {class:'data'}, thead, tbody));
+};
+
+function renderTableRow(t, i, selected) {
+  const tr = h('tr', {'data-id': t.id, class: selected ? 'selected' : ''});
+  tr.addEventListener('click', function (ev) {
+    if (ev.target.closest && ev.target.closest('button')) return;
+    App.select('token', t.id, {source:'table'});
+  });
+  tr.addEventListener('focusin', function () {
+    const s = App.state.selection;
+    if (!s || s.type !== 'token' || s.id !== t.id) App.select('token', t.id, {source:'table'});
+  });
+  tr.appendChild(h('td', {class:'idx', title:'点击选中并在地图中定位'}, String(i + 1)));
+  Schema.FIELDS.forEach(function (f) {
+    const v = Schema.getField(t, f.id);
+    const input = f.type === 'number'
+      ? h('input', {type:'number', step:'any', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label})
+      : h('input', {type:'text', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label});
+    input.addEventListener('input', function () {
+      const val = f.type === 'number' ? U.parseNum(input.value) : input.value;
+      // 表格编辑与画布共用同一份棋子数据；不重建表格以保持输入焦点
+      Actions.setTokenField(t.id, f.id, val, {left:false, right:true, table:false});
+    });
+    input.addEventListener('change', function () { UI.renderTable(); });
+    tr.appendChild(h('td', null, input));
+  });
+  tr.appendChild(h('td', {class:'sort'},
+    iconBtn('↑', '上移一位', function () { Actions.moveOrder(t.id, -1); }),
+    iconBtn('↓', '下移一位', function () { Actions.moveOrder(t.id, 1); })));
+  // “操作”列：重设（重新读取该棋子绑定的角色卡并重设数据）在前，删除在后
+  tr.appendChild(h('td', {class:'ops'},
+    iconBtn('重设', t.card ? '重新读取该棋子的角色卡并重设数据' : '该棋子未绑定角色卡', function () { UI.resetTokenByCard(t.id); }, 'reset'),
+    iconBtn('删除', '删除棋子', function () { Actions.deleteToken(t.id); }, 'danger')));
+  return tr;
+}
+
+// 按角色卡重设：单枚棋子（行内“重设”）与当前场景全部已绑定角色卡的棋子（表头第一行“按角色卡全部重设”）
+UI.resetTokenByCard = function (id) {
+  const r = Actions.resetTokenByCard(id);
+  if (!r) return;
+  if (!r.ok) { UI.toast('该棋子未绑定角色卡，无法重设', 'warn'); return; }
+  if (!r.changed) { UI.toast('“' + r.name + '”的数据已经与角色卡一致，无需重设'); return; }
+  UI.toast('已按角色卡重设“' + r.name + '”的数据（可撤销）', 'ok');
+};
+UI.resetAllTokensByCard = function () {
+  const r = Actions.resetAllTokensByCard();
+  if (!r) return;
+  if (!r.ok) { UI.toast('当前场景没有已绑定角色卡的棋子，无法重设', 'warn'); return; }
+  if (!r.changed) { UI.toast('已绑定角色卡的 ' + r.bound + ' 枚棋子数据本来就和角色卡一致，无需重设'); return; }
+  UI.toast('已按角色卡重设 ' + r.bound + ' 枚棋子' + (r.skipped ? '，跳过 ' + r.skipped + ' 枚未绑定角色卡的棋子' : '') + '（可撤销）', 'ok');
+};
+
+// ---------- 剪贴板导出：先攻文本 / 整场截图 ----------
+UI.copyText = async function (text) {
+  text = String(text);
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; }
+  } catch (err) { console.warn('[copy] Clipboard API 失败，尝试降级：', err); }
+  // 本地 file:// 或旧浏览器可能不允许异步剪贴板，退回同一次点击内的 execCommand
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (err) { console.warn('[copy] 降级复制失败：', err); return false; }
+};
+// 先攻列表文本：按当前表格顺序（内部先攻顺序）每行“棋子名称：先攻值”，没填先攻值写“未填”，不带生命值等其他数值
+UI.initiativeText = function (scene) {
+  scene = scene || App.scene();
+  if (!scene) return '';
+  return Actions.sortedTokens(scene).map(function (t) {
+    const v = t.data.initiative;
+    return t.base.name + '：' + (U.isNum(v) ? String(v) : '未填');
+  }).join('\n');
+};
+UI.exportInitiative = async function () {
+  const scene = App.scene();
+  if (!scene) return false;
+  const rows = Actions.sortedTokens(scene);
+  if (!rows.length) { UI.toast('当前场景没有棋子可导出', 'warn'); return false; }
+  const ok = await UI.copyText(UI.initiativeText(scene));
+  if (ok) UI.toast('已导出先攻列表（' + rows.length + ' 枚棋子）到剪贴板', 'ok');
+  else UI.toast('复制失败：浏览器不允许写入剪贴板，请检查剪贴板权限', 'error', 5000);
+  return ok;
+};
+UI.renameAsset = function (assetId) {
+  const asset = App.project() && App.project().assets[assetId];
+  if (!asset || asset.kind !== 'token') return;
+  UI.prompt('素材名称', asset.name, {title:'重命名素材'}).then(function (name) {
+    if (name !== null) Actions.renameAsset(assetId, name);
+  });
+};
+UI.copyPngToClipboard = async function (blob) {
+  if (!navigator.clipboard || !navigator.clipboard.write || typeof window.ClipboardItem === 'undefined') {
+    throw new Error('当前浏览器不支持把图片写入剪贴板');
+  }
+  await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+};
+// 整场截图：用离屏 canvas 按当前缩放比例重绘全部场景内容，再以 PNG 写入剪贴板。
+// 不依赖系统截图，因此不受侧栏/数据表遮挡和窗口视口大小影响。
+UI.copyScreenshot = async function () {
+  if (UI._shooting) { UI.toast('正在生成截图，请稍候…'); return null; }
+  const scene = App.scene();
+  if (!scene) { UI.toast('没有可截图的场景', 'warn'); return null; }
+  let plan;
+  try { plan = Render.capturePlan(scene); }
+  catch (err) { UI.toast('无法截图：' + (err && err.message ? err.message : err), 'error', 6500); return null; }
+  UI._shooting = true;
+  const shotBtn = $('btn-screenshot');
+  if (shotBtn) { shotBtn.disabled = true; shotBtn.textContent = '截图中…'; }
+  try {
+    let result;
+    try { result = await Render.renderCapture(plan); }
+    catch (err) {
+      console.error('[screenshot] 渲染失败：', err);
+      UI.toast('截图失败：' + (err && err.message ? err.message : err), 'error', 6500);
+      return null;
+    }
+    UI.lastShot = result;
+    try {
+      await UI.copyPngToClipboard(result.blob);
+      UI.toast('已复制整场战斗截图到剪贴板（' + plan.outW + '×' + plan.outH + ' 像素，缩放 ' + Math.round(plan.scale * 100) + '%）', 'ok', 4500);
+    } catch (err) {
+      console.warn('[screenshot] 写入剪贴板失败：', err);
+      UI.showShotFallback(result, err);
+    }
+    return result;
+  } finally {
+    UI._shooting = false;
+    if (shotBtn) { shotBtn.disabled = false; shotBtn.textContent = '截图'; }
+  }
+};
+// 剪贴板被浏览器拒绝时：展示已生成的图片，允许重试复制或下载，不让截图白费
+UI.showShotFallback = function (result, err) {
+  const url = URL.createObjectURL(result.blob), plan = result.plan;
+  let closed = false;
+  const release = function () { if (closed) return; closed = true; URL.revokeObjectURL(url); };
+  const retry = function () {
+    UI.copyPngToClipboard(result.blob).then(function () { UI.toast('已复制整场战斗截图到剪贴板', 'ok'); })
+      .catch(function (e) { UI.toast('仍无法复制：' + (e && e.message ? e.message : e), 'error', 5000); });
+    return false;
+  };
+  const download = function () {
+    const a = document.createElement('a');
+    a.href = url; a.download = '战场截图-' + U.fileStamp() + '.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    return false;
+  };
+  UI.modal({
+    title: '截图已生成，但未能自动复制', width: '760px',
+    content: h('div', null,
+      h('div', {class:'muted small-text'}, '已按当前缩放生成 ' + plan.outW + '×' + plan.outH + ' 像素的整场截图。浏览器未允许写入剪贴板：' + (err && err.message ? err.message : err) + '。可以右键或长按下方图片复制，或点击“重试复制”/“下载 PNG”。'),
+      h('img', {class:'shot-preview', src:url, alt:'整场战斗截图'})),
+    actions: [{label:'关闭'}, {label:'重试复制', onClick:retry}, {label:'下载 PNG', kind:'primary', onClick:download}],
+    onClose: release
+  });
+};
+
+// 把表格行滚动到完全可见。数据表的表头是 sticky 的（吸顶），会盖住滚动到视口顶部的行，
+// 所以不能直接用 scrollIntoView({block:'nearest'})（它只按滚动容器边界对齐，不管表头），
+// 这里给表头让出实际高度：行在表头下方部分被遮住就向上滚，行在底部露不出来就向下滚。
+UI.revealTableRow = function (tr) {
+  if (!tr) return;
+  const body = tr.closest ? tr.closest('.bottom-body') : null;
+  if (!body || !body.clientHeight) return;
+  const headCell = body.querySelector('thead th');
+  const headerH = headCell ? headCell.getBoundingClientRect().height : 0;
+  const bodyRect = body.getBoundingClientRect(), rowRect = tr.getBoundingClientRect();
+  const pad = 1;
+  const visibleTop = bodyRect.top + headerH + pad;
+  const visibleBottom = bodyRect.top + body.clientHeight - pad;   // clientHeight 不含可能出现的横向滚动条
+  if (rowRect.top < visibleTop) body.scrollTop -= visibleTop - rowRect.top;
+  else if (rowRect.bottom > visibleBottom) body.scrollTop += rowRect.bottom - visibleBottom;
+};
+// 地图与表格之间的选中联动
+UI.syncSelection = function (opts) {
+  const sel = App.state.selection;
+  const id = sel && sel.type === 'token' ? sel.id : null;
+  document.querySelectorAll('#bottom-body tr[data-id]').forEach(function (tr) {
+    const on = tr.getAttribute('data-id') === id;
+    tr.classList.toggle('selected', on);
+    if (on && opts && opts.source === 'canvas') UI.revealTableRow(tr);
+  });
+  if (!opts || opts.right !== false) UI.renderRight();
+};
+
+// ---------- 弹窗、提示、右键菜单 ----------
+UI.modals = [];   // 打开着的弹窗，最后一个是最上层
+UI.topModal = function () { return UI.modals.length ? UI.modals[UI.modals.length - 1] : null; };
+UI.modal = function (o) {
+  const root = $('modal-root');
+  const foot = h('div', {class:'modal-foot'}, (o.actions || [{label:'关闭'}]).map(function (a) {
+    return h('button', {type:'button', class:'btn ' + (a.kind || ''), onclick: function () { if (a.onClick && a.onClick() === false) return; close(); }}, a.label);
+  }));
+  const box = h('div', {class:'modal', style: o.width ? {width: o.width} : null},
+    h('div', {class:'modal-head'}, h('span', null, o.title || ''), h('button', {type:'button', class:'modal-close', title:'关闭', onclick: function () { close(); }}, '×')),
+    h('div', {class:'modal-body'}, o.content),
+    foot);
+  const backdrop = h('div', {class:'modal-backdrop'}, box);
+  backdrop.addEventListener('pointerdown', function (ev) { if (ev.target === backdrop) close(); });
+  const handle = { close: close, box: box };
+  function close() {
+    if (!backdrop.parentNode) return;
+    backdrop.remove();
+    const i = UI.modals.indexOf(handle);
+    if (i >= 0) UI.modals.splice(i, 1);
+    if (o.onClose) o.onClose();
+  }
+  root.appendChild(backdrop);
+  UI.modals.push(handle);
+  return handle;
+};
+UI.menuOpen = function () { return !!$('menu-root').firstChild || !!$('submenu-root').firstChild; };
+
+// 快捷键说明：内容直接取自登记项，新增快捷键后自动出现
+UI.openKeysHelp = function () {
+  const groups = Keys.list();
+  UI.modal({
+    title: '快捷键', width: '420px',
+    content: h('div', {class:'keys-help'}, groups.length ? groups.map(function (g) {
+      return h('div', {class:'keys-group'},
+        h('div', {class:'keys-group-title'}, g.group),
+        h('table', {class:'keys-table'}, h('tbody', null, g.items.map(function (it) {
+          return h('tr', null, h('td', null, it.keys.map(function (k) { return h('kbd', null, k); })), h('td', null, it.label));
+        }))));
+    }) : h('div', {class:'muted'}, '还没有登记快捷键。')),
+    actions: [{label:'关闭', kind:'primary'}]
+  });
+};
+
+UI.confirm = function (message, opts) {
+  opts = opts || {};
+  return new Promise(function (resolve) {
+    let done = false;
+    const finish = function (v) { if (!done) { done = true; resolve(v); } };
+    UI.modal({
+      title: opts.title || '请确认',
+      content: h('div', {class:'confirm-text'}, message),
+      actions: [
+        {label: opts.cancelLabel || '取消', onClick: function () { finish(false); }},
+        {label: opts.okLabel || '确定', kind: opts.danger ? 'danger' : 'primary', onClick: function () { finish(true); }}
+      ],
+      onClose: function () { finish(false); }
+    });
+  });
+};
+
+UI.prompt = function (label, value, opts) {
+  opts = opts || {};
+  return new Promise(function (resolve) {
+    let done = false;
+    const finish = function (v) { if (!done) { done = true; resolve(v); } };
+    const input = h('input', {type:'text', value: value || '', maxlength: 60});
+    UI.modal({
+      title: opts.title || '输入',
+      content: h('div', null, labeled(label, input)),
+      actions: [
+        {label:'取消', onClick: function () { finish(null); }},
+        {label:'确定', kind:'primary', onClick: function () { finish(input.value.trim() || null); }}
+      ],
+      onClose: function () { finish(null); }
+    });
+    setTimeout(function () { input.focus(); input.select(); }, 0);
+  });
+};
+
+UI.toast = function (msg, kind, ms) {
+  const el = h('div', {class:'toast ' + (kind || 'info')}, msg);
+  $('toast-root').appendChild(el);
+  const life = ms || 3200;
+  setTimeout(function () { el.classList.add('hide'); }, life);
+  setTimeout(function () { el.remove(); }, life + 300);
+};
+
+UI.showMenu = function (x, y, items) {
+  UI.hideMenu();
+  const menu = h('div', {class:'ctx-menu'}, items.map(function (it) {
+    if (it.sep) return h('div', {class:'ctx-sep'});
+    return h('button', {type:'button', class:'ctx-item' + (it.danger ? ' danger' : ''), onclick: function () { UI.hideMenu(); it.action(); }}, it.label);
+  }));
+  $('menu-root').appendChild(menu);
+  const w = menu.offsetWidth, hgt = menu.offsetHeight;
+  menu.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, window.innerHeight - hgt - 4)) + 'px';
+};
+UI.hideMenu = function () { $('menu-root').replaceChildren(); };
+
+UI.buildMenu = function (hit) {
+  if (hit && hit.type === 'token') {
+    const t = App.findToken(hit.id);
+    if (!t) return [];
+    return [
+      {label:'复制棋子', action: function () { Actions.duplicateToken(t.id); }},
+      {label: t.base.locked ? '解除锁定' : '锁定棋子', action: function () { Actions.updateToken(t.id, 'base', {locked: !t.base.locked}, t.base.locked ? '解除锁定' : '锁定棋子'); }},
+      {label: t.base.visible ? '隐藏棋子' : '显示棋子', action: function () { Actions.updateToken(t.id, 'base', {visible: !t.base.visible}, t.base.visible ? '隐藏棋子' : '显示棋子'); }},
+      {sep: true},
+      {label:'置于顶层', action: function () { Actions.reorder('token', t.id, 'front'); }},
+      {label:'上移一层', action: function () { Actions.reorder('token', t.id, 'up'); }},
+      {label:'下移一层', action: function () { Actions.reorder('token', t.id, 'down'); }},
+      {label:'置于底层', action: function () { Actions.reorder('token', t.id, 'back'); }},
+      {sep: true},
+      {label:'删除棋子', danger: true, action: function () { Actions.deleteToken(t.id); }}
+    ];
+  }
+  if (hit && hit.type === 'shape') {
+    const s = App.findShape(hit.id);
+    if (!s) return [];
+    const word = s.kind === 'terrain' ? '地形' : '形状';
+    const tpl = Shapes.getTemplate(App.project(), s.templateId);
+    const items = [
+      {label:'复制' + word, action: function () { Actions.duplicateShape(s.id); }},
+      {label:'旋转' + word, action: function () { Actions.rotateShape(s.id); }},
+      {label: s.visible ? '隐藏' + word : '显示' + word, action: function () { Actions.updateShape(s.id, {visible: !s.visible}, s.visible ? '隐藏' + word : '显示' + word); }},
+      {sep: true},
+      {label:'置于顶层', action: function () { Actions.reorder('shape', s.id, 'front'); }},
+      {label:'上移一层', action: function () { Actions.reorder('shape', s.id, 'up'); }},
+      {label:'下移一层', action: function () { Actions.reorder('shape', s.id, 'down'); }},
+      {label:'置于底层', action: function () { Actions.reorder('shape', s.id, 'back'); }}
+    ];
+    if (tpl && !tpl.builtIn) items.push({sep: true}, {label:'编辑模板', action: function () { UI.openShapeEditor({templateId: tpl.id, mode:'edit'}); }});
+    items.push({sep: true}, {label:'删除' + word, danger: true, action: function () { Actions.deleteShape(s.id); }});
+    return items;
+  }
+  return [
+    {label:'适应窗口', action: function () { Render.fit(); }},
+    {label:'恢复默认缩放', action: function () { Render.resetZoom(); }}
+  ];
+};
+
+// ---------- 自定义形状编辑器 ----------
+UI.openShapeEditor = function (opts) {
+  const p = App.project();
+  const src = opts.templateId ? Shapes.getTemplate(p, opts.templateId) : null;
+  const readonly = !!(src && src.builtIn);   // 内置形状不可直接覆盖
+  let cols = src ? src.cols : 6, rows = src ? src.rows : 6;
+  const cellSet = new Set();
+  if (src) for (let i = 0; i < src.cells.length; i += 2) cellSet.add(src.cells[i] * 4096 + src.cells[i + 1]);
+  let tool = 'draw', painting = false;
+
+  const nameInput = h('input', {type:'text', value: src ? (opts.mode === 'edit' ? src.name : src.name + ' 副本') : '自定义形状 ' + (p.shapeLibrary.length + 1), maxlength: 40, disabled: readonly});
+  const colsInput = h('input', {type:'number', min:1, max:40, step:1, value: cols, disabled: readonly});
+  const rowsInput = h('input', {type:'number', min:1, max:40, step:1, value: rows, disabled: readonly});
+  const cv = h('canvas');
+  const gridBox = h('div', {class:'editor-grid'}, cv);
+  const preview = h('canvas', {class:'preview-box'});
+  const countText = h('div', {class:'muted small-text'});
+
+  const countCells = function () {
+    let n = 0;
+    cellSet.forEach(function (k) { if (Math.floor(k / 4096) < cols && k % 4096 < rows) n++; });
+    return n;
+  };
+  function drawEditor() {
+    const cs = U.clamp(Math.floor(Math.min(540 / cols, 400 / rows)), 12, 34);
+    const dpr = window.devicePixelRatio || 1;
+    cv.style.width = cols * cs + 'px'; cv.style.height = rows * cs + 'px';
+    cv.width = Math.round(cols * cs * dpr); cv.height = Math.round(rows * cs * dpr);
+    const c = cv.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.fillStyle = '#0d0f14'; c.fillRect(0, 0, cols * cs, rows * cs);
+    c.fillStyle = '#5b9dff';
+    cellSet.forEach(function (k) {
+      const x = Math.floor(k / 4096), y = k % 4096;
+      if (x < cols && y < rows) c.fillRect(x * cs + 1, y * cs + 1, cs - 2, cs - 2);
+    });
+    c.strokeStyle = '#333a48'; c.lineWidth = 1; c.beginPath();
+    for (let x = 0; x <= cols; x++) { c.moveTo(x * cs + 0.5, 0); c.lineTo(x * cs + 0.5, rows * cs); }
+    for (let y = 0; y <= rows; y++) { c.moveTo(0, y * cs + 0.5); c.lineTo(cols * cs, y * cs + 0.5); }
+    c.stroke();
+    countText.textContent = '已占用 ' + countCells() + ' 格';
+  }
+  function drawPreview() {
+    const dpr = window.devicePixelRatio || 1;
+    preview.width = Math.round(150 * dpr); preview.height = Math.round(150 * dpr);
+    const c = preview.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, 150, 150);
+    const cs = Math.min(150 / cols, 150 / rows), ox = (150 - cols * cs) / 2, oy = (150 - rows * cs) / 2;
+    c.fillStyle = 'rgba(231,76,60,0.45)';
+    cellSet.forEach(function (k) {
+      const x = Math.floor(k / 4096), y = k % 4096;
+      if (x < cols && y < rows) c.fillRect(ox + x * cs, oy + y * cs, cs, cs);
+    });
+  }
+  function redraw() { drawEditor(); drawPreview(); }
+  function prune() {
+    Array.from(cellSet).forEach(function (k) { if (Math.floor(k / 4096) >= cols || k % 4096 >= rows) cellSet.delete(k); });
+  }
+  function apply(ev) {
+    const r = cv.getBoundingClientRect(), cs = r.width / cols;
+    const x = Math.floor((ev.clientX - r.left) / cs), y = Math.floor((ev.clientY - r.top) / cs);
+    if (x < 0 || y < 0 || x >= cols || y >= rows) return;
+    if (tool === 'draw') cellSet.add(x * 4096 + y); else cellSet.delete(x * 4096 + y);
+    redraw();
+  }
+  cv.addEventListener('pointerdown', function (ev) {
+    if (readonly) return;
+    painting = true;
+    cv.setPointerCapture(ev.pointerId);
+    apply(ev);
+  });
+  cv.addEventListener('pointermove', function (ev) { if (painting && !readonly) apply(ev); });
+  cv.addEventListener('pointerup', function () { painting = false; });
+  cv.addEventListener('pointercancel', function () { painting = false; });
+  colsInput.addEventListener('change', function () { cols = U.int(colsInput.value, 1, 40, cols); colsInput.value = cols; prune(); redraw(); });
+  rowsInput.addEventListener('change', function () { rows = U.int(rowsInput.value, 1, 40, rows); rowsInput.value = rows; prune(); redraw(); });
+
+  function save() {
+    const cells = [];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (cellSet.has(x * 4096 + y)) cells.push(x, y);
+    if (!cells.length) { UI.toast('请至少保留一个单元格', 'warn'); return false; }
+    const nm = nameInput.value.trim() || '自定义形状';
+    if (opts.mode === 'edit' && src) {
+      Actions.updateTemplate(src.id, {name: nm, cols: cols, rows: rows, cells: cells});
+      UI.toast('已更新自定义形状“' + nm + '”', 'ok');
+    } else {
+      const tpl = Shapes.makeCustom({name: nm, cols: cols, rows: rows, cells: cells, origin: src ? src.id : null});
+      Actions.addTemplate(tpl);
+      App.placeTemplate(tpl.id);
+      UI.toast('已保存到形状库：' + nm, 'ok');
+    }
+    return true;
+  }
+
+  const toolRow = readonly
+    ? h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, '内置形状不能直接修改。可以复制为自定义形状后再编辑。')
+    : row(
+      btn('绘制', function () { tool = 'draw'; UI.renderToolOptions(true); paintBtn(); }, {cls:'small'}),
+      btn('擦除', function () { tool = 'erase'; paintBtn(); }, {cls:'small'}),
+      btn('清空', function () { cellSet.clear(); redraw(); }, {cls:'small'}),
+      h('span', {class:'muted small-text'}, '在网格中点击或拖动，可连续绘制或擦除单元格'));
+  const drawBtn = toolRow.children[0], eraseBtn = toolRow.children[1];
+  function paintBtn() {
+    if (!drawBtn || !eraseBtn) return;
+    drawBtn.classList.toggle('active', tool === 'draw');
+    eraseBtn.classList.toggle('active', tool === 'erase');
+  }
+
+  const content = h('div', {class:'shape-editor'},
+    h('div', {class:'editor-main'},
+      row(labeled('名称', nameInput), labeled('宽度（格）', colsInput, 'narrow'), labeled('高度（格）', rowsInput, 'narrow')),
+      toolRow,
+      gridBox),
+    h('div', {class:'editor-side'}, h('span', {class:'field-label'}, '预览'), preview, countText));
+
+  const actions = readonly
+    ? [{label:'关闭'}, {label:'复制为自定义形状', kind:'primary', onClick: function () { setTimeout(function () { UI.openShapeEditor({templateId: src.id, mode:'new'}); }, 0); }}]
+    : [{label:'取消'}, {label: opts.mode === 'edit' ? '保存修改' : '保存到形状库', kind:'primary', onClick: save}];
+
+  UI.modal({
+    title: readonly ? '内置形状（只读）' : (opts.mode === 'edit' ? '编辑自定义形状' : '新建自定义形状'),
+    width: '780px', content: content, actions: actions
+  });
+  redraw();
+  paintBtn();
+};
+
+// 调试与自动化测试入口（只暴露本地应用对象）
+window.__tmw = App;
+
+App.init().catch(function (err) {
+  console.error(err);
+  UI.toast('启动失败：' + (err && err.message ? err.message : err), 'error', 10000);
+});

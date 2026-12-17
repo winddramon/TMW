@@ -1,0 +1,827 @@
+// 命令层：所有会修改工程数据的操作都从这里经过，并统一写入编辑历史。
+const Actions = App.actions = {};
+
+function maxZ(list, getZ) {
+  let m = 0;
+  list.forEach(function (x) { const z = getZ(x); if (z > m) m = z; });
+  return m;
+}
+
+// ---------- 工程 ----------
+Actions.renameProject = function (name) {
+  const p = App.project();
+  name = String(name || '').trim();
+  if (!p || !name || p.name === name) { UI.renderLeft(); return; }
+  p.name = name;
+  App.changed();
+};
+Actions.newProject = async function () {
+  const p = Schema.newProject('未命名工程 ' + (App.state.index.length + 1));
+  await App.openProject(p);
+  UI.toast('已新建工程', 'ok');
+};
+Actions.switchProject = async function (id) {
+  const cur = App.project();
+  if (cur && cur.id === id) return;
+  let proj = null;
+  try { proj = await App.loadProjectById(id); } catch (err) { UI.toast('无法打开该工程：' + err.message, 'error'); UI.renderLeft(); return; }
+  if (!proj) { UI.toast('该工程的数据不存在或已损坏', 'error'); UI.renderLeft(); return; }
+  await App.openProject(proj, { skipSave: true });
+};
+Actions.deleteProject = async function () {
+  const p = App.project();
+  if (!p) return;
+  const ok = await UI.confirm('确定删除工程“' + p.name + '”吗？\n删除后无法恢复，建议先使用“导出工程”备份。', { title: '删除工程', okLabel: '删除工程', danger: true });
+  if (!ok) return;
+  try { await Store.deleteProject(p.id); } catch (err) { UI.toast('删除失败：' + err.message, 'error'); return; }
+  App.state.index = App.state.index.filter(function (e) { return e.id !== p.id; });
+  try { await Store.setMeta('index', App.state.index); } catch (err) { console.warn(err); }
+  let next = null;
+  if (App.state.index.length) {
+    try { next = await App.loadProjectById(App.state.index[0].id); } catch (err) { next = null; }
+  }
+  App.state.project = null;   // 避免把已删除的工程再次写回存储
+  await App.openProject(next || Schema.newProject('未命名工程'));
+  UI.toast('工程已删除', 'ok');
+};
+Actions.exportProject = function () {
+  const p = App.project();
+  if (!p) return;
+  const data = { format: Schema.FORMAT, version: Schema.VERSION, exportedAt: new Date().toISOString(), project: Schema.serialize(p) };
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = U.safeFileName(p.name) + '-' + U.fileStamp() + '.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+  UI.toast('已导出工程文件', 'ok');
+};
+// 导入始终作为“新工程”加入列表，任何情况下都不会覆盖或清空当前工程。
+Actions.importProject = async function (file) {
+  let text;
+  try { text = await file.text(); } catch (err) { UI.toast('导入失败：无法读取文件。当前工程未受影响。', 'error'); return; }
+  let data;
+  try { data = JSON.parse(text); } catch (err) { UI.toast('导入失败：文件不是有效的 JSON 格式。当前工程未受影响。', 'error'); return; }
+  if (!data || data.format !== Schema.FORMAT) { UI.toast('导入失败：这不是本应用导出的工程文件。当前工程未受影响。', 'error'); return; }
+  if (!U.isNum(data.version) || data.version < 1) { UI.toast('导入失败：文件缺少有效的数据版本号。当前工程未受影响。', 'error'); return; }
+  if (data.version > Schema.VERSION) { UI.toast('导入失败：文件的数据版本为 ' + data.version + '，高于当前应用支持的版本 ' + Schema.VERSION + '。当前工程未受影响。', 'error'); return; }
+  let project = data.project;
+  try { project = Schema.migrate(project); } catch (err) { UI.toast('导入失败：' + err.message + '。当前工程未受影响。', 'error'); return; }
+  const errs = Schema.validate(project);
+  if (errs.length) {
+    UI.modal({
+      title: '导入失败：工程数据异常',
+      content: h('div', null,
+        h('div', {class:'confirm-text'}, '文件中的数据不符合工程格式，未导入。当前工程未受影响。'),
+        h('ul', {class:'error-list'}, errs.slice(0, 8).map(function (m) { return h('li', null, m); })),
+        errs.length > 8 ? h('div', {class:'muted small-text'}, '……另有 ' + (errs.length - 8) + ' 处问题') : null),
+      actions: [{ label: '知道了', kind: 'primary' }]
+    });
+    return;
+  }
+  // 校验通过后再还原迷雾位图；文件中的迷雾数据损坏时明确提示，不影响当前工程
+  try { project = Schema.deserialize(project); }
+  catch (err) { UI.toast('导入失败：文件中的迷雾数据已损坏。当前工程未受影响。', 'error'); return; }
+  Schema.normalize(project);
+  if (App.state.index.some(function (e) { return e.id === project.id; })) {
+    project.id = U.uid('proj');
+    project.name = project.name + '（导入）';
+  }
+  await App.openProject(project);
+  UI.toast('已导入工程“' + project.name + '”', 'ok');
+};
+
+// ---------- 场景 ----------
+Actions.addScene = function () {
+  const p = App.project();
+  const names = new Set(p.scenes.map(function (s) { return s.name; }));
+  let n = 1;
+  while (names.has('场景 ' + n)) n++;
+  const scene = Schema.newScene('场景 ' + n);
+  History.tx('新建场景').insert(['scenes'], p.scenes.length, scene).commit();
+  App.switchScene(scene.id);
+};
+Actions.renameScene = function (id, name) {
+  const s = App.project().scenes.find(function (x) { return x.id === id; });
+  name = String(name || '').trim();
+  if (!s || !name || s.name === name) { UI.renderRight(); return; }
+  History.tx('重命名场景').set(['scene:' + id, 'name'], name).commit();
+  App.changed();
+};
+Actions.duplicateScene = function (id) {
+  const p = App.project(), i = p.scenes.findIndex(function (x) { return x.id === id; });
+  if (i < 0) return;
+  const copy = U.clone(p.scenes[i]);
+  copy.id = U.uid('sc');
+  copy.name = p.scenes[i].name + ' 副本';
+  // 副本中的棋子与形状使用新的独立 ID
+  copy.tokens.forEach(function (t) { t.id = U.uid('tk'); });
+  copy.shapes.forEach(function (s) { s.id = U.uid('sh'); });
+  History.tx('复制场景').insert(['scenes'], i + 1, copy).commit();
+  App.switchScene(copy.id);
+};
+Actions.deleteScene = async function (id) {
+  const p = App.project(), i = p.scenes.findIndex(function (x) { return x.id === id; });
+  if (i < 0) return;
+  if (p.scenes.length <= 1) { UI.toast('至少需要保留一个场景', 'warn'); return; }
+  const ok = await UI.confirm('确定删除场景“' + p.scenes[i].name + '”吗？\n其中的棋子、形状和迷雾会一并删除，删除后可用“撤销”恢复。', { title: '删除场景', okLabel: '删除场景', danger: true });
+  if (!ok) return;
+  History.tx('删除场景').remove(['scenes'], i).commit();
+  App.ensureValid();
+  Render.invalidateFog();
+  App.changed();
+  Render.fit();
+};
+Actions.setSceneProp = function (key, value, label, flags) {
+  const scene = App.scene();
+  if (!scene || U.deepEqual(scene[key], value)) return;
+  History.tx(label || '修改场景', 'scene:' + scene.id + ':' + key).set(['scene:' + scene.id, key], value).commit();
+  App.changed(flags);
+};
+// 图层显示开关属于视图设置，不进入编辑历史
+Actions.setView = function (key, value) {
+  const scene = App.scene();
+  if (!scene) return;
+  scene.view[key] = !!value;
+  App.changed();
+};
+
+// ---------- 地图 ----------
+function resizeFogTx(tx, scene) {
+  const f = scene.fog, d = Fog.dims(scene);
+  if (d.cols === f.cols && d.rows === f.rows) return false;
+  const cells = Fog.resized(f, d.cols, d.rows);
+  tx.set(['scene:' + scene.id, 'fog', 'cols'], d.cols);
+  tx.set(['scene:' + scene.id, 'fog', 'rows'], d.rows);
+  tx.set(['scene:' + scene.id, 'fog', 'cells'], cells);
+  return true;
+}
+// 地图尺寸跟随图片时，按图片像素尺寸折算成格数
+function fitMapSizeTx(tx, scene, w, h, gridSize) {
+  const fit = Schema.sizeForImage(w, h, gridSize);
+  if (fit.cols !== scene.size.cols) tx.set(['scene:' + scene.id, 'size', 'cols'], fit.cols);
+  if (fit.rows !== scene.size.rows) tx.set(['scene:' + scene.id, 'size', 'rows'], fit.rows);
+}
+Actions.setMap = async function (file) {
+  const scene0 = App.scene();
+  if (!scene0) return;
+  let asset;
+  try { asset = await App.readImageFile(file, 'map'); }
+  catch (err) { UI.toast('地图导入失败：' + err.message + '。场景未做任何修改。', 'error'); return; }
+  const scene = App.project().scenes.find(function (s) { return s.id === scene0.id; });
+  if (!scene) return;
+  // 替换地图时保留已有对象和网格设置
+  const tx = History.tx(scene.map ? '替换地图' : '导入地图');
+  tx.set(['assets', asset.id], asset);
+  tx.set(['scene:' + scene.id, 'map'], { assetId: asset.id, x: 0, y: 0, w: asset.w, h: asset.h });
+  if (scene.size.auto) fitMapSizeTx(tx, scene, asset.w, asset.h, scene.grid.size);   // 手动指定过尺寸时不改
+  resizeFogTx(tx, scene);
+  tx.commit();
+  Render.invalidateFog();
+  App.changed();
+  Render.fit();
+};
+Actions.removeMap = function () {
+  const scene = App.scene();
+  if (!scene || !scene.map) return;
+  const tx = History.tx('移除地图');
+  tx.set(['scene:' + scene.id, 'map'], undefined);
+  resizeFogTx(tx, scene);
+  tx.commit();
+  Render.invalidateFog();
+  App.changed();
+  Render.fit();
+};
+// 手动指定地图尺寸（单位：格）。指定后不再跟随图片大小变化
+Actions.setMapSize = function (cols, rows) {
+  const scene = App.scene();
+  if (!scene) return;
+  const c = U.int(cols, Schema.MAP_MIN, Schema.MAP_MAX, scene.size.cols);
+  const r = U.int(rows, Schema.MAP_MIN, Schema.MAP_MAX, scene.size.rows);
+  if (!scene.size.auto && c === scene.size.cols && r === scene.size.rows) return;
+  const tx = History.tx('修改地图尺寸', 'mapsize:' + scene.id);
+  tx.set(['scene:' + scene.id, 'size', 'cols'], c);
+  tx.set(['scene:' + scene.id, 'size', 'rows'], r);
+  tx.set(['scene:' + scene.id, 'size', 'auto'], false);
+  if (resizeFogTx(tx, scene)) Render.invalidateFog();
+  tx.commit();
+  App.changed();
+};
+// 恢复为跟随图片大小
+Actions.fitMapSize = function () {
+  const scene = App.scene();
+  if (!scene || !scene.map) return;
+  const tx = History.tx('地图尺寸跟随图片', 'mapsize:' + scene.id);
+  fitMapSizeTx(tx, scene, scene.map.w, scene.map.h, scene.grid.size);
+  tx.set(['scene:' + scene.id, 'size', 'auto'], true);
+  if (resizeFogTx(tx, scene)) Render.invalidateFog();
+  tx.commit();
+  App.changed();
+};
+
+// ---------- 网格 ----------
+Actions.updateGrid = function (patch, flags) {
+  const scene = App.scene();
+  if (!scene) return;
+  const next = Grid.normalize(Object.assign({}, scene.grid, patch));
+  const tx = History.tx('修改网格设置', 'grid:' + scene.id);
+  // 开启吸附的对象跟随新网格重新对齐
+  const moves = [];
+  scene.tokens.forEach(function (t) {
+    if (t.base.snap === 'off') return;
+    const q = Grid.snapPoint(next, t.base.x, t.base.y, t.base.snap, t.base.sizeCells * next.size / 2);
+    if (q.x !== t.base.x || q.y !== t.base.y) moves.push({ path: ['scene:' + scene.id, 'token:' + t.id, 'base'], q: q });
+  });
+  scene.shapes.forEach(function (s) {
+    if (s.snap === 'off') return;
+    const q = Grid.snapPoint(next, s.x, s.y, s.snap);
+    if (q.x !== s.x || q.y !== s.y) moves.push({ path: ['scene:' + scene.id, 'shape:' + s.id], q: q });
+  });
+  Object.keys(patch).forEach(function (k) { if (next[k] !== scene.grid[k]) tx.set(['scene:' + scene.id, 'grid', k], next[k]); });
+  moves.forEach(function (m) {
+    tx.set(m.path.concat(['x']), m.q.x);
+    tx.set(m.path.concat(['y']), m.q.y);
+  });
+  // 地图范围跟着格子尺寸变化；跟随图片时按新格子尺寸重新折算格数，迷雾随之调整
+  if (scene.size.auto && scene.map) fitMapSizeTx(tx, scene, scene.map.w, scene.map.h, next.size);
+  if (resizeFogTx(tx, scene)) Render.invalidateFog();
+  tx.commit();
+  App.changed(flags);
+};
+
+function shapeWord(s) { return s && s.kind === 'terrain' ? '地形' : '形状'; }
+
+// ---------- 形状对象 ----------
+Actions.addShape = function (templateId, params, x, y, rotation) {
+  const scene = App.scene();
+  const tpl = scene && Shapes.getTemplate(App.project(), templateId);
+  if (!tpl) return null;
+  const shape = Schema.newShape(tpl, x, y, params, rotation);
+  shape.z = maxZ(scene.shapes, function (s) { return s.z; }) + 1;
+  History.tx('放置形状').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, shape).commit();
+  App.select('shape', shape.id);
+  App.changed();
+  return shape;
+};
+// 顺时针旋转 90°：绕外接框中心旋转，再按吸附设置重新对齐左上角（方形、圆形的位置不变）
+Actions.rotateShape = function (id) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === id; });
+  if (!s) return;
+  const geo = Shapes.resolve(App.project(), s);
+  if (!geo) return;
+  const g = scene.grid.size;
+  const q = Grid.snapPoint(scene.grid, s.x + (geo.cols - geo.rows) / 2 * g, s.y + (geo.rows - geo.cols) / 2 * g, s.snap);
+  const tx = History.tx('旋转' + shapeWord(s));
+  tx.set(['scene:' + scene.id, 'shape:' + id, 'rotation'], Shapes.normRotation(s.rotation + 1));
+  tx.set(['scene:' + scene.id, 'shape:' + id, 'x'], q.x);
+  tx.set(['scene:' + scene.id, 'shape:' + id, 'y'], q.y);
+  tx.commit();
+  App.changed();
+  UI.renderToolOptions(true);
+};
+Actions.updateShape = function (id, patch, label, flags) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === id; });
+  if (!s) return;
+  const tx = History.tx(label || '修改形状', 'shape:' + id);
+  Object.keys(patch).forEach(function (k) {
+    if (k === 'style') {
+      Object.keys(patch.style).forEach(function (sk) {
+        if (s.style[sk] !== patch.style[sk]) tx.set(['scene:' + scene.id, 'shape:' + id, 'style', sk], patch.style[sk]);
+      });
+    } else if (!U.deepEqual(s[k], patch[k])) tx.set(['scene:' + scene.id, 'shape:' + id, k], patch[k]);
+  });
+  tx.commit();
+  App.changed(flags);
+};
+Actions.duplicateShape = function (id) {
+  const scene = App.scene(), i = scene.shapes.findIndex(function (x) { return x.id === id; });
+  if (i < 0) return;
+  const copy = U.clone(scene.shapes[i]), g = scene.grid;
+  copy.id = U.uid('sh');
+  copy.name = copy.name + ' 副本';
+  if (copy.snap !== 'off') { copy.x += g.size; copy.y += g.size; } else { copy.x += g.size / 4; copy.y += g.size / 4; }
+  copy.z = maxZ(scene.shapes, function (s) { return s.z; }) + 1;
+  History.tx('复制形状').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, copy).commit();
+  App.select('shape', copy.id);
+  App.changed();
+};
+Actions.deleteShape = function (id) {
+  const scene = App.scene();
+  const s = scene.shapes.find(function (x) { return x.id === id; });
+  if (!s) return;
+  History.tx('删除' + shapeWord(s)).removeItem(['scene:' + scene.id, 'shapes'], id).commit();
+  App.ensureValid();
+  App.changed();
+  UI.toast('已删除' + shapeWord(s) + '（可撤销）');
+};
+
+// ---------- 地形对象 ----------
+// 地形和形状存放在同一个集合里（用 kind 区分），共用选中、移动、复制、层级和撤销；
+// 区别是地形自带占格单元、不引用模板，并且始终画在形状和棋子之下。
+Actions.addTerrain = function (o) {
+  const scene = App.scene();
+  if (!scene) return null;
+  let cells = o.cells ? o.cells.slice() : Shapes.rectCells(U.int(o.cols, 1, 100, 1), U.int(o.rows, 1, 100, 1));
+  const b = Shapes.boundsOf(cells), g = scene.grid.size;   // 自带单元时按外接框归一化
+  cells = cells.map(function (v, i) { return i % 2 === 0 ? v - b.minX : v - b.minY; });
+  const shape = Schema.newTerrain({
+    name: o.name || (Textures.get(o.texture) || {}).name || '地形',
+    x: U.num(o.x, 0) + b.minX * g, y: U.num(o.y, 0) + b.minY * g,
+    cells: cells, cols: b.cols, rows: b.rows,
+    texture: o.texture || null, tint: o.tint, fill: o.fill, fillOpacity: o.fillOpacity
+  });
+  shape.z = maxZ(scene.shapes, function (s) { return s.z; }) + 1;
+  History.tx('放置地形').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, shape).commit();
+  App.select('shape', shape.id);
+  App.changed();
+  return shape;
+};
+// 修改地形的占格单元（扩展入口：以后逐格绘制、合并、挖洞等运算的结果都从这里写入）。
+// 单元按外接框重新归一化，并平移位置，让保留下来的格子留在原地。
+Actions.setTerrainCells = function (id, cells) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === id; });
+  if (!s || s.kind !== 'terrain' || !Array.isArray(cells) || !cells.length || cells.length % 2 !== 0) return;
+  const b = Shapes.boundsOf(cells), g = scene.grid.size;
+  const norm = cells.map(function (v, i) { return i % 2 === 0 ? v - b.minX : v - b.minY; });
+  const tx = History.tx('修改地形', 'terrain:' + id);
+  tx.set(['scene:' + scene.id, 'shape:' + id, 'cells'], norm);
+  tx.set(['scene:' + scene.id, 'shape:' + id, 'cols'], b.cols);
+  tx.set(['scene:' + scene.id, 'shape:' + id, 'rows'], b.rows);
+  tx.set(['scene:' + scene.id, 'shape:' + id, 'x'], s.x + b.minX * g);
+  tx.set(['scene:' + scene.id, 'shape:' + id, 'y'], s.y + b.minY * g);
+  if (tx.commit()) Shapes.invalidate(id);
+  App.changed();
+};
+// 改尺寸：只对完整的矩形地形开放，从左上角起重新铺满
+Actions.resizeTerrain = function (id, cols, rows) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === id; });
+  if (!s || s.kind !== 'terrain' || !Shapes.isRect(s.cells, s.cols, s.rows)) return;
+  const c = U.int(cols, 1, 100, s.cols), r = U.int(rows, 1, 100, s.rows);
+  if (c === s.cols && r === s.rows) return;
+  Actions.setTerrainCells(id, Shapes.rectCells(c, r));
+};
+
+// 调整层级：'front' 置顶 / 'back' 置底 / 'up' 上移一层 / 'down' 下移一层
+Actions.reorder = function (type, id, dir) {
+  const scene = App.scene();
+  const list = type === 'token' ? scene.tokens : scene.shapes;
+  const getZ = type === 'token' ? function (x) { return x.base.z; } : function (x) { return x.z; };
+  const pathOf = function (x) {
+    return type === 'token' ? ['scene:' + scene.id, 'token:' + x.id, 'base', 'z'] : ['scene:' + scene.id, 'shape:' + x.id, 'z'];
+  };
+  const item = list.find(function (x) { return x.id === id; });
+  if (!item) return;
+  const sorted = list.slice().sort(function (a, b) { return getZ(a) - getZ(b); });
+  const idx = sorted.findIndex(function (x) { return x.id === id; });
+  const tx = History.tx('调整层级');
+  if (dir === 'front') {
+    if (idx === sorted.length - 1) return;
+    tx.set(pathOf(item), getZ(sorted[sorted.length - 1]) + 1);
+  } else if (dir === 'back') {
+    if (idx === 0) return;
+    tx.set(pathOf(item), getZ(sorted[0]) - 1);
+  } else {
+    const j = dir === 'up' ? idx + 1 : idx - 1;
+    if (j < 0 || j >= sorted.length) return;
+    const other = sorted[j], z = getZ(item);
+    tx.set(pathOf(item), getZ(other));
+    tx.set(pathOf(other), z);
+  }
+  tx.commit();
+  App.changed();
+};
+
+// ---------- 自定义形状模板 ----------
+Actions.addTemplate = function (tpl) {
+  const p = App.project();
+  History.tx('新建自定义形状').insert(['shapeLibrary'], p.shapeLibrary.length, tpl).commit();
+  App.changed();
+  return tpl;
+};
+Actions.updateTemplate = function (id, patch) {
+  const p = App.project(), t = p.shapeLibrary.find(function (x) { return x.id === id; });
+  if (!t) return;
+  const tx = History.tx('修改自定义形状');
+  Object.keys(patch).forEach(function (k) { if (!U.deepEqual(t[k], patch[k])) tx.set(['template:' + id, k], patch[k]); });
+  if (tx.commit()) Shapes.invalidate(id);
+  App.changed();
+};
+// 旋转自定义形状模板本身：模板的占格单元直接转 90°，所有使用它的形状一起跟着转
+Actions.rotateTemplate = function (id) {
+  const p = App.project(), t = p.shapeLibrary.find(function (x) { return x.id === id; });
+  if (!t) return;
+  const r = Shapes.rotateCells(t.cells, t.cols, t.rows, 1);
+  const tx = History.tx('旋转自定义形状');
+  tx.set(['template:' + id, 'cells'], r.cells);
+  tx.set(['template:' + id, 'cols'], r.cols);
+  tx.set(['template:' + id, 'rows'], r.rows);
+  if (tx.commit()) Shapes.invalidate(id);
+  App.changed();
+  UI.renderToolOptions(true);
+};
+Actions.duplicateTemplate = function (id) {
+  const p = App.project(), i = p.shapeLibrary.findIndex(function (x) { return x.id === id; });
+  if (i < 0) return null;
+  const copy = U.clone(p.shapeLibrary[i]);
+  copy.id = U.uid('tpl');
+  copy.name = copy.name + ' 副本';
+  copy.meta = Object.assign({}, copy.meta, { origin: id, createdAt: new Date().toISOString() });
+  History.tx('复制自定义形状').insert(['shapeLibrary'], i + 1, copy).commit();
+  App.changed();
+  return copy;
+};
+Actions.deleteTemplate = async function (id) {
+  const p = App.project(), i = p.shapeLibrary.findIndex(function (x) { return x.id === id; });
+  if (i < 0) return;
+  const tpl = p.shapeLibrary[i], usage = Shapes.usage(p, id);
+  let msg = '确定删除自定义形状“' + tpl.name + '”吗？删除后可用“撤销”恢复。';
+  if (usage.length) {
+    const total = usage.reduce(function (n, u) { return n + u.count; }, 0);
+    msg = '自定义形状“' + tpl.name + '”正在被 ' + usage.length + ' 个场景中的 ' + total + ' 个形状使用：\n' +
+      usage.map(function (u) { return '· ' + u.sceneName + '：' + u.count + ' 个'; }).join('\n') +
+      '\n\n删除后这些形状也会被移除，可用“撤销”恢复。';
+  }
+  const ok = await UI.confirm(msg, { title: '删除自定义形状', okLabel: '删除', danger: true });
+  if (!ok) return;
+  const tx = History.tx('删除自定义形状');
+  tx.remove(['shapeLibrary'], i);
+  p.scenes.forEach(function (s) {
+    for (let k = s.shapes.length - 1; k >= 0; k--) if (s.shapes[k].templateId === id) tx.remove(['scene:' + s.id, 'shapes'], k);
+  });
+  tx.commit();
+  Shapes.invalidate(id);
+  App.ensureValid();
+  App.changed();
+};
+
+// ---------- 棋子 ----------
+function findFreeSpot(scene, x, y) {
+  const g = scene.grid.size;
+  let cx = x, cy = y;
+  for (let i = 0; i < 60; i++) {
+    const hit = scene.tokens.some(function (t) { return Math.abs(t.base.x - cx) < g * 0.5 && Math.abs(t.base.y - cy) < g * 0.5; });
+    if (!hit) break;
+    cx += g;
+    if ((i + 1) % 8 === 0) { cx = x; cy += g; }
+  }
+  return { x: cx, y: cy };
+}
+Actions.addToken = function (opts) {
+  const scene = App.scene();
+  if (!scene) return null;
+  const t = Schema.newToken(opts);
+  t.base.z = maxZ(scene.tokens, function (x) { return x.base.z; }) + 1;
+  History.tx('添加棋子').insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, t).commit();
+  App.select('token', t.id);
+  App.changed();
+  return t;
+};
+Actions.addPlainToken = function () {
+  const scene = App.scene();
+  if (!scene) return null;
+  const n = scene.tokens.length + 1, c = Render.viewCenter();
+  const q = Grid.snapPoint(scene.grid, c.x, c.y, Grid.DEFAULT_TOKEN_SNAP);
+  const pos = findFreeSpot(scene, q.x, q.y);
+  return Actions.addToken({ name: '棋子 ' + n, color: Schema.TOKEN_COLORS[(n - 1) % Schema.TOKEN_COLORS.length], x: pos.x, y: pos.y });
+};
+Actions.addImageToken = function (assetId) {
+  const scene = App.scene(), asset = App.project().assets[assetId];
+  if (!scene || !asset) return null;
+  const c = Render.viewCenter(), q = Grid.snapPoint(scene.grid, c.x, c.y, Grid.DEFAULT_TOKEN_SNAP);
+  const pos = findFreeSpot(scene, q.x, q.y);
+  return Actions.addToken({ name: asset.name, assetId: assetId, x: pos.x, y: pos.y });
+};
+Actions.importTokenAsset = async function (file) {
+  let asset;
+  try { asset = await App.readImageFile(file, 'token'); }
+  catch (err) { UI.toast('图片导入失败：' + err.message, 'error'); return null; }
+  History.tx('导入棋子图片').set(['assets', asset.id], asset).commit();
+  App.changed();
+  UI.toast('已导入棋子图片“' + asset.name + '”，点击“创建棋子”即可使用', 'ok');
+  return asset;
+};
+Actions.setTokenImage = async function (tokenId, file) {
+  const scene0 = App.scene();
+  if (!scene0 || !tokenId) return;
+  let asset;
+  try { asset = await App.readImageFile(file, 'token'); }
+  catch (err) { UI.toast('图片导入失败：' + err.message, 'error'); return; }
+  const scene = App.project().scenes.find(function (s) { return s.id === scene0.id; });
+  const t = scene && scene.tokens.find(function (x) { return x.id === tokenId; });
+  if (!t) { UI.toast('目标棋子已不存在', 'warn'); return; }
+  const tx = History.tx('更换棋子图片');
+  tx.set(['assets', asset.id], asset);
+  tx.set(['scene:' + scene.id, 'token:' + t.id, 'base', 'assetId'], asset.id);
+  tx.commit();
+  App.changed();
+};
+// 统计某个素材在全部场景里的使用情况：[{ sceneId, sceneName, count }]
+Actions.assetUsage = function (assetId) {
+  const p = App.project();
+  if (!p) return [];
+  const list = [];
+  p.scenes.forEach(function (s) {
+    const n = s.tokens.filter(function (t) { return t.base.assetId === assetId; }).length;
+    if (n) list.push({ sceneId: s.id, sceneName: s.name, count: n });
+  });
+  return list;
+};
+// 删除棋子图片素材（可撤销）。仍在使用该素材的棋子会移除图片并恢复为纯色棋子，棋子本身保留。
+// 地图图片不在这里删除：由“移除地图”和 App.pruneAssets 的自动清理管理。
+Actions.deleteAsset = async function (assetId) {
+  const p = App.project(), asset = p && p.assets[assetId];
+  if (!asset || asset.kind !== 'token') return false;
+  const usage = Actions.assetUsage(assetId);
+  const total = usage.reduce(function (n, u) { return n + u.count; }, 0);
+  let msg = '确定删除素材“' + asset.name + '”吗？\n删除后无法再用它“创建棋子”，可用“撤销”恢复。';
+  if (total) {
+    msg = '素材“' + asset.name + '”正在被 ' + usage.length + ' 个场景中的 ' + total + ' 枚棋子使用：\n' +
+      usage.map(function (u) { return '· ' + u.sceneName + '：' + u.count + ' 枚'; }).join('\n') +
+      '\n\n删除后这些棋子会移除图片并恢复为纯色棋子（保留名称、填充颜色和边缘颜色），可用“撤销”恢复。';
+  }
+  const ok = await UI.confirm(msg, { title: '删除素材', okLabel: '删除', danger: true });
+  if (!ok) return false;
+  if (App.project() !== p || !p.assets[assetId]) return false;   // 弹窗期间工程或素材已经变化
+  const tx = History.tx('删除素材');
+  p.scenes.forEach(function (s) {
+    s.tokens.forEach(function (t) {
+      if (t.base.assetId === assetId) tx.set(['scene:' + s.id, 'token:' + t.id, 'base', 'assetId'], null);
+    });
+  });
+  tx.set(['assets', assetId], undefined);
+  tx.commit();
+  App.changed();
+  UI.toast('已删除素材“' + asset.name + '”' + (total ? '，' + total + ' 枚棋子已移除图片' : '') + '（可撤销）');
+  return true;
+};
+// 重命名棋子图片素材（只改素材库里的名称，已创建棋子的名称保持不变；可撤销）
+Actions.renameAsset = function (assetId, name) {
+  const p = App.project(), asset = p && p.assets[assetId];
+  name = String(name || '').trim();
+  if (!asset || asset.kind !== 'token' || !name || asset.name === name) return false;
+  History.tx('重命名素材').set(['assets', assetId, 'name'], name).commit();
+  App.changed();
+  return true;
+};
+Actions.duplicateToken = function (id) {
+  const scene = App.scene(), i = scene.tokens.findIndex(function (x) { return x.id === id; });
+  if (i < 0) return;
+  const copy = U.clone(scene.tokens[i]);   // 深拷贝：复制品是独立记录
+  copy.id = U.uid('tk');
+  copy.base.name = copy.base.name + ' 副本';
+  const g = scene.grid;
+  if (copy.base.snap !== 'off') {
+    const q = Grid.snapPoint(g, copy.base.x + g.size, copy.base.y + g.size, copy.base.snap, copy.base.sizeCells * g.size / 2);
+    copy.base.x = q.x; copy.base.y = q.y;
+  } else { copy.base.x += g / 2; copy.base.y += g / 2; }
+  copy.base.z = maxZ(scene.tokens, function (x) { return x.base.z; }) + 1;
+  History.tx('复制棋子').insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, copy).commit();
+  App.select('token', copy.id);
+  App.changed();
+};
+Actions.deleteToken = function (id) {
+  const scene = App.scene();
+  if (!scene.tokens.some(function (t) { return t.id === id; })) return;
+  History.tx('删除棋子').removeItem(['scene:' + scene.id, 'tokens'], id).commit();
+  App.ensureValid();
+  App.changed();
+  UI.toast('已删除棋子（可撤销）');
+};
+// group: 'base' | 'data' | 'display'
+Actions.updateToken = function (id, group, patch, label, flags) {
+  const scene = App.scene();
+  const t = scene && scene.tokens.find(function (x) { return x.id === id; });
+  if (!t) return;
+  const tx = History.tx(label || '修改棋子', 'token:' + id + ':' + group);
+  Object.keys(patch).forEach(function (k) {
+    if (!U.deepEqual(t[group][k], patch[k])) tx.set(['scene:' + scene.id, 'token:' + id, group, k], patch[k]);
+  });
+  // 改尺寸或改用“格子边缘”后，棋子立即重新对齐网格线（其他模式不受尺寸影响）
+  if (group === 'base' && t.base.snap === 'edge' && (patch.sizeCells !== undefined || patch.snap !== undefined)) {
+    const q = Grid.snapPoint(scene.grid, t.base.x, t.base.y, 'edge', t.base.sizeCells * scene.grid.size / 2);
+    if (q.x !== t.base.x) tx.set(['scene:' + scene.id, 'token:' + id, 'base', 'x'], q.x);
+    if (q.y !== t.base.y) tx.set(['scene:' + scene.id, 'token:' + id, 'base', 'y'], q.y);
+  }
+  tx.commit();
+  App.changed(flags);
+};
+// 数据表与右侧面板共用：同一个字段只对应一份棋子数据
+Actions.setTokenField = function (id, fieldId, value, flags) {
+  const scene = App.scene();
+  const t = scene && scene.tokens.find(function (x) { return x.id === id; });
+  const f = Schema.FIELD_MAP[fieldId];
+  if (!t || !f || U.deepEqual(Schema.getField(t, fieldId), value)) return;
+  History.tx('修改' + f.label, 'field:' + id + ':' + fieldId).set(Schema.fieldPath(scene.id, id, fieldId), value).commit();
+  App.changed(flags);
+};
+
+// ---------- 角色卡 ----------
+// 把角色卡里识别到的数据写到棋子上：名字 / 缩写，最大生命值 / 当前生命值，最大法力值 / 当前法力值，
+// 最大精神值 / 当前精神值；某一项没有识别到时不改该项。卡片数据应用后死阈回到默认。
+// 只记录补丁，由调用方统一提交，这样绑定和“按角色卡重设”可以各自成为一条完整的历史。
+function applyCardData(tx, scene, t, info) {
+  const prefix = ['scene:' + scene.id, 'token:' + t.id];
+  if (info.name) {
+    if (info.name !== t.base.name) tx.set(prefix.concat(['base', 'name']), info.name);
+    const abbr = Array.from(info.name)[0] || '';   // 按字符切分，名字以表情或生僻字开头时不会截半
+    if (abbr && abbr !== t.base.abbr) tx.set(prefix.concat(['base', 'abbr']), abbr);
+  }
+  [['maxHp', 'hpMax', 'hpCurrent'], ['maxMp', 'mpMax', 'mpCurrent'], ['maxSp', 'spMax', 'spCurrent']].forEach(function (p) {
+    const max = info[p[0]];
+    if (!U.isNum(max)) return;
+    tx.set(prefix.concat(['data', p[1]]), max);
+    tx.set(prefix.concat(['data', p[2]]), max);
+  });
+  if (t.data.deathThreshold !== null) tx.set(prefix.concat(['data', 'deathThreshold']), null);   // 死阈回到默认
+}
+// 绑定（或更换）角色卡：保存卡片文本，把棋子改名为卡片名字、缩写改为名字的第一个字，
+// 并按卡片里的最大生命值 / 最大法力值 / 最大精神值重置对应的当前值。这些改动记在同一条历史里，一次撤销全部还原。
+// 没有识别到数值时只改名字、缩写和卡片，原有数值保持不变。
+Actions.bindCard = function (id, text) {
+  const scene = App.scene();
+  const t = scene && scene.tokens.find(function (x) { return x.id === id; });
+  text = String(text || '');
+  if (!t || !text.trim()) return null;
+  const info = Schema.cardInfo(text);
+  const tx = History.tx(t.card ? '更换角色卡' : '绑定角色卡');
+  tx.set(['scene:' + scene.id, 'token:' + id, 'card'], {
+    name: info.name, text: text, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, boundAt: new Date().toISOString()
+  });
+  applyCardData(tx, scene, t, info);
+  tx.commit();
+  App.changed();
+  return info;
+};
+// 解除绑定：只去掉卡片，名字和生命 / 法力 / 精神值保持不变
+Actions.unbindCard = function (id) {
+  const scene = App.scene();
+  const t = scene && scene.tokens.find(function (x) { return x.id === id; });
+  if (!t || !t.card) return;
+  History.tx('解除角色卡绑定').set(['scene:' + scene.id, 'token:' + id, 'card'], null).commit();
+  App.changed();
+};
+// 重新解析已绑定的角色卡文本，并刷新卡片上缓存的识别结果（不改卡片原文和绑定时间）。
+function refreshCardMeta(tx, scene, t, info) {
+  const base = ['scene:' + scene.id, 'token:' + t.id, 'card'];
+  tx.set(base.concat(['name']), info.name);
+  tx.set(base.concat(['maxHp']), info.maxHp);
+  tx.set(base.concat(['maxMp']), info.maxMp);
+  tx.set(base.concat(['maxSp']), info.maxSp);
+}
+// 按角色卡重设单枚棋子：重新读取它绑定的角色卡，把名字 / 缩写、最大及当前的生命 / 法力 / 精神值和死阈
+// 恢复成卡片数据。只影响这一枚棋子；所有更改记为一条历史。
+Actions.resetTokenByCard = function (id) {
+  const scene = App.scene();
+  const t = scene && scene.tokens.find(function (x) { return x.id === id; });
+  if (!t) return null;
+  if (!t.card || typeof t.card.text !== 'string' || !t.card.text) return { ok: false, reason: 'no-card', name: t.base.name, changed: false };
+  const info = Schema.cardInfo(t.card.text);
+  const tx = History.tx('按角色卡重设');
+  refreshCardMeta(tx, scene, t, info);
+  applyCardData(tx, scene, t, info);
+  const changed = tx.commit();
+  if (changed) App.changed();
+  return { ok: true, name: t.base.name, changed: changed, info: info };
+};
+// 按角色卡全部重设：对当前场景里所有已绑定角色卡的棋子做一遍上面的重设（未绑定的跳过）。
+// 所有棋子的改动合并在同一条历史里，一次撤销 / 重做。
+Actions.resetAllTokensByCard = function () {
+  const scene = App.scene();
+  if (!scene) return null;
+  const total = scene.tokens.length;
+  const targets = scene.tokens.filter(function (t) { return t.card && typeof t.card.text === 'string' && !!t.card.text; });
+  if (!targets.length) return { ok: false, reason: 'no-card', total: total, bound: 0, skipped: total, changed: false };
+  const tx = History.tx('按角色卡全部重设');
+  targets.forEach(function (t) {
+    const info = Schema.cardInfo(t.card.text);
+    refreshCardMeta(tx, scene, t, info);
+    applyCardData(tx, scene, t, info);
+  });
+  const changed = tx.commit();
+  if (changed) App.changed();
+  return { ok: true, total: total, bound: targets.length, skipped: total - targets.length, changed: changed };
+};
+
+// ---------- 棋子数据表顺序 ----------
+// 表格顺序由 token.data.initiativeOrder 决定；该字段是内部状态，只由下面两个操作维护，不再显示为列。
+Actions.sortedTokens = function (scene) {
+  return scene.tokens.map(function (t, i) { return { t: t, i: i }; }).sort(function (a, b) {
+    const oa = a.t.data.initiativeOrder, ob = b.t.data.initiativeOrder;
+    const ha = U.isNum(oa), hb = U.isNum(ob);
+    if (ha && hb && oa !== ob) return oa - ob;
+    if (ha !== hb) return ha ? -1 : 1;
+    return a.i - b.i;
+  }).map(function (x) { return x.t; });
+};
+Actions.sortByInitiative = function () {
+  const scene = App.scene();
+  if (!scene) return;
+  const order = scene.tokens.map(function (t, i) { return { t: t, i: i }; }).sort(function (a, b) {
+    const va = a.t.data.initiative, vb = b.t.data.initiative;
+    const na = U.isNum(va), nb = U.isNum(vb);
+    if (na && nb && va !== vb) return vb - va;   // 先攻值高者在前
+    if (na !== nb) return na ? -1 : 1;           // 未填先攻值的排在后面
+    return a.i - b.i;
+  });
+  const tx = History.tx('按先攻值排序');
+  order.forEach(function (o, idx) {
+    if (o.t.data.initiativeOrder !== idx + 1) tx.set(['scene:' + scene.id, 'token:' + o.t.id, 'data', 'initiativeOrder'], idx + 1);
+  });
+  const changed = tx.commit();
+  App.changed();
+  if (!changed) UI.toast('当前已经是按先攻值排序的顺序');
+};
+// 手动调整先攻顺序：只改表格顺序，不移动地图上的棋子
+Actions.moveOrder = function (id, dir) {
+  const scene = App.scene();
+  if (!scene) return;
+  const rows = Actions.sortedTokens(scene);
+  const i = rows.findIndex(function (t) { return t.id === id; }), j = i + dir;
+  if (i < 0 || j < 0 || j >= rows.length) return;
+  const seq = rows.slice(), tmp = seq[i];
+  seq[i] = seq[j]; seq[j] = tmp;
+  const tx = History.tx('调整先攻顺序');
+  seq.forEach(function (t, k) {
+    if (t.data.initiativeOrder !== k + 1) tx.set(['scene:' + scene.id, 'token:' + t.id, 'data', 'initiativeOrder'], k + 1);
+  });
+  tx.commit();
+  App.changed();
+};
+// 一键清空当前场景所有棋子的先攻值（用于重新安排先攻）。只清 initiative；内部先攻顺序仍保留，
+// 之后可以用“按先攻值排序”重新排，或继续用 ↑ ↓ 手动调整。整批修改记为同一条可撤销历史。
+Actions.clearInitiatives = function () {
+  const scene = App.scene();
+  if (!scene) return false;
+  const tx = History.tx('清空先攻值');
+  let n = 0;
+  scene.tokens.forEach(function (t) {
+    if (U.isNum(t.data.initiative)) {
+      tx.set(['scene:' + scene.id, 'token:' + t.id, 'data', 'initiative'], null);
+      n++;
+    }
+  });
+  const changed = tx.commit();
+  App.changed();
+  if (!changed) { UI.toast('当前场景的棋子本来就没有先攻值'); return false; }
+  UI.toast('已清空 ' + n + ' 枚棋子的先攻值（可撤销）', 'ok');
+  return true;
+};
+
+// ---------- 战争迷雾 ----------
+Actions.ensureFog = function () {
+  const scene = App.scene();
+  if (scene && Fog.ensure(scene)) Render.invalidateFog();
+};
+Actions.setFogEnabled = function (v) {
+  const scene = App.scene();
+  if (!scene) return;
+  scene.fog.enabled = !!v;
+  Render.invalidateFog();
+  App.changed();
+};
+Actions.fogAll = function (covered) {
+  const scene = App.scene();
+  if (!scene) return;
+  const f = scene.fog, tx = History.tx(covered ? '迷雾全部遮盖' : '迷雾全部揭示');
+  resizeFogTx(tx, scene);
+  const next = new Uint8Array(f.cols * f.rows);
+  if (covered) next.fill(1);
+  const changed = tx.set(['scene:' + scene.id, 'fog', 'cells'], next).commit();
+  f.enabled = true;
+  Render.invalidateFog();
+  App.changed();
+  UI.toast(changed ? (covered ? '已全部遮盖' : '已全部揭示') : (covered ? '地图已经是全部遮盖状态' : '地图已经是全部揭示状态'));
+};
+Actions.fogStrokeStart = function () {
+  const scene = App.scene();
+  Actions.ensureFog();
+  return { before: U.clone(scene.fog.cells), changed: 0, lx: null, ly: null };
+};
+Actions.fogStrokePaint = function (stroke, mx, my) {
+  const scene = App.scene(), covered = App.state.ui.fogMode === 'cover', d = App.state.ui.fogBrush;
+  if (stroke.lx === null) stroke.changed += Fog.paint(scene, mx, my, d, covered);
+  else stroke.changed += Fog.paintSegment(scene, stroke.lx, stroke.ly, mx, my, d, covered);
+  stroke.lx = mx; stroke.ly = my;
+  Render.invalidateFog();
+  Render.requestDraw();
+};
+Actions.fogStrokeEnd = function (stroke) {
+  if (!stroke || !stroke.changed) return;
+  const scene = App.scene();
+  History.tx(App.state.ui.fogMode === 'cover' ? '迷雾笔刷遮盖' : '迷雾笔刷揭示')
+    .replace(['scene:' + scene.id, 'fog', 'cells'], stroke.before, scene.fog.cells).commit();
+  App.changed();
+};
+Actions.fogStrokeCancel = function (stroke) {
+  if (!stroke) return;
+  const scene = App.scene();
+  scene.fog.cells = stroke.before;
+  Render.invalidateFog();
+  Render.requestDraw();
+};

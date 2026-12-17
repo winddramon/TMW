@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跑团地图工作台</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">跑团地图工作台</div>
+    <div class="tool-group" id="tool-buttons" role="toolbar" aria-label="工具">
+      <button type="button" class="tool-btn" data-tool="select">选择</button>
+      <button type="button" class="tool-btn" data-tool="pan">移动</button>
+      <button type="button" class="tool-btn" data-tool="shape">形状</button>
+      <button type="button" class="tool-btn" data-tool="terrain">地形</button>
+      <button type="button" class="tool-btn" data-tool="fog">迷雾</button>
+      <button type="button" class="tool-btn" data-tool="measure">测量</button>
+      <button type="button" class="tool-btn" data-tool="ping">指示</button>
+    </div>
+    <div class="tool-group">
+      <button type="button" id="btn-undo" class="tb-btn">撤销</button>
+      <button type="button" id="btn-redo" class="tb-btn">重做</button>
+      <button type="button" id="btn-keys" class="tb-btn" title="查看快捷键">快捷键</button>
+    </div>
+    <div class="tool-group">
+      <button type="button" id="btn-zoom-out" class="tb-btn" title="缩小">－</button>
+      <span id="zoom-label" class="zoom-label">100%</span>
+      <button type="button" id="btn-zoom-in" class="tb-btn" title="放大">＋</button>
+      <button type="button" id="btn-fit" class="tb-btn">适应窗口</button>
+      <button type="button" id="btn-reset-zoom" class="tb-btn">默认缩放</button>
+    </div>
+    <div class="tool-group">
+      <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例截取整个战场并复制到剪贴板（不含界面、选中框和工具预览）">截图</button>
+    </div>
+    <div class="tool-group">
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 /*__VERSION_TEXT__*/ · 更新履历</button>
+    </div>
+    <div class="spacer"></div>
+    <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
+  </header>
+  <div id="tool-options"></div>
+  <div id="main">
+    <aside id="left" class="side"></aside>
+    <section id="stage">
+      <div id="canvas-wrap">
+        <canvas id="map-canvas"></canvas>
+      </div>
+      <div id="bottom">
+        <div class="bottom-head" id="bottom-head"></div>
+        <div class="bottom-body" id="bottom-body"></div>
+      </div>
+    </section>
+    <aside id="right" class="side"></aside>
+  </div>
+  <footer id="statusbar">
+    <span id="status-tool"></span>
+    <span id="status-pos"></span>
+    <span class="spacer"></span>
+    <span id="status-info"></span>
+  </footer>
+</div>
+<div id="modal-root"></div>
+<div id="menu-root"></div>
+<div id="submenu-root"></div>
+<div id="toast-root"></div>
+<input type="file" id="file-map" accept="image/png,image/jpeg,image/webp" hidden>
+<input type="file" id="file-token" accept="image/png,image/jpeg,image/webp" hidden>
+<input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
+<input type="file" id="file-project" accept=".json,application/json" hidden>
+<input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
+<script type="application/json" id="app-info-data">/*__APP_INFO__*/</script>
+<script>/*__JS__*/</script>
+</body>
+</html>
