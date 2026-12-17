@@ -332,7 +332,8 @@ Actions.addTerrain = function (o) {
     name: o.name || (Textures.get(o.texture) || {}).name || '地形',
     x: U.num(o.x, 0) + b.minX * g, y: U.num(o.y, 0) + b.minY * g,
     cells: cells, cols: b.cols, rows: b.rows,
-    texture: o.texture || null, tint: o.tint, fill: o.fill, fillOpacity: o.fillOpacity
+    texture: o.texture || null, tint: o.tint, fill: o.fill, fillOpacity: o.fillOpacity,
+    border: o.border === undefined ? (Textures.get(o.texture) || { border: true }).border !== false : o.border   // 物件和覆盖默认不描边框
   });
   shape.z = maxZ(scene.shapes, function (s) { return s.z; }) + 1;
   History.tx('放置地形').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, shape).commit();

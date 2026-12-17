@@ -277,7 +277,7 @@ Schema.newTerrain = function (o) {
   return {
     id: U.uid('sh'), kind: 'terrain', templateId: null, name: o.name || '地形', x: o.x, y: o.y,
     style: Object.assign(Schema.defaultTerrainStyle(), { texture: o.texture || null, tint: o.tint || '#ffffff', fill: o.fill || '#8b9199' },
-      o.fillOpacity === undefined ? null : { fillOpacity: o.fillOpacity }),
+      o.fillOpacity === undefined ? null : { fillOpacity: o.fillOpacity }, o.border === undefined ? null : { border: o.border }),
     visible: true, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0, rotation: 0, params: null,
     cells: o.cells.slice(), cols: o.cols, rows: o.rows, ext: {}
   };

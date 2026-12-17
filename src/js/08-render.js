@@ -302,30 +302,126 @@ function drawMap(map, ext) {
   }
 }
 
+// 地形按占格单元铺一条路径（每格向外多出 e，避免格与格之间出现细缝）
+function cellPath(ctx, cells, g, ox, oy, e) {
+  ctx.beginPath();
+  for (let i = 0; i < cells.length; i += 2) ctx.rect(ox + cells[i] * g - e, oy + cells[i + 1] * g - e, g + 2 * e, g + 2 * e);
+}
+
+// 同一块地形的外露边，合并成一条条长矩形 [x, y, w, h]（格单位）；dir 为 'n' / 's' / 'w' / 'e'
+function exposedRuns(geo, dir) {
+  const set = geo.set, runs = [], horizontal = dir === 'n' || dir === 's';
+  const dx = dir === 'w' ? -1 : dir === 'e' ? 1 : 0, dy = dir === 'n' ? -1 : dir === 's' ? 1 : 0;
+  const outer = horizontal ? geo.rows : geo.cols, inner = horizontal ? geo.cols : geo.rows;
+  for (let a = 0; a < outer; a++) {
+    let start = -1;
+    for (let b = 0; b <= inner; b++) {
+      const x = horizontal ? b : a, y = horizontal ? a : b;
+      const edge = b < inner && set.has(x * 4096 + y) && !set.has((x + dx) * 4096 + y + dy);
+      if (edge) { if (start < 0) start = b; }
+      else if (start >= 0) {
+        if (horizontal) runs.push([start, a, b - start, 1]); else runs.push([a, start, 1, b - start]);
+        start = -1;
+      }
+    }
+  }
+  return runs;
+}
+
+// 立体和覆盖地形的公共部分：纯色细条用 1×1 小图拉伸（最近邻采样，保持像素边缘），颜色跟随地形色调
+function terrainStrip(ctx, c, tint, x, y, w, h, alpha) {
+  if (w <= 0 || h <= 0) return;
+  if (tint) c = [Math.round(c[0] * tint[0] / 255), Math.round(c[1] * tint[1] / 255), Math.round(c[2] * tint[2] / 255)];
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(Textures.colorTile(c), x, y, w, h);
+}
+
+// 立体地形：南侧外露的一排画"顶盖 + 正面"，其余画顶面；外露的北、西、东边各加一道描边，南沿向下加两行投影
+function drawReliefTerrain(ctx, def, st, geo, g, ox, oy, a, e) {
+  const cells = geo.cells, set = geo.set, front = [], top = [];
+  for (let i = 0; i < cells.length; i += 2) (set.has(cells[i] * 4096 + cells[i + 1] + 1) ? top : front).push(cells[i], cells[i + 1]);
+  const u = g / Textures.SIZE, solid = U.rgba(st.fill, a);
+  const tint = st.tint && st.tint.toLowerCase() !== '#ffffff' ? texRgb(st.tint) : null;
+  ctx.imageSmoothingEnabled = false;   // 最近邻采样，放大后仍是清晰的像素块
+  ctx.globalAlpha = a;
+  if (top.length) {
+    cellPath(ctx, top, g, ox, oy, e);
+    ctx.fillStyle = Textures.pattern(ctx, def.id, st.tint, g, 0, ox, oy, geo.cols, geo.rows, 'top') || solid;
+    ctx.fill();
+  }
+  if (front.length) {
+    cellPath(ctx, front, g, ox, oy, e);
+    ctx.fillStyle = Textures.pattern(ctx, def.id, st.tint, g, 0, ox, oy, geo.cols, geo.rows, 'front') || solid;
+    ctx.fill();
+  }
+  const rim = Textures.rim(def.id);
+  exposedRuns(geo, 'n').forEach(function (r) { terrainStrip(ctx, rim.n, tint, ox + r[0] * g, oy + r[1] * g, r[2] * g, u, a); });
+  exposedRuns(geo, 'w').forEach(function (r) { terrainStrip(ctx, rim.side, tint, ox + r[0] * g, oy + r[1] * g, u, r[3] * g, a); });
+  exposedRuns(geo, 'e').forEach(function (r) { terrainStrip(ctx, rim.side, tint, ox + (r[0] + 1) * g - u, oy + r[1] * g, u, r[3] * g, a); });
+  exposedRuns(geo, 's').forEach(function (r) {
+    terrainStrip(ctx, [0, 0, 0], null, ox + r[0] * g, oy + (r[1] + 1) * g, r[2] * g, u, a * 0.34);
+    terrainStrip(ctx, [0, 0, 0], null, ox + r[0] * g, oy + (r[1] + 1) * g + u, r[2] * g, u, a * 0.17);
+  });
+  ctx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = true;
+}
+
+// 覆盖地形：内部平铺，外露边按 trim 逐层镶边。每层在垂直方向上内缩同样的深度，四角自然对齐。
+// trim 的写法：{ n: [[宽度, 颜色], ...], s: [...], w: [...], e: [...] }，从最外一层往里写。
+function drawOverlayTerrain(ctx, def, st, geo, g, ox, oy, a, e) {
+  const S = Textures.SIZE, u = g / S, trim = def.trim || {};
+  const tint = st.tint && st.tint.toLowerCase() !== '#ffffff' ? texRgb(st.tint) : null;
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = a;
+  cellPath(ctx, geo.cells, g, ox, oy, e);
+  ctx.fillStyle = Textures.pattern(ctx, def.id, st.tint, g, 0, ox, oy, geo.cols, geo.rows, '') || U.rgba(st.fill, a);
+  ctx.fill();
+  ['n', 's', 'w', 'e'].forEach(function (dir) {
+    let depth = 0;
+    (trim[dir] || []).forEach(function (layer) {
+      const size = layer[0], c = texRgb(layer[1]);
+      exposedRuns(geo, dir).forEach(function (r) {
+        const x0 = r[0] * S, y0 = r[1] * S, w = r[2] * S, h = r[3] * S;
+        if (dir === 'n') terrainStrip(ctx, c, tint, ox + (x0 + depth) * u, oy + (y0 + depth) * u, (w - 2 * depth) * u, size * u, a);
+        else if (dir === 's') terrainStrip(ctx, c, tint, ox + (x0 + depth) * u, oy + (y0 + S) * u - (depth + size) * u, (w - 2 * depth) * u, size * u, a);
+        else if (dir === 'w') terrainStrip(ctx, c, tint, ox + (x0 + depth) * u, oy + (y0 + depth) * u, size * u, (h - 2 * depth) * u, a);
+        else terrainStrip(ctx, c, tint, ox + (x0 + S) * u - (depth + size) * u, oy + (y0 + depth) * u, size * u, (h - 2 * depth) * u, a);
+      });
+      depth += size;
+    });
+  });
+  ctx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = true;
+}
+
 function drawShape(scene, s, ghost) {
   const geo = Shapes.resolve(App.project(), s);
   if (!geo) return;
   const ctx = Render.ctx, g = scene.grid.size, ox = scene.grid.offsetX + s.x, oy = scene.grid.offsetY + s.y;
   const px = 1 / Render.cam.scale, st = s.style;
   const a = ghost ? st.fillOpacity * 0.6 : st.fillOpacity;
+  const def = st.texture ? Textures.get(st.texture) : null, mode = def ? def.mode : 'flat';
   if (a > 0) {
     const e = 0.5 * px;
-    ctx.beginPath();
-    for (let i = 0; i < geo.cells.length; i += 2) ctx.rect(ox + geo.cells[i] * g - e, oy + geo.cells[i + 1] * g - e, g + 2 * e, g + 2 * e);
-    const pat = st.texture ? Textures.pattern(ctx, st.texture, st.tint, g, Shapes.normRotation(s.rotation), ox, oy, geo.cols, geo.rows) : null;
-    if (pat) {
-      ctx.globalAlpha = a;
-      ctx.imageSmoothingEnabled = false;   // 最近邻采样，放大后仍是清晰的像素块
-      ctx.fillStyle = pat;
-      ctx.fill();
-      ctx.imageSmoothingEnabled = true;
-      ctx.globalAlpha = 1;
-    } else {
-      ctx.fillStyle = U.rgba(st.fill, a);
-      ctx.fill();
+    if (def && mode === 'block') drawReliefTerrain(ctx, def, st, geo, g, ox, oy, a, e);
+    else if (def && mode === 'overlay') drawOverlayTerrain(ctx, def, st, geo, g, ox, oy, a, e);
+    else {
+      cellPath(ctx, geo.cells, g, ox, oy, e);
+      const pat = def ? Textures.pattern(ctx, st.texture, st.tint, g, Shapes.normRotation(s.rotation), ox, oy, geo.cols, geo.rows) : null;
+      if (pat) {
+        ctx.globalAlpha = a;
+        ctx.imageSmoothingEnabled = false;   // 最近邻采样，放大后仍是清晰的像素块
+        ctx.fillStyle = pat;
+        ctx.fill();
+        ctx.imageSmoothingEnabled = true;
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.fillStyle = U.rgba(st.fill, a);
+        ctx.fill();
+      }
     }
   }
-  if (st.border || ghost) {
+  if (st.border || (ghost && mode !== 'object' && mode !== 'overlay')) {
     const E = geo.edges;
     ctx.beginPath();
     for (let i = 0; i < E.length; i += 4) {
@@ -347,7 +443,7 @@ Render.drawGhost = function (scene, ghost) {
 // 地形工具拖拽时的预览（没有 id，不进几何缓存）
 Render.drawTerrainGhost = function (scene, r, pt) {
   drawShape(scene, { kind: 'terrain', cells: Shapes.rectCells(r.cols, r.rows), cols: r.cols, rows: r.rows, rotation: 0, x: r.x, y: r.y,
-    style: Object.assign(Schema.defaultTerrainStyle(), { fill: '#ffffff', fillOpacity: 0.7, texture: pt.texture, tint: pt.tint }) }, true);
+    style: Object.assign(Schema.defaultTerrainStyle(), { fill: '#ffffff', fillOpacity: 0.7, texture: pt.texture, tint: pt.tint, border: !pt.def || pt.def.border !== false }) }, true);
 };
 
 // 棋子外形轮廓：圆形、方形、切角方形（四个角各切掉 30% 半径）

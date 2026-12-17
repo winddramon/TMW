@@ -241,7 +241,8 @@ function shapeGroupItems(group) {
 function terrainSwatches() {
   const cur = App.state.ui.pendingTerrain.texture;
   const sw = function (id, name) {
-    return h('button', {type:'button', class:'tex-swatch' + (id === cur ? ' active' : ''), title: name, 'data-texture': id || '',
+    const def = Textures.get(id);
+    return h('button', {type:'button', class:'tex-swatch' + (id === cur ? ' active' : ''), title: def ? def.group + ' · ' + name : name, 'data-texture': id || '',
       onclick: function () { UI.pickTerrainTexture(id); }}, Textures.swatch(id, 32), h('span', {class:'name'}, name));
   };
   const els = [h('div', {class:'tex-grid'}, sw(null, '纯色'))];
@@ -625,7 +626,7 @@ function renderShapePanel(scene, s) {
     row(labeled('名称', textInput(s.name, function (ev) { set({ name: ev.target.value }, '修改' + word + '名称'); }))),
     h('div', {class:'muted small-text', style:{marginBottom: tpl && !tpl.builtIn ? '6px' : '0'}},
       (terrain ? '地形 · ' + (Textures.get(st.texture) || { name: '纯色' }).name + ' · ' + s.cols + '×' + s.rows + ' 格'
-        : '模板：' + (tpl ? tpl.name + (tpl.builtIn ? '（内置）' : '（自定义）') : '（缺失）')) + ' · 旋转 ' + (Shapes.normRotation(s.rotation) * 90) + '°'),
+        : '模板：' + (tpl ? tpl.name + (tpl.builtIn ? '（内置）' : '（自定义）') : '（缺失）')) + ' · 旋转 ' + (Shapes.normRotation(s.rotation) * 90) + '°' + (terrain ? Textures.modeLabel(Textures.get(st.texture)) : '')),
     tpl && !tpl.builtIn ? row(btn('编辑模板', function () { UI.openShapeEditor({templateId: tpl.id, mode:'edit'}); }, {cls:'small'})) : null
   ));
 
@@ -644,13 +645,15 @@ function renderShapePanel(scene, s) {
       }, {min:1, max:100, step:1, disabled: !full}))),
       full ? null : h('div', {class:'muted small-text'}, '这块地形不是完整的矩形，不能直接改尺寸。')
     ));
+    const texBtn = function (id, name) {
+      return h('button', {type:'button', class:'tex-swatch' + (id === st.texture ? ' active' : ''), title: id ? Textures.get(id).group + ' · ' + name : '纯色（无纹理）',
+        onclick: function () { set({ style: { texture: id } }, '修改地形纹理', { left: false }); }}, Textures.swatch(id, 32), h('span', {class:'name'}, name));
+    };
     els.push(section('纹理', null,
-      h('div', {class:'tex-grid'}, [h('button', {type:'button', class:'tex-swatch' + (!st.texture ? ' active' : ''), title:'纯色（无纹理）',
-        onclick: function () { set({ style: { texture: null } }, '修改地形纹理', { left: false }); }}, Textures.swatch(null, 32), h('span', {class:'name'}, '纯色'))]
-        .concat(Textures.defs.map(function (d) {
-          return h('button', {type:'button', class:'tex-swatch' + (st.texture === d.id ? ' active' : ''), title: d.name,
-            onclick: function () { set({ style: { texture: d.id } }, '修改地形纹理', { left: false }); }}, Textures.swatch(d.id, 32), h('span', {class:'name'}, d.name));
-        }))),
+      h('div', {class:'tex-grid'}, [texBtn(null, '纯色')]),
+      Textures.groups().map(function (g) {
+        return [h('div', {class:'tex-group'}, g.group), h('div', {class:'tex-grid'}, g.items.map(function (d) { return texBtn(d.id, d.name); }))];
+      }),
       st.texture ? row(labeled('色调', colorInput(st.tint || '#ffffff', function (ev) { set({ style: { tint: ev.target.value } }, '修改地形色调'); })),
         btn('重置色调', function () { set({ style: { tint: '#ffffff' } }, '重置地形色调', { left: false }); }, {cls:'small'})) : null
     ));

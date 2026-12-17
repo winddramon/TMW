@@ -153,6 +153,7 @@ Tools.register({
     Tools.state = { start: null, cur: null };
     Actions.addTerrain({
       texture: pt.texture, tint: pt.tint, fillOpacity: pt.def ? pt.def.opacity : 1,
+      border: !pt.def || pt.def.border !== false,   // 物件和覆盖默认不描边框
       cols: Math.abs(cur.cx - st.start.cx) + 1, rows: Math.abs(cur.cy - st.start.cy) + 1,
       x: g.offsetX + cx0 * g.size, y: g.offsetY + cy0 * g.size
     });

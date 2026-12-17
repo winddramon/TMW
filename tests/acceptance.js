@@ -926,9 +926,9 @@ let browser = null;
   // 地形：内置纹理库、拖拽拉出矩形、图层顺序、面板修改、实例级占格单元、撤销
   await ev(() => __tmw.select(null, null, { source: 'canvas' }));
   const undoT0 = (await state()).undo;
-  check((await ev(() => __tmw.Textures.defs.length)) === 18, '内置纹理库有 18 种纹理');
+  check((await ev(() => __tmw.Textures.defs.length)) === 55, '内置纹理库有 55 种纹理');
   await openShapeMenu('terrain');
-  check((await page.locator('.shape-submenu .tex-swatch').count()) === 19, '地形库列出 18 种纹理和“纯色”');
+  check((await page.locator('.shape-submenu .tex-swatch').count()) === 56, '地形库列出 55 种纹理和“纯色”');
   await page.locator('.shape-submenu .tex-swatch[data-texture="brick"]').click();
   check((await page.locator('.shape-submenu').count()) === 0 && await curTool() === 'terrain', '点选“砖墙”后收起菜单并进入地形工具');
   await dragMap(160, 96, 416, 96);
@@ -971,7 +971,7 @@ let browser = null;
   st = await state();
   const w2 = st.shapes.find(s => s.id === wall.id);
   check(w2.cols === 3 && w2.rows === 1 && w2.cells === 3 && w2.x === 128 && w2.y === 64, '面板里把墙改成 3×1，位置不变');
-  await page.locator('#right .tex-swatch:has(span.name:text-is("石墙"))').click();
+  await page.locator('#right .tex-group:text-is("墙体") + .tex-grid .tex-swatch:has(span.name:text-is("石墙"))').click();
   await frames();
   wpx = await pixel(160, 96);
   check(Math.abs(wpx[0] - wpx[2]) < 40 && wpx[0] > 90, '换成石墙后是灰色：' + wpx.join(','));
@@ -1003,6 +1003,79 @@ let browser = null;
   await viewToggle('迷雾', true);
   st = await state();
   check(st.shapes.length === 4 && !st.shapes.some(s => s.kind === 'terrain') && st.undo === undoT0 && await curTool() === 'select', '全部撤销后恢复原状');
+
+  // 立体墙、物件、覆盖：邻格感知、描边与投影、默认边框、透明与色调、旋转
+  await viewToggle('迷雾', false);
+  const cam0 = await ev(() => Object.assign({}, __tmw.Render.cam));
+  const OX = 30, OY = 30;   // 放在远离已有形状和棋子的位置，读取像素时不会互相遮挡
+  await ev(([ox, oy]) => { const c = __tmw.Render.cam; c.scale = 1; c.tx = 40 - ox * 64; c.ty = 40 - oy * 64; __tmw.Render.requestDraw(); }, [OX, OY]);
+  await frames();
+  const undoR0 = (await state()).undo;
+  const tilePx = (id, variant, x, y) => ev(([id, variant, x, y]) => Array.from(__tmw.Textures.tile(id, '#ffffff', variant).getContext('2d').getImageData(x, y, 1, 1).data.slice(0, 3)), [id, variant, x, y]);
+  const texel = (cx, cy, tx, ty) => pixel((OX + cx) * 64 + tx * 4 + 2, (OY + cy) * 64 + ty * 4 + 2);   // 第 cx、cy 格里的第 tx、ty 个贴图像素（每格 16×16 个，每个占 4 个地图像素）
+  const same = (a, b) => a.join(',') === b.join(',');
+  const groups = await ev(() => __tmw.Textures.groups().map(g => g.group + ':' + g.items.length));
+  check(groups.join('|') === '立体墙体:6|墙体:6|立体门窗:3|门窗:3|地面:6|流体:3|覆盖物:6|家具:9|陈设:9|隔断:4', '地形库按分组排列，立体系列排在前面：' + groups.join('|'));
+  await ev(([x, y]) => __tmw.actions.addTerrain({ texture: 'flagstone', cols: 6, rows: 6, x: x, y: y }), [OX * 64, OY * 64]);
+  const wallId = await ev(([x, y]) => __tmw.actions.addTerrain({ texture: 'brick_relief', cols: 1, rows: 3, x: x, y: y, border: false }).id, [(OX + 1) * 64, (OY + 1) * 64]);
+  await ev(() => __tmw.select(null, null));
+  await frames();
+  const topPx = await tilePx('brick_relief', 'top', 8, 8), frontPx = await tilePx('brick_relief', 'front', 8, 8);
+  check(same(await texel(1, 1, 8, 8), topPx) && same(await texel(1, 2, 8, 8), topPx), '立体墙：南侧还有墙的格子画顶面');
+  check(same(await texel(1, 3, 8, 8), frontPx) && !same(frontPx, topPx) && same(await texel(1, 3, 8, 2), await tilePx('brick_relief', 'top', 8, 2)),
+    '立体墙：最南一格画"顶盖 + 正面"');
+  const rim = await ev(() => __tmw.Textures.rim('brick_relief'));
+  check(same(await texel(1, 1, 8, 0), rim.n) && same(await texel(1, 2, 0, 8), rim.side) && same(await texel(1, 2, 15, 8), rim.side), '立体墙：外露的北、西、东边各有一道描边');
+  const lit = await texel(4, 4, 8, 1), shade = await texel(1, 4, 8, 1);
+  check(shade.every((v, i) => v < lit[i] - 6 && v > lit[i] * 0.7), '立体墙：南沿向下投半透明阴影（' + shade.join(',') + ' 对 ' + lit.join(',') + '）');
+  // 物件：透明底、默认不描边框、色调只染精灵本身、随地形旋转
+  const tableId = await ev(([x, y]) => __tmw.actions.addTerrain({ texture: 'table', cols: 1, rows: 1, x: x, y: y }).id, [(OX + 3) * 64, (OY + 1) * 64]);
+  await ev(() => __tmw.select(null, null));
+  await frames();
+  check((await ev((id) => __tmw.findShape(id).style.border, tableId)) === false, '物件地形默认不描边框');
+  check(same(await texel(3, 1, 0, 0), await tilePx('flagstone', '', 0, 0)), '物件精灵的透明处露出下面的地面');
+  check(same(await texel(3, 1, 8, 4), await tilePx('table', '', 8, 4)), '物件精灵画在格子里');
+  await ev((id) => __tmw.actions.updateShape(id, { style: { tint: '#6688ff' } }, '修改地形色调'), tableId);
+  await frames();
+  const tinted = await texel(3, 1, 8, 4), plain = await tilePx('table', '', 8, 4);
+  check(same(await texel(3, 1, 0, 0), await tilePx('flagstone', '', 0, 0)) && tinted[0] < plain[0] - 60 && Math.abs(tinted[2] - plain[2]) <= 2,
+    '色调只染精灵本身，透明处不变：' + tinted.join(','));
+  await ev((id) => __tmw.actions.updateShape(id, { style: { tint: '#ffffff' }, rotation: 1 }, '旋转地形'), tableId);
+  await ev(() => __tmw.select(null, null));
+  await frames();
+  check(same(await texel(3, 1, 13, 4), await tilePx('table', '', 4, 2)), '物件精灵随地形顺时针旋转 90°');
+  // 覆盖：内部平铺，外露边镶边
+  const carpetId = await ev(([x, y]) => __tmw.actions.addTerrain({ texture: 'carpet_red', cols: 2, rows: 2, x: x, y: y }).id, [(OX + 4) * 64, (OY + 3) * 64]);
+  await ev(() => __tmw.select(null, null));
+  await frames();
+  const gold = [217, 178, 74];
+  check(same(await texel(4, 3, 8, 0), gold) && same(await texel(5, 4, 8, 15), gold) && same(await texel(5, 4, 15, 8), gold) && same(await texel(4, 3, 0, 8), gold),
+    '覆盖地形：外露的四边镶金边');
+  check(same(await texel(5, 4, 8, 0), await tilePx('carpet_red', '', 8, 0)) && same(await texel(4, 3, 8, 8), await tilePx('carpet_red', '', 8, 8))
+    && (await ev((id) => __tmw.findShape(id).style.border, carpetId)) === false, '覆盖地形：内部平铺原贴图，默认不描边框');
+  // 右侧面板：按分组列出纹理，并说明画法
+  await ev((id) => __tmw.select('shape', id), wallId);
+  await frames();
+  const info = await page.locator('#right .muted.small-text').first().textContent();
+  check(info.includes('立体，侧面朝南') && (await page.locator('#right .tex-group').count()) === 10, '右侧面板按分组列出纹理，并说明画法：' + info);
+  // 地形工具：按纹理决定默认边框
+  await openShapeMenu('terrain');
+  await page.locator('.shape-submenu .tex-swatch[data-texture="table"]').click();
+  await clickMap((OX + 5) * 64 + 32, (OY + 5) * 64 + 32);
+  const toolTable = (await state()).shapes.filter(s => s.kind === 'terrain').pop();
+  check(toolTable.texture === 'table' && (await ev((id) => __tmw.findShape(id).style.border, toolTable.id)) === false, '用地形工具放置物件：默认不描边框');
+  await openShapeMenu('terrain');
+  await page.locator('.shape-submenu .tex-swatch[data-texture="brick_relief"]').click();
+  await clickMap((OX + 5) * 64 + 32, (OY + 5) * 64 + 32);
+  const toolWall = (await state()).shapes.filter(s => s.kind === 'terrain').pop();
+  check(toolWall.texture === 'brick_relief' && toolWall.id !== toolTable.id && (await ev((id) => __tmw.findShape(id).style.border, toolWall.id)) === true, '用地形工具放置立体墙：默认描边框');
+  await tool('terrain');
+  while ((await state()).undo > undoR0) await page.click('#btn-undo');
+  await ev((c) => { Object.assign(__tmw.Render.cam, c); __tmw.Render.requestDraw(); }, cam0);
+  await viewToggle('迷雾', true);
+  await frames();
+  st = await state();
+  check(st.shapes.length === 4 && !st.shapes.some(s => s.kind === 'terrain') && st.undo === undoR0 && await curTool() === 'select', '立体、物件、覆盖地形全部撤销后恢复原状');
 
   // 旋转：形状库里的旋转（内置 / 自定义）与已放置形状的旋转（右侧面板 / 右键菜单）
   const shapeGeo = (id) => ev((id) => { const A = __tmw, g = A.Shapes.resolve(A.project(), A.findShape(id)); return { cells: g.cells.join(','), cols: g.cols, rows: g.rows }; }, id);
@@ -1783,7 +1856,7 @@ let browser = null;
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.0' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(expectedVersion === '1.1' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));
@@ -1796,7 +1869,7 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.0') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
+  check(historyText.includes('版本 1.1') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
     && expectedChangelog.length < 800 && expectedChangelog.indexOf('【本次') < 0,
     '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），包含版本号、主要功能和关键修复要点');
   await page.keyboard.press('Escape');
