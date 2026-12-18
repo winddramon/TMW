@@ -98,6 +98,17 @@ let browser = null;
     const d2 = __tmw.Render.ctx.getImageData(Math.round((s.x + (dx || 0)) * d), Math.round((s.y + (dy || 0)) * d), 1, 1).data;
     return [d2[0], d2[1], d2[2]];
   }, [mx, my, dx || 0, dy || 0]);
+  // 统计棋子内格点中有多少像素正好是纯填色：文字 / 血条内移后仍能确认外形的填充区域
+  const countFillColor = (id, rgb) => ev(([id, rgb]) => {
+    const A = __tmw, R = A.Render, t = A.findToken(id), d = R.dpr;
+    let n = 0;
+    for (let dx = -28; dx <= 28; dx += 2) for (let dy = -28; dy <= 28; dy += 2) {
+      const q = R.toScreen(t.base.x + dx, t.base.y + dy);
+      const p = R.ctx.getImageData(Math.round(q.x * d), Math.round(q.y * d), 1, 1).data;
+      if (p[0] === rgb[0] && p[1] === rgb[1] && p[2] === rgb[2]) n++;
+    }
+    return n;
+  }, [id, rgb]);
 
   await page.goto(FILE);
   await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
@@ -294,13 +305,14 @@ let browser = null;
   }, orc.id);
   const barPoint = (frac) => [orcBar.bx + orcBar.bw * frac, orcBar.by + orcBar.bh / 2, 0, 0];
   await frames();
-  let px = await pixel(...barPoint(0.15));
+  // 采样点避开棋子选中轮廓（r+3 外圈会经过内部血条的两端附近）：0.2 在 30% 填充内且离轮廓足够远
+  let px = await pixel(...barPoint(0.20));
   check(px[1] > 150 && px[0] < 100, '70% 生命值时血条为绿色：' + px.join(','));
   await row(orc.id).locator('input').nth(2).fill('3');
   st = await state();
   check(st.tokens[0].data.hpCurrent === 3, '当前生命值已改为 3');
   await frames();
-  px = await pixel(...barPoint(0.15));
+  px = await pixel(...barPoint(0.20));
   check(px[0] > 200 && px[1] > 150 && px[2] < 100, '30% 生命值时血条变为黄色：' + px.join(','));
   await frames();
   px = await pixel(...barPoint(0.8));
@@ -315,12 +327,12 @@ let browser = null;
   st = await state();
   check(st.tokens.length === 4 && st.tokens[0].data.hpCurrent === 0, '生命值为 0 时棋子保留，不自动删除');
   await frames();
-  px = await pixel(orc.x - 10, orc.y - 18);   // 取棋子内、避开文字和叉号的一点
+  px = await pixel(orc.x + 24, orc.y);   // 取棋子内、靠近侧边的纯色区：避开内移后的名字、缩写、血条与叉号
   check(px[0] > 200, '生命值为 0（进入死阈，尚未死亡）时棋子不压暗、不打叉：' + px.join(','));
   await row(orc.id).locator('input').nth(2).fill('-5');
   await row(orc.id).locator('input').nth(2).press('Enter');
   await frames();
-  px = await pixel(orc.x - 10, orc.y - 18);
+  px = await pixel(orc.x + 24, orc.y);
   check(px[0] < 140 && px[1] < 60, '生命值 -5（突破死阈，最大生命值 10 的一半）时棋子被压暗并打叉：' + px.join(','));
   await row(orc.id).locator('input').nth(2).fill('3');
   await row(orc.id).locator('input').nth(2).press('Enter');
@@ -814,8 +826,8 @@ let browser = null;
   await frames();
   tpx = await pixel(mage0.x - 30, mage0.y - 30);
   check(tpx.join(',') !== '18,52,86', '切角方形：切掉的角上没有填充：' + tpx.join(','));
-  tpx = await pixel(mage0.x - 20, mage0.y - 20);
-  check(tpx.join(',') === '18,52,86', '切角方形：主体是填充颜色：' + tpx.join(','));
+  const cutFillPixels = await countFillColor(mageTok.id, [18, 52, 86]);
+  check(cutFillPixels > 50, '切角方形：主体是填充颜色（格点采样 ' + cutFillPixels + ' 个纯填色像素）');
   await clickMap(mage0.x - 30, mage0.y - 30);
   check((await state()).selection === null, '切角方形的切角处点不中');
   await row(mageTok.id).locator('td.idx').click();
@@ -823,13 +835,13 @@ let browser = null;
   await frames();
   tpx = await pixel(mage0.x - 30, mage0.y - 30);
   check(tpx.join(',') !== '18,52,86', '圆形：四角没有填充：' + tpx.join(','));
-  tpx = await pixel(mage0.x, mage0.y + 22);
-  check(tpx.join(',') === '18,52,86', '圆形：内部是填充颜色：' + tpx.join(','));
+  const circleFillPixels = await countFillColor(mageTok.id, [18, 52, 86]);
+  check(circleFillPixels > 50, '圆形：内部是填充颜色（格点采样 ' + circleFillPixels + ' 个纯填色像素）');
   // 图片棋子：边缘颜色可自定义
   await row(imgTok.id).locator('td.idx').click();
   await field('#right', '边缘颜色').fill('#ff00ff');
   await frames();
-  tpx = await pixel(imgTok.x, imgTok.y - 32);
+  tpx = await pixel(imgTok.x + 31, imgTok.y);   // 右侧描边内侧：避开内移到上缘的名字标签，取到整像素的边线色
   check(tpx[0] > 150 && tpx[1] < 110 && tpx[2] > 150, '图片棋子的边缘颜色可自定义：' + tpx.join(','));
   await field('#right', '边缘颜色').fill('#ffffff');
   // 尺寸 1～5 格
@@ -875,15 +887,16 @@ let browser = null;
   check(ts.downed && !ts.dead, '生命值 -3：进入死阈，尚未死亡');
   check(/还差 3 点/.test(await dataText()), '面板提示还差 3 点');
   const cr = await ev((c) => { const q = __tmw.util.hexToRgb(c); return [q.r, q.g, q.b]; }, mage0.color);
-  // 棋子内、避开文字和叉号的一点；在几个候选点里取离网格线最远的那个，避免网格线压暗取样像素
+  // 棋子内、靠近左右侧边的纯色区（避开内移后的名字、缩写、血条、选中圈与叉号）；
+  // 在左右两个候选点里取离竖向网格线最远的那个，避免网格线压暗取样像素
   const bodyPixel = async () => {
     await frames();
     return ev(([x, y]) => {
       const A = __tmw, g = A.scene().grid, R = A.Render, d = R.dpr;
       const toLine = (v, off) => { const u = (v - off) / g.size; return Math.abs(u - Math.round(u)) * g.size; };
       let best = null, bestD = -1;
-      [[-6, -18], [6, -18], [-6, 18], [6, 18], [-18, -6], [18, 6], [-18, 6], [18, -6]].forEach(function (c) {
-        const dd = Math.min(toLine(x + c[0], g.offsetX), toLine(y + c[1], g.offsetY));
+      [[24, 0], [-24, 0]].forEach(function (c) {
+        const dd = toLine(x + c[0], g.offsetX);
         if (dd > bestD) { bestD = dd; best = c; }
       });
       const q = R.toScreen(x + best[0], y + best[1]);
@@ -1879,7 +1892,7 @@ let browser = null;
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
   check(historyText.includes('版本 1.1') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
-    && expectedChangelog.length < 800 && expectedChangelog.indexOf('【本次') < 0,
+    && expectedChangelog.length < 1100 && expectedChangelog.indexOf('【本次') < 0,
     '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），包含版本号、主要功能和关键修复要点');
   await page.keyboard.press('Escape');
   await frames();

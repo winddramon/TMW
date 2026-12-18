@@ -241,7 +241,7 @@ Schema.newScene = function (name) {
   return {
     id: U.uid('sc'), name: name || '新场景', background: '#20242e', map: null,
     grid: Grid.create(), size: Schema.defaultSize(), shapes: [], tokens: [], fog: Fog.create(),
-    view: { shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true, barNumberPos: 'above' }, ext: {}
+    view: { shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, ext: {}
   };
 };
 
@@ -340,8 +340,8 @@ Schema.normalize = function (p) {
   if (!Array.isArray(p.visualBindings) || !p.visualBindings.length) p.visualBindings = Schema.defaultBindings();
   p.scenes.forEach(function (s) {
     s.ext = s.ext || {};
-    s.view = Object.assign({ shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true, barNumberPos: 'above' }, s.view || {});
-    if (s.view.barNumberPos !== 'above' && s.view.barNumberPos !== 'below') s.view.barNumberPos = 'above';
+    s.view = Object.assign({ shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, s.view || {});
+    delete s.view.barNumberPos;   // 1.1.2 起血条数字固定在棋子内、血条上方，旧的“上方 / 下方”位置字段不再使用
     s.grid = Grid.normalize(s.grid);
     s.fog = Fog.normalize(s.fog);
     if (s.map === undefined) s.map = null;

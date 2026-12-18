@@ -6,8 +6,13 @@ const Render = App.Render = {
   canvas: null, ctx: null, dpr: 1, width: 0, height: 0,
   cam: { scale: 1, tx: 0, ty: 0 },
   MIN_SCALE: 0.05, MAX_SCALE: 16,
-  TEXT_MIN_SCALE: 0.30,   // 低于 30% 时不再画棋子名称标签和棋子内的名字缩写
-  BAR_TEXT_MIN_SCALE: 0.50,   // 低于 50% 时不再画血条数字（名称标签和缩写仍按 TEXT_MIN_SCALE）
+  TEXT_MIN_SCALE: 0.50,   // 低于 50% 时不再画棋子上缘的名称标签；棋子内的缩写不受阈值影响，始终绘制
+  BAR_TEXT_MIN_SCALE: 0.75,   // 低于 75% 时不再画血条数字（名称标签与缩写仍按各自规则）
+  BAR_INSET_RATIO: 0.16,   // 血条左右、底部距格子外沿的屏幕内缩 = 棋子屏幕半径 R × 0.16
+  BAR_DIGIT_GAP: 1.5,   // 血条数字的字母基线到血条上沿的屏幕像素
+  ABBR_NAME_GAP: 1.2,   // 上缘名字下沿到缩写可用区域上沿的屏幕像素
+  ABBR_BOTTOM_CLEARANCE: 1.25,   // 缩写下沿到数字 / 血条上沿预留的屏幕像素
+  ABBR_FALLBACK_RATIO: 0.7,   // 极低缩放下空档不足时，缩写退化到按 R 的比例居中
   _pending: false, _anim: false,
   images: new Map(),
   fogCanvas: document.createElement('canvas'), fogKey: '', fogCells: null
@@ -116,6 +121,8 @@ Render.draw = function (opts) {
     ctx.rect(ext.x, ext.y, ext.w, ext.h);
     ctx.clip();
   }
+  // 同一帧里棋子本体（缩写）与覆盖层（名字、血条）共用一份内移布局。
+  Render._insideFrame = { scene: scene, scale: c.scale, byId: new Map() };
 
   // 图层 1：地图底层
   ctx.fillStyle = scene.background;
@@ -445,6 +452,118 @@ function tokenPath(ctx, x, y, r, shape) {
   ctx.arc(x, y, r, 0, Math.PI * 2);
 }
 
+// 名字 / 血条内移布局。R 是棋子的屏幕半径（1×1、100% 时 32 px），px = 1/缩放（每屏幕像素多少地图单位）。
+// 名字在轮廓上缘，缩写在名字与底部组件之间的空档，血条与数字在格子下缘内侧。
+
+// 棋子轮廓在距中心 |ay| 个屏幕像素处的半宽：圆形取弦宽，切角方形去掉斜角，方形恒为 R。
+function tokenShapeHalf(shape, R, ay) {
+  ay = Math.abs(ay);
+  if (shape === 'square') return R;
+  if (shape === 'cut') return ay <= R * 0.7 ? R : R * 1.7 - ay;
+  return Math.sqrt(Math.max(0, R * R - ay * ay));
+}
+// 单行名字适配：先整体等比缩小到不小于 fsMin；仍放不下才从末尾省略。
+function fitTokenLine(ctx, raw, maxW, fsMax, fsMin, weight) {
+  ctx.font = weight + ' ' + fsMax + 'px ' + FONT;
+  const fullW = ctx.measureText(raw).width;
+  if (fullW <= maxW) return { text: raw, fs: fsMax };
+  const fsCand = fsMax * maxW / fullW;
+  if (fsCand >= fsMin) return { text: raw, fs: fsCand };
+  ctx.font = weight + ' ' + fsMin + 'px ' + FONT;
+  const chars = Array.from(raw);
+  for (let n = chars.length - 1; n >= 1; n--) {
+    const s = chars.slice(0, n).join('') + '…';
+    if (ctx.measureText(s).width <= maxW + 0.25) return { text: s, fs: fsMin };
+  }
+  return { text: '', fs: fsMin };
+}
+Render.insideLayout = function (scene, t, r, s, px) {
+  const R = r * s, shape = t.base.shape, ctx = Render.ctx, EPS = 1e-9;
+  const pad = Math.max(2, Math.min(8, R * 0.12));   // 名字 / 格内元素距外沿的屏幕像素
+  ctx.save();
+  // ---- 名字：上缘内侧，按所在高度的轮廓宽度缩字，必要时省略；低于 TEXT_MIN_SCALE 不画 ----
+  let name = null;
+  if (scene.view.labels && t.display.label && t.base.name && s + EPS >= Render.TEXT_MIN_SCALE) {
+    const raw = String(t.base.name);
+    const fsMax = U.clamp(R * 0.40, 8.5, 15);
+    const fsMin = 8;
+    let fs = fsMax, fit = null;
+    for (let i = 0; i < 6; i++) {
+      const cy = -R + pad + fs / 2;
+      const half = tokenShapeHalf(shape, R, cy);
+      const inset = Math.max(0.5, R * 0.02);
+      const maxW = Math.max(0, 2 * half - 2 * inset);
+      fit = fitTokenLine(ctx, raw, maxW, fsMax, fsMin, '600');
+      if (!fit.text) break;
+      if (Math.abs(fit.fs - fs) < 0.05) { fs = fit.fs; break; }
+      fs = fit.fs;
+    }
+    if (fit && fit.text) name = { text: fit.text, fs: fit.fs, cy: -R + pad + fit.fs / 2 };
+  }
+  // ---- 血条：格子下缘内侧，与格子等宽会首尾相接，所以左右和底部都按 R 的比例内缩 ----
+  let bar = null;
+  const bind = (App.project().visualBindings || []).find(function (b) { return b.type === 'bar'; });
+  if (bind && scene.view.bars && t.display[bind.target] !== false) {
+    const max = t.data[bind.max];
+    if (U.isNum(max) && max > 0) {
+      const cur = t.data[bind.source];
+      const inset = R * Render.BAR_INSET_RATIO;       // 左右、底部留出的屏幕像素；相邻两条之间因此有 2×inset 的空隙
+      const bh = U.clamp(R * 0.18, 4, 9.5);           // 条高
+      const fsBar = U.clamp(R * 0.29, 7, 10.5);       // 数字字号（屏幕像素）
+      const showText = s + EPS >= Render.BAR_TEXT_MIN_SCALE;
+      const text = showText ? (U.isNum(cur) ? U.fmt(cur) : '–') + '/' + U.fmt(max) : '';
+      const downed = App.isDowned(t);
+      const thh = Math.max(bh * 0.6, 3);               // 与 drawDeathTrack 一致的死阈条高度
+      const normalBottomY = R - inset;                 // 未濒死时血条底边相对棋子中心的位置
+      // 进入死阈时把血条向上让出死阈条的位置，死阈条仍在血条下面，血条不会横向弹跳
+      const barBottomY = downed ? normalBottomY - thh - 1.5 : normalBottomY;
+      const bwScreen = 2 * R - 2 * inset;              // 比格子窄：圆形、方形、切角同宽
+      const bw = bwScreen * px;
+      const bx = t.base.x - bw / 2;
+      const barTopY = barBottomY - bh;
+      const by = t.base.y + barTopY * px;   // barLayout.by 沿用原接口：血条矩形的上沿（地图坐标）
+      // 数字用字母基线绘制：基线在条上沿上方 BAR_DIGIT_GAP px，墨迹下沿几乎贴住条
+      const baselineY = barTopY - Render.BAR_DIGIT_GAP;
+      let digitTopY = null;
+      if (showText && text) {
+        ctx.font = '700 ' + fsBar + 'px ' + FONT;
+        const metrics = ctx.measureText(text);
+        const ascent = metrics.actualBoundingBoxAscent > 0 ? metrics.actualBoundingBoxAscent : fsBar * 0.75;
+        digitTopY = baselineY - ascent;
+      }
+      bar = {
+        bx: bx, by: by, bw: bw, bh: bh * px, bwScreen: bwScreen, bhScreen: bh, inset: inset,
+        bottomY: barBottomY, topY: barTopY, textY: showText ? t.base.y + baselineY * px : 0, textYpx: baselineY, digitTopY: digitTopY,
+        fs: fsBar * px, fsScreen: fsBar, text: text, showText: showText,
+        trackY: t.base.y + (barBottomY + 1.5) * px, textBaseline: 'alphabetic', digitGap: Render.BAR_DIGIT_GAP
+      };
+    }
+  }
+  // ---- 缩写：不受缩放阈值影响，始终绘制。可缩进空档就缩，极低缩放下空档不够时按 R 比例居中兜底 ----
+  let abbr = null;
+  const abbrRaw = t.base.abbr || '';
+  if (abbrRaw) {
+    const origFs = R * (abbrRaw.length > 2 ? 0.62 : abbrRaw.length > 1 ? 0.82 : 1.05);
+    const safePad = Math.min(pad, R * 0.5);
+    const topBand = name ? (-R + pad + name.fs + Render.ABBR_NAME_GAP) : (-R + safePad);
+    const bottomBand = bar ? (bar.showText ? bar.digitTopY : bar.topY) : (R - safePad);
+    const room = bottomBand - topBand - Render.ABBR_BOTTOM_CLEARANCE;
+    if (room > 0.5) abbr = { fs: Math.min(origFs, room), cy: (topBand + bottomBand) / 2, origFs: origFs, fallback: false };
+    else abbr = { fs: Math.min(origFs, Math.max(0.5, R * Render.ABBR_FALLBACK_RATIO)), cy: 0, origFs: origFs, fallback: true };
+  }
+  ctx.restore();
+  return { name: name, bar: bar, abbr: abbr, pad: pad, R: R, shape: shape };
+};
+
+// 每帧缓存一次内移布局：棋子本体（缩写）和覆盖层（名字、血条）共用，避免重复量文字。
+function tokenInsideLayout(scene, t, r) {
+  const frame = Render._insideFrame;
+  if (frame && frame.scene === scene && frame.scale === Render.cam.scale && frame.byId.has(t.id)) return frame.byId.get(t.id);
+  const val = Render.insideLayout(scene, t, r, Render.cam.scale, 1 / Render.cam.scale);
+  if (frame && frame.scene === scene) frame.byId.set(t.id, val);
+  return val;
+}
+
 function drawTokenBody(scene, t) {
   const ctx = Render.ctx, b = t.base, r = App.tokenRadius(scene, t), px = 1 / Render.cam.scale;
   ctx.save();
@@ -466,13 +585,17 @@ function drawTokenBody(scene, t) {
   if (!drew) {
     tokenPath(ctx, b.x, b.y, r, b.shape);
     ctx.fillStyle = b.color; ctx.fill();
+    // 纯色棋子的名字缩写始终绘制（不受显示比例、名称标签开关影响）；图片棋子不画缩写。
     const abbr = b.abbr || '';
-    if (abbr && Render.cam.scale >= Render.TEXT_MIN_SCALE) {
-      const fs = r * (abbr.length > 2 ? 0.62 : abbr.length > 1 ? 0.82 : 1.05);
-      ctx.font = '600 ' + fs + 'px ' + FONT;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = U.contrast(b.color);
-      ctx.fillText(abbr, b.x, b.y + fs * 0.06);
+    if (abbr) {
+      const inside = tokenInsideLayout(scene, t, r);
+      if (inside && inside.abbr) {
+        const fs = inside.abbr.fs * px;
+        ctx.font = '600 ' + fs + 'px ' + FONT;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = U.contrast(b.color);
+        ctx.fillText(abbr, b.x, b.y + inside.abbr.cy * px);
+      }
     }
   }
   tokenPath(ctx, b.x, b.y, r, b.shape);
@@ -504,23 +627,11 @@ function barColor(bind, ratio) {
 // 以后要增加文字、颜色、边框、状态图标等绑定时，用 Render.registerBinding 登记即可，不需要改绘制循环。
 Render.bindings = {};
 Render.registerBinding = function (type, fn) { Render.bindings[type] = fn; };
-// 血条布局（地图单位）：血条、数字和死阈条各自的位置。数字只在一定缩放下显示（见 BAR_TEXT_MIN_SCALE）。
-// 数字在血条上方时，整条血条下移一个文字行高，数字放在棋子和血条之间；
-// 数字在血条下方时血条不动，数字在血条下面，死阈条再往下让一行。
+// 血条布局（地图单位）：血条在格子下缘内侧，与格子相比左右、底部各内缩 R×BAR_INSET_RATIO；
+// 数字在条正上方并贴住条（字母基线），低于 BAR_TEXT_MIN_SCALE 时不显示；无有效最大生命值时不画。
 Render.barLayout = function (scene, t, bind, g) {
-  const max = t.data[bind.max];
-  if (!U.isNum(max) || max <= 0) return null;       // 没有有效最大生命值时不显示血条
-  const r = g.r, s = g.s, px = g.px, cur = t.data[bind.source];
-  const bw = r * 2, bh = U.clamp(r * s * 0.2, 4, 10) * px;
-  const bx = t.base.x - r, baseY = t.base.y + r + 2 * px;
-  const showText = s >= Render.BAR_TEXT_MIN_SCALE;
-  const below = scene.view.barNumberPos === 'below';
-  const fsScreen = U.clamp(r * s * 0.32, 8, 11), fs = fsScreen * px;
-  const text = showText ? (U.isNum(cur) ? U.fmt(cur) : '–') + '/' + U.fmt(max) : '';
-  const by = showText && !below ? baseY + fs + px : baseY;
-  const textY = showText ? (below ? by + bh + px + fs / 2 : baseY + fs / 2) : 0;
-  const trackY = by + bh + 2 * px + (showText && below ? fs + px : 0);
-  return { bx: bx, by: by, bw: bw, bh: bh, fs: fs, fsScreen: fsScreen, text: text, textY: textY, trackY: trackY, showText: showText, below: below };
+  const inside = Render.insideLayout(scene, t, g.r, g.s, g.px);
+  return inside ? inside.bar : null;
 };
 Render.registerBinding('bar', function (ctx, scene, t, bind, g) {
   if (!scene.view.bars) return;
@@ -547,7 +658,7 @@ Render.registerBinding('bar', function (ctx, scene, t, bind, g) {
     fsScreen = Math.max(7, fsScreen * bw / width);
     ctx.font = '700 ' + (fsScreen * g.px) + 'px ' + FONT;
   }
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.textAlign = 'center'; ctx.textBaseline = layout.textBaseline || 'alphabetic'; ctx.lineJoin = 'round';
   ctx.lineWidth = 2.2 * g.px; ctx.strokeStyle = 'rgba(0,0,0,0.9)';
   ctx.strokeText(layout.text, bx + bw / 2, layout.textY);
   ctx.fillStyle = '#ffffff';
@@ -586,16 +697,17 @@ function drawDeathTrack(ctx, t, g, x, y, bw, bh) {
 function drawTokenOverlay(scene, t) {
   const ctx = Render.ctx, b = t.base, r = App.tokenRadius(scene, t), s = Render.cam.scale, px = 1 / s;
   ctx.save();
-  if (scene.view.labels && t.display.label && b.name && s >= Render.TEXT_MIN_SCALE) {
-    const fs = U.clamp(r * s * 0.5, 11, 16) * px;
-    ctx.font = '600 ' + fs + 'px ' + FONT;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    const text = b.name.length > 14 ? b.name.slice(0, 13) + '…' : b.name;
-    const ty = b.y - r - 3 * px;
-    ctx.lineJoin = 'round'; ctx.lineWidth = 3 * px; ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-    ctx.strokeText(text, b.x, ty);
+  const inside = tokenInsideLayout(scene, t, r);
+  const nm = inside && inside.name;
+  if (nm) {
+    ctx.font = '600 ' + (nm.fs * px) + 'px ' + FONT;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2.2, nm.fs * 0.20) * px;
+    ctx.strokeStyle = 'rgba(0,0,0,0.88)';
+    const nx = b.x, ny = b.y + nm.cy * px;
+    ctx.strokeText(nm.text, nx, ny);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(text, b.x, ty);
+    ctx.fillText(nm.text, nx, ny);
   }
   // 视觉组件：按工程里的视觉绑定列表分发绘制
   App.project().visualBindings.forEach(function (bind) {

@@ -372,13 +372,7 @@ UI.renderLeft = function () {
     checkbox('棋子', v.tokens, function (val) { Actions.setView('tokens', val); }),
     checkbox('迷雾', v.fog, function (val) { Actions.setView('fog', val); }),
     checkbox('名称标签', v.labels, function (val) { Actions.setView('labels', val); }),
-    checkbox('生命值条', v.bars, function (val) { Actions.setView('bars', val); }),
-    h('div', {class:'row', style:{marginBottom:'2px'}, title:'血条数字的位置；缩放低于 50% 时隐藏血条数字，低于 30% 时隐藏名称标签和棋子缩写'},
-      h('span', {class:'muted'}, '血条数字：'),
-      h('label', {class:'check'}, h('input', {type:'radio', name:'bar-number-pos', 'data-bar-number-pos':'above', checked: (v.barNumberPos || 'above') === 'above',
-        onchange: function (ev) { if (ev.target.checked) Actions.setBarNumberPos('above'); }}), h('span', null, '上方')),
-      h('label', {class:'check'}, h('input', {type:'radio', name:'bar-number-pos', 'data-bar-number-pos':'below', checked: v.barNumberPos === 'below',
-        onchange: function (ev) { if (ev.target.checked) Actions.setBarNumberPos('below'); }}), h('span', null, '下方')))
+    checkbox('生命值条', v.bars, function (val) { Actions.setView('bars', val); })
   )));
 
   root.replaceChildren.apply(root, els);
