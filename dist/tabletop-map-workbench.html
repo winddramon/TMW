@@ -262,7 +262,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形纹理增至 55 种，含家具、陈设、覆盖物、隔断；墙体、门窗新增“立体”画法，物件和覆盖默认不描边。\n· 框选、整组移动、创建副本与剪贴板复制/剪切/粘贴；新增 Ctrl+C/X/V/D、Ctrl+Z/Y/Shift+Z。\n· 形状和地形可锁定，去掉对象级显隐；截图只保留战场范围；修复属性栏标题竖排。\n· 测距增加按格子计算的直角距离、棋盘距离；新增只跟随单选棋子的距离图图层，可切换并进入整场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n首个正式版本：单文件、离线可用的跑团地图工具。\n\n· 地图与场景：导入 / 替换地图、网格与场景范围、缩放平移、本地自动保存、工程导入导出。\n· 形状与地形：内置与自定义形状、90° 旋转、18 种像素纹理地形；填充与边框可设“无色”。\n· 棋子与角色卡：纯色 / 图片棋子、吸附与层级；角色卡自动识别名字及最大 HP / MP / SP，支持血条、死阈和按角色卡重设。\n· 数据表与先攻：直接编辑名称、先攻、生命 / 法力 / 精神的当前与最大值、状态备注；支持排序、清空先攻值、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、名称标签、整场截图、撤销 / 重做、快捷键。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，不再把正文或升级点数说明里的 HP / MP / SP 数字误读为属性。\n· 选中棋子后，数据表自动滚动到对应行时会避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形纹理增至 55 种，含家具、陈设、覆盖物、隔断；墙体、门窗新增“立体”画法，物件和覆盖默认不描边。\n· 框选、整组移动、创建副本与剪贴板复制/剪切/粘贴；新增 Ctrl+C/X/V/D、Ctrl+Z/Y/Shift+Z。\n· 形状和地形可锁定，去掉对象级显隐；截图只保留战场范围；修复属性栏标题竖排。\n· 测距增加按格子计算的直角距离、棋盘距离；新增只跟随单选棋子的距离图图层（逐环变淡、格子上标数），可切换并进入整场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n首个正式版本：单文件、离线可用的跑团地图工具。\n\n· 地图与场景：导入 / 替换地图、网格与场景范围、缩放平移、本地自动保存、工程导入导出。\n· 形状与地形：内置与自定义形状、90° 旋转、18 种像素纹理地形；填充与边框可设“无色”。\n· 棋子与角色卡：纯色 / 图片棋子、吸附与层级；角色卡自动识别名字及最大 HP / MP / SP，支持血条、死阈和按角色卡重设。\n· 数据表与先攻：直接编辑名称、先攻、生命 / 法力 / 精神的当前与最大值、状态备注；支持排序、清空先攻值、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、名称标签、整场截图、撤销 / 重做、快捷键。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，不再把正文或升级点数说明里的 HP / MP / SP 数字误读为属性。\n· 选中棋子后，数据表自动滚动到对应行时会避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -2611,33 +2611,34 @@ Render.draw = function (opts) {
   // 图层 3：形状与区域标记
   drawShapeLayer(scene, false);
 
-  // 图层 4：棋子本体
+  // 图层 4：距离图（玩家可见的显示层）。压在地形和形状之上，但画在所有棋子之下：
+  // 其他棋子及其名称标签、血条可以盖住色块和数字；它不受 clean / clipExtent 影响，会随截图一起输出。
+  drawDistanceMap(scene);
+
+  // 图层 5：棋子本体
   if (scene.view.tokens) {
     const list = scene.tokens.slice().sort(function (a, b) { return a.base.z - b.base.z; });
     list.forEach(function (t) { if (t.base.visible) drawTokenBody(scene, t); });
   }
 
-  // 图层 5：网格线（压在棋子本体之上，但在标签和血条之下）
+  // 图层 6：网格线（压在棋子本体之上，但在标签和血条之下）
   if (scene.grid.visible) drawGrid(scene, ext);
 
-  // 图层 6：棋子标签和血条（先画全部本体再画这些，避免被其他棋子遮住；画在网格线之上）
+  // 图层 7：棋子标签和血条（先画全部本体再画这些，避免被其他棋子遮住；画在网格线之上）
   if (scene.view.tokens) {
     const list = scene.tokens.slice().sort(function (a, b) { return a.base.z - b.base.z; });
     list.forEach(function (t) { if (t.base.visible) drawTokenOverlay(scene, t); });
   }
 
-  // 图层 7：战争迷雾（仍然盖住标签和血条）
+  // 图层 8：战争迷雾（盖住标签、血条，也盖住距离图）
   if (scene.fog.enabled && scene.view.fog) drawFog(scene);
-
-  // 距离图是玩家可见的显示层：画在迷雾之后、临时辅助之前，并随截图一起输出。
-  drawDistanceMap(scene);
 
   // 图层 9、10 是临时辅助：测量线、选中框、工具预览、位置指示。截图时用 clean 跳过。
   if (!(opts && opts.clean)) {
-    // 图层 8：测量辅助
+    // 图层 9：测量辅助
     drawToolOverlay('aux', scene);
 
-    // 图层 9：临时交互（选中状态、工具预览、位置指示）
+    // 图层 10：临时交互（选中状态、工具预览、位置指示）
     drawSelection(scene);
     drawToolOverlay('interaction', scene);
     drawPings();
@@ -3094,13 +3095,19 @@ function drawGrid(scene, ext) {
 
 // ---------- 距离图叠加层（直角距离 = 曼哈顿距离，棋盘距离 = 切比雪夫距离） ----------
 Render.DISTANCE_MAX = 10;
-Render.DISTANCE_LABELS = [1, 2, 3, 4, 5, 10];   // 1～5 逐格标，6～9 省略，最外圈 10 再标一次
 Render.DISTANCE_MODES = {
-  manhattan: { label: '直角距离', rgb: '255,121,112' },
-  chebyshev: { label: '棋盘距离', rgb: '83,193,255' }
+  manhattan: { label: '直角距离', rgb: '255,121,112', line: '#ffe3de' },
+  chebyshev: { label: '棋盘距离', rgb: '83,193,255', line: '#d8f0ff' }
 };
-// 距离越远越透明；下标就是距离，0 格（棋子自身）不铺色。
-Render.DISTANCE_ALPHA = [0, 0.32, 0.28, 0.24, 0.20, 0.16, 0.13, 0.105, 0.085, 0.07, 0.055];
+Render.DISTANCE_CASING = '#0b0d12';   // 等值线的深色衬底：浅色地图上也能看清
+// 由近到远单调变淡；下标就是距离，0 格（棋子自身）不铺色。
+// 数值是不透明程度：第 1 环 0.50，逐环均匀递减到第 10 环 0.10（相邻环相差约 0.04～0.05）。
+// 不做明暗交替——交替会让深浅来回跳，看不出“越远越淡”的大小关系。
+Render.DISTANCE_ALPHA = [0, 0.50, 0.46, 0.41, 0.37, 0.32, 0.28, 0.23, 0.19, 0.14, 0.10];
+// 距离数字：第 1 环紧贴棋子、不言自明，不标；从第 2 环标到第 10 环。
+Render.DISTANCE_NUMBER_FIRST = 2;
+// 格子在屏幕上的边长小于这个像素值时不画数字：缩得太小时数字会糊成一片（色块和等值线照常显示）。
+Render.DISTANCE_NUMBER_MIN_CELL = 18;
 
 // 棋子外接正方形碰到的格子集合（连续矩形）。奇偶尺寸和未吸附位置都按实际覆盖计算。
 Render.tokenFootprint = function (scene, token) {
@@ -3126,7 +3133,8 @@ Render.distanceMapSpec = function (scene) {
   if (!scene || !cfg || sel.length !== 1 || sel[0].type !== 'token') return null;
   const t = scene.tokens.find(function (x) { return x.id === sel[0].id; });
   if (!t || !t.base.visible) return null;
-  return { mode: mode, label: cfg.label, rgb: cfg.rgb, tokenId: t.id, tokenName: t.base.name, footprint: Render.tokenFootprint(scene, t) };
+  return { mode: mode, label: cfg.label, rgb: cfg.rgb, line: cfg.line, tokenId: t.id, tokenName: t.base.name,
+    footprint: Render.tokenFootprint(scene, t), center: { x: t.base.x, y: t.base.y } };
 };
 // 战场内 1～10 格的所有格子。0 格属于棋子本身，不画；超出 10 格也不画。
 Render.distanceCells = function (scene, spec) {
@@ -3145,79 +3153,107 @@ Render.distanceCells = function (scene, spec) {
   }
   return out;
 };
-// 标签沿四个方向分散摆放，避免相邻数字挤在一起；1～5 逐格、6～9 省略、10 只标最外圈。
-Render.distanceLabelPoints = function (scene, spec, cells) {
+// 需要标数字的位置（地图坐标）；数字没有底框，直接写在格子上。
+// 直角距离：2～10 环的每一格都标，数字在格子中心。
+// 棋盘距离：只标与棋子中心同一行、同一列的格子，形成十字；数字落在该环的中线上，
+//           多格棋子按几何中心取轴线，所以偶数格棋子也是对称的十字。
+// 位置落在战场外、或这一环已被战场边界裁掉的，不标。
+Render.distanceNumberPoints = function (scene, spec, cells) {
   cells = cells || Render.distanceCells(scene, spec);
-  const g = scene.grid, ext = App.worldExtent(scene), px = 1 / Render.cam.scale, fp = spec.footprint;
+  const g = scene.grid, ext = App.worldExtent(scene), fp = spec.footprint, first = Render.DISTANCE_NUMBER_FIRST, out = [];
+  const inField = function (x, y) { return x >= ext.x && x < ext.x + ext.w && y >= ext.y && y < ext.y + ext.h; };
+  const add = function (x, y, d) { if (d >= first && inField(x, y)) out.push({ d: d, x: x, y: y }); };
+  if (spec.mode !== 'chebyshev') {
+    cells.forEach(function (c) { add(g.offsetX + (c.cx + 0.5) * g.size, g.offsetY + (c.cy + 0.5) * g.size, c.d); });
+    return out;
+  }
   const at = new Map(cells.map(function (c) { return [c.cx + ':' + c.cy, c]; }));
-  const midX = Math.floor((fp.minX + fp.maxX) / 2), midY = Math.floor((fp.minY + fp.maxY) / 2);
-  const prefer = { 1: 'E', 2: 'W', 3: 'S', 4: 'N', 5: 'E', 10: 'W' };
-  const placed = [];
-  const pick = function (cx, cy, d, checkGap) {
-    const c = at.get(cx + ':' + cy);
-    if (!c || c.d !== d) return null;
-    const x = g.offsetX + (cx + 0.5) * g.size, y = g.offsetY + (cy + 0.5) * g.size;
-    if (x < ext.x + 20 * px || x > ext.x + ext.w - 20 * px || y < ext.y + 14 * px || y > ext.y + ext.h - 14 * px) return null;
-    if (checkGap && placed.some(function (p) { return Math.hypot(p.x - x, p.y - y) * Render.cam.scale < 32; })) return null;
-    return { d: d, x: x, y: y };
-  };
-  Render.DISTANCE_LABELS.forEach(function (d) {
-    const order = [prefer[d], 'E', 'W', 'S', 'N'];
-    const candidates = [];
-    order.forEach(function (dir) {
-      if (dir === 'E') candidates.push([fp.maxX + d, midY]);
-      else if (dir === 'W') candidates.push([fp.minX - d, midY]);
-      else if (dir === 'S') candidates.push([midX, fp.maxY + d]);
-      else if (dir === 'N') candidates.push([midX, fp.minY - d]);
-    });
-    let found = null, fallback = null;
-    for (const c of candidates) {
-      if (!fallback) fallback = pick(c[0], c[1], d, false);
-      found = pick(c[0], c[1], d, true);
-      if (found) break;
-    }
-    if (found || fallback) placed.push(found || fallback);
-  });
-  return placed;
+  // 中心线穿过的格：用来查这一环是否还在战场内。偶数格棋子的中心正好落在格线上，取左上那一格。
+  const clamp = function (v, lo, hi) { return Math.min(hi, Math.max(lo, v)); };
+  const col = clamp(Math.ceil((spec.center.x - g.offsetX) / g.size) - 1, fp.minX, fp.maxX);
+  const row = clamp(Math.ceil((spec.center.y - g.offsetY) / g.size) - 1, fp.minY, fp.maxY);
+  for (let d = first; d <= Render.DISTANCE_MAX; d++) {
+    const e = at.get((fp.maxX + d) + ':' + row), w = at.get((fp.minX - d) + ':' + row);
+    const s = at.get(col + ':' + (fp.maxY + d)), n = at.get(col + ':' + (fp.minY - d));
+    if (e && e.d === d) add(g.offsetX + (fp.maxX + d + 0.5) * g.size, spec.center.y, d);
+    if (w && w.d === d) add(g.offsetX + (fp.minX - d + 0.5) * g.size, spec.center.y, d);
+    if (s && s.d === d) add(spec.center.x, g.offsetY + (fp.maxY + d + 0.5) * g.size, d);
+    if (n && n.d === d) add(spec.center.x, g.offsetY + (fp.minY - d + 0.5) * g.size, d);
+  }
+  return out;
 };
-// 画填充色阶、等值边界和距离数字。此层不受 clean /clipExtent 影响：截图必须包含它。
+// 等值线：level k 是第 k 环与第 k+1 环之间的边界（level 0 是棋子覆盖格的外沿，level 10 是整个范围的最外沿）。
+// 每条边只收一次：相邻两格都在范围内时，由靠左 / 靠上的那一格负责，样式只取决于 level，与由谁绘制无关。
+Render.distanceEdges = function (scene, spec, cells) {
+  cells = cells || Render.distanceCells(scene, spec);
+  const g = scene.grid, filled = new Set(cells.map(function (c) { return c.cx + ':' + c.cy; })), levels = {};
+  cells.forEach(function (c) {
+    [[1, 0], [0, 1], [-1, 0], [0, -1]].forEach(function (dir) {
+      const nx = c.cx + dir[0], ny = c.cy + dir[1], nd = Render.distanceAt(spec.footprint, nx, ny, spec.mode);
+      if (nd === c.d) return;
+      if ((dir[0] < 0 || dir[1] < 0) && filled.has(nx + ':' + ny)) return;
+      const level = Math.min(c.d, nd);
+      const edge = dir[0] !== 0
+        ? [dir[0] > 0 ? c.x + g.size : c.x, c.y, dir[0] > 0 ? c.x + g.size : c.x, c.y + g.size]
+        : [c.x, dir[1] > 0 ? c.y + g.size : c.y, c.x + g.size, dir[1] > 0 ? c.y + g.size : c.y];
+      (levels[level] = levels[level] || []).push(edge);
+    });
+  });
+  return levels;
+};
+// 画填充色阶、等值边界和距离数字。此层不受 clean / clipExtent 影响：截图必须包含它。
+// 它由 Render.draw 在“形状之后、棋子之前”调用，所以其他棋子会盖住色块和数字。
 function drawDistanceMap(scene) {
   const spec = Render.distanceMapSpec(scene);
   if (!spec) return;
   const cells = Render.distanceCells(scene, spec), ctx = Render.ctx, g = scene.grid, ext = App.worldExtent(scene), px = 1 / Render.cam.scale;
-  const rgb = spec.rgb, fill = new Map(cells.map(function (c) { return [c.cx + ':' + c.cy, c]; }));
+  const rgb = spec.rgb, bands = {};
+  cells.forEach(function (c) { (bands[c.d] = bands[c.d] || []).push(c); });
   ctx.save();
   ctx.beginPath();
   ctx.rect(ext.x, ext.y, ext.w, ext.h);
   ctx.clip();
-  cells.forEach(function (c) {
-    ctx.fillStyle = 'rgba(' + rgb + ',' + Render.DISTANCE_ALPHA[c.d] + ')';
-    ctx.fillRect(c.x, c.y, g.size, g.size);
+  // 同一环合成一条路径一次填充：相邻半透明色块之间不会留下发丝状的接缝。
+  Object.keys(bands).forEach(function (k) {
+    ctx.beginPath();
+    bands[k].forEach(function (c) { ctx.rect(c.x, c.y, g.size, g.size); });
+    ctx.fillStyle = 'rgba(' + rgb + ',' + Render.DISTANCE_ALPHA[k] + ')';
+    ctx.fill();
   });
-  // 只在格距发生变化的边界画等值线；相邻同距格不画，避免把格子切成方格网。
-  cells.forEach(function (c) {
-    const sides = [
-      { dx: 1, dy: 0, x0: c.x + g.size, y0: c.y, x1: c.x + g.size, y1: c.y + g.size },
-      { dx: 0, dy: 1, x0: c.x, y0: c.y + g.size, x1: c.x + g.size, y1: c.y + g.size },
-      { dx: -1, dy: 0, x0: c.x, y0: c.y, x1: c.x, y1: c.y + g.size },
-      { dx: 0, dy: -1, x0: c.x, y0: c.y, x1: c.x + g.size, y1: c.y }
-    ];
-    sides.forEach(function (side) {
-      const nx = c.cx + side.dx, ny = c.cy + side.dy;
-      const nd = Render.distanceAt(spec.footprint, nx, ny, spec.mode);
-      if (nd === c.d) return;
-      const neighbourFilled = fill.has(nx + ':' + ny);
-      if (neighbourFilled && (side.dx < 0 || side.dy < 0)) return;     // 另一侧会画这条公共边
-      ctx.beginPath();
-      ctx.moveTo(side.x0, side.y0); ctx.lineTo(side.x1, side.y1);
-      ctx.lineWidth = (c.d === Render.DISTANCE_MAX ? 1.6 : 1) * px;
-      ctx.strokeStyle = 'rgba(' + rgb + ',' + (c.d === Render.DISTANCE_MAX ? 0.92 : c.d <= 5 ? 0.56 : 0.32) + ')';
-      ctx.stroke();
+  // 每条等值线整圈同一种粗细和深浅；先垫一层深色衬底，再画一根接近白色的细芯。
+  // 线芯取比任何色块都浅的颜色，深色衬底则保证浅色地图上也看得见。
+  // 等值线永远贴着格子边界，所以用不透明的“带半宽端头的矩形”逐条填充，而不是描边或半透明路径：
+  // 逐条 fillRect 的抗锯齿覆盖是精确的，横线和竖线粗细完全一致（实测同一浏览器里描边和路径填充的横竖抗锯齿并不对称：
+  // 1.2 像素宽的横线只覆盖 1.0 像素，竖线覆盖 1.2 像素）；不透明色块在拐角处互相覆盖也不会叠出更深的色斑，
+  // 端头延长半宽则让拐角不留缺口。
+  const levels = Render.distanceEdges(scene, spec, cells), inner = [], outer = levels[Render.DISTANCE_MAX] || [];
+  Object.keys(levels).forEach(function (k) { if (Number(k) !== Render.DISTANCE_MAX) inner.push.apply(inner, levels[k]); });
+  const fillEdges = function (edges, width, style) {
+    if (!edges.length) return;
+    const hw = width * px / 2;
+    ctx.fillStyle = style;
+    edges.forEach(function (e) {
+      if (e[0] === e[2]) ctx.fillRect(e[0] - hw, e[1] - hw, 2 * hw, e[3] - e[1] + 2 * hw);
+      else ctx.fillRect(e[0] - hw, e[1] - hw, e[2] - e[0] + 2 * hw, 2 * hw);
     });
-  });
-  Render.distanceLabelPoints(scene, spec, cells).forEach(function (p) {
-    Render.drawLabel(String(p.d), p.x, p.y, 'rgba(' + rgb + ',0.95)');
-  });
+  };
+  fillEdges(inner, 2.6, Render.DISTANCE_CASING);
+  fillEdges(inner, 1.2, spec.line);
+  fillEdges(outer, 3.8, Render.DISTANCE_CASING);
+  fillEdges(outer, 2.2, spec.line);
+  // 距离数字：半透明白字加一圈很淡的深色描边，没有底框；格子在屏幕上太小时不画。
+  const cellPx = g.size * Render.cam.scale;
+  if (cellPx >= Render.DISTANCE_NUMBER_MIN_CELL) {
+    ctx.font = '600 ' + (Math.max(9, Math.min(20, cellPx * 0.42)) * px) + 'px ' + FONT;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.4 * px; ctx.strokeStyle = 'rgba(10,12,16,0.38)';
+    ctx.fillStyle = 'rgba(255,255,255,0.62)';
+    Render.distanceNumberPoints(scene, spec, cells).forEach(function (p) {
+      const text = String(p.d);
+      ctx.strokeText(text, p.x, p.y);
+      ctx.fillText(text, p.x, p.y);
+    });
+  }
   ctx.restore();
 }
 

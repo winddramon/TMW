@@ -44,12 +44,25 @@ let browser = null;
     const s = A.Render.toScreen(mx, my), d = A.Render.dpr;
     return Array.from(A.Render.ctx.getImageData(Math.round(s.x * d), Math.round(s.y * d), 1, 1).data);
   }, [cx, cy]);
-  const screenshotCellPixel = (cx, cy) => ev(([cx, cy]) => {
+  // 上一张截图里某个格子内 (fx, fy) 位置（0～1）的像素
+  const shotCell = (cx, cy, fx, fy) => ev(([cx, cy, fx, fy]) => {
     const A = __tmw, g = A.scene().grid, r = A.UI.lastShot, plan = r.plan;
+    const mx = g.offsetX + (cx + fx) * g.size, my = g.offsetY + (cy + fy) * g.size;
+    return Array.from(r.canvas.getContext('2d').getImageData(Math.round((mx - plan.bounds.x) * plan.scale * plan.dpr), Math.round((my - plan.bounds.y) * plan.scale * plan.dpr), 1, 1).data);
+  }, [cx, cy, fx, fy]);
+  // 色块取样点：格子左上角附近，避开格子中央的数字和格子边界上的等值线
+  const shotBand = (cx, cy) => shotCell(cx, cy, 0.1, 0.1);
+  // 格子中央区域里“接近白色”的像素个数：有数字时大于 0，没有数字时为 0
+  const shotInk = (cx, cy, frac) => ev(([cx, cy, frac]) => {
+    const A = __tmw, g = A.scene().grid, r = A.UI.lastShot, plan = r.plan, ctx = r.canvas.getContext('2d');
     const mx = g.offsetX + (cx + 0.5) * g.size, my = g.offsetY + (cy + 0.5) * g.size;
-    const data = r.canvas.getContext('2d').getImageData(Math.round((mx - plan.bounds.x) * plan.scale * plan.dpr), Math.round((my - plan.bounds.y) * plan.scale * plan.dpr), 1, 1).data;
-    return Array.from(data);
-  }, [cx, cy]);
+    const px = Math.round((mx - plan.bounds.x) * plan.scale * plan.dpr), py = Math.round((my - plan.bounds.y) * plan.scale * plan.dpr);
+    const half = Math.max(2, Math.floor(g.size * plan.scale * plan.dpr * frac / 2));
+    const data = ctx.getImageData(px - half, py - half, half * 2 + 1, half * 2 + 1).data;
+    let n = 0;
+    for (let i = 1; i < data.length; i += 4) if (data[i] >= 120) n++;
+    return n;
+  }, [cx, cy, frac]);
   const takeShot = async () => {
     await ev(() => { __tmw.UI.lastShot = null; });
     await page.locator('#btn-screenshot').click();
@@ -151,19 +164,41 @@ let browser = null;
     '距离精确按两种度量计算：偏移 (8,2) 为直角 10、棋盘 8，偏移 (9,2) 为直角 11、棋盘 9');
 
   const fieldInfo = await ev(() => {
-    const A = __tmw, s = A.scene(), spec = A.Render.distanceMapSpec(s), cells = A.Render.distanceCells(s, spec);
+    const A = __tmw, s = A.scene(), g = s.grid, spec = A.Render.distanceMapSpec(s), cells = A.Render.distanceCells(s, spec);
     const map = new Set(cells.map(c => c.cx + ':' + c.cy));
-    const labels = A.Render.distanceLabelPoints(s, spec, cells).map(p => p.d);
+    const nums = A.Render.distanceNumberPoints(s, spec, cells);
+    const numKeys = nums.map(p => Math.floor((p.x - g.offsetX) / g.size) + ':' + Math.floor((p.y - g.offsetY) / g.size)).sort();
+    const wantKeys = cells.filter(c => c.d >= 2).map(c => c.cx + ':' + c.cy).sort();
+    const edges = A.Render.distanceEdges(s, spec, cells), levels = Object.keys(edges).map(Number).sort((a, b) => a - b);
+    const dup = levels.some(k => { const seen = new Set(); return edges[k].some(e => { const key = e.join(','); if (seen.has(key)) return true; seen.add(key); return false; }); });
+    const tx = g.offsetX + 12.5 * g.size, ty = g.offsetY + 9.5 * g.size, lv9 = edges[9] || [];
     return {
       count: cells.length, min: Math.min(...cells.map(c => c.d)), max: Math.max(...cells.map(c => c.d)),
-      has: [map.has('12:8'), map.has('20:11'), map.has('21:12')], labels: labels,
-      alphas: A.Render.DISTANCE_ALPHA.slice(1, 11), boundsOk: cells.every(c => c.x < 1600 && c.x + 64 > 0 && c.y < 1216 && c.y + 64 > 0)
+      has: [map.has('12:8'), map.has('20:11'), map.has('21:12')],
+      alphas: A.Render.DISTANCE_ALPHA.slice(1, 11), boundsOk: cells.every(c => c.x < 1600 && c.x + 64 > 0 && c.y < 1216 && c.y + 64 > 0),
+      nums: {
+        count: nums.length, min: Math.min(...nums.map(p => p.d)), max: Math.max(...nums.map(p => p.d)),
+        centered: nums.every(p => Math.abs(((p.x - g.offsetX) / g.size) % 1 - 0.5) < 1e-9 && Math.abs(((p.y - g.offsetY) / g.size) % 1 - 0.5) < 1e-9),
+        sameCells: numKeys.join() === wantKeys.join()
+      },
+      numberRule: { first: A.Render.DISTANCE_NUMBER_FIRST, minCell: A.Render.DISTANCE_NUMBER_MIN_CELL },
+      levels: levels, counts: levels.map(k => edges[k].length), dup: dup,
+      sides9: { W: lv9.filter(e => e[0] === e[2] && e[0] < tx).length, E: lv9.filter(e => e[0] === e[2] && e[0] > tx).length,
+        N: lv9.filter(e => e[1] === e[3] && e[1] < ty).length, S: lv9.filter(e => e[1] === e[3] && e[1] > ty).length }
     };
   });
   check(fieldInfo.count === 218 && fieldInfo.min === 1 && fieldInfo.max === 10 && fieldInfo.has.join() === 'true,true,false' && fieldInfo.boundsOk,
     '直角距离只覆盖战场内 1～10 格（不含 0 格、上下边界裁掉 2 格后共 218 格），不画 11 格');
-  check(fieldInfo.labels.join() === '1,2,3,4,5,10', '距离图标注 1、2、3、4、5 和最外圈 10，6～9 不标');
-  check(fieldInfo.alphas.every((a, i) => a > 0 && (i === 0 || a < fieldInfo.alphas[i - 1])), '距离越远填充透明度越低，10 个分区可区分：' + fieldInfo.alphas.join(', '));
+  check(fieldInfo.alphas[0] === 0.5 && fieldInfo.alphas[9] === 0.1
+    && fieldInfo.alphas.every((a, i) => i === 0 || (a < fieldInfo.alphas[i - 1] && fieldInfo.alphas[i - 1] - a >= 0.039)),
+    '不透明度由近到远单调变淡：第 1 环 0.50，逐环递减到第 10 环 0.10：' + fieldInfo.alphas.join(', '));
+  check(fieldInfo.nums.count === 214 && fieldInfo.nums.min === 2 && fieldInfo.nums.max === 10 && fieldInfo.nums.centered && fieldInfo.nums.sameCells,
+    '直角距离在 2～10 环的每一格中心都标数字（第 1 环和棋子自身不标），共 ' + fieldInfo.nums.count + ' 个');
+  check(fieldInfo.numberRule.first === 2 && fieldInfo.numberRule.minCell === 18, '数字从第 2 环开始标；格子在屏幕上小于 18 像素时不画数字');
+  check(fieldInfo.levels.join() === '0,1,2,3,4,5,6,7,8,9,10' && fieldInfo.counts.slice(0, 10).join() === '4,12,20,28,36,44,52,60,68,76' && fieldInfo.counts[10] > 0 && !fieldInfo.dup,
+    '等值线按所属环数分层：单格棋子的第 k 环外沿正好 8k+4 条边（k=1～9，棋子自身外沿 4 条），每条边只画一次，最外沿单独一层');
+  check(fieldInfo.sides9.W > 0 && fieldInfo.sides9.E > 0 && fieldInfo.sides9.N > 0 && fieldInfo.sides9.S > 0,
+    '倒数第二环（9｜10）的边界在东、南、西、北四侧都完整存在，并归入同一层：' + JSON.stringify(fieldInfo.sides9));
 
   await clickMap(352, 224);
   st = await state();
@@ -185,41 +220,127 @@ let browser = null;
   st = await state();
   check(st.spec && st.spec.tokenId === fixture.a, '重新点选原棋子后自动恢复以它为中心的距离图');
 
-  console.log('\n绘制效果、类型切换与截图');
-  await ev(() => { __tmw.Render.fit(); }); await frames();
-  const manPix = { d1: await cellPixel(12, 10), d5: await cellPixel(15, 11), d10: await cellPixel(20, 11), d11: await cellPixel(21, 12), diag: await cellPixel(15, 12) };
-  check(manPix.d1[0] > manPix.d5[0] + 15 && manPix.d5[0] > manPix.d10[0] + 8 && manPix.d10[0] > manPix.d11[0] + 5
-    && manPix.d11.join() === '32,36,46,255' && manPix.diag[0] > manPix.diag[2],
-    '主画布上直角距离的暖色透明度由近到远逐档减弱，范围外保持背景，斜向 (3,3) 按 6 格着色');
+  console.log('\n绘制效果、数字与截图');
+  await ev(() => { const c = __tmw.Render.cam; c.scale = 1; c.tx = 0; c.ty = 0; __tmw.Render.requestDraw(); });
+  await frames();
+  await takeShot();   // 1:1 输出整块战场：截图像素与地图坐标一一对应，量线宽和色差不受缩放影响
+  const ringPixels = [];
+  for (let d = 1; d <= 10; d++) ringPixels.push(await shotBand(12 - d, 9));
+  check(ringPixels.every((p, i) => i === 0 || (p[0] < ringPixels[i - 1][0] && ringPixels[i - 1][0] - p[0] >= 7)) && ringPixels[0][0] - ringPixels[9][0] >= 70,
+    '直角距离由近到远逐环变淡（每环至少暗 7 级，没有来回跳），第 1 环与第 10 环相差 70 级以上：' + ringPixels.map(p => p[0]).join(', '));
+  const outsidePix = await shotBand(1, 9);
+  check(outsidePix.join() === '32,36,46,255' && ringPixels[9][0] > outsidePix[0] + 15, '10 环之外保持战场背景，最外圈 10 环本身仍明显亮于背景');
+  // 等值线压在格子边界上：取边界两侧相邻的两个像素求平均，左右 / 上下的色块顺序不同也不会造成偏差。
+  const shotLine = (mx, my, vertical) => ev(([mx, my, vertical]) => {
+    const A = __tmw, r = A.UI.lastShot, plan = r.plan, ctx = r.canvas.getContext('2d');
+    const px = Math.round((mx - plan.bounds.x) * plan.scale * plan.dpr), py = Math.round((my - plan.bounds.y) * plan.scale * plan.dpr);
+    const read = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+    const a = vertical ? read(px - 1, py) : read(px, py - 1), b = read(px, py);
+    return a.map((v, i) => (v + b[i]) / 2);
+  }, [mx, my, vertical]);
+  const lineW = await shotLine(192, 608, true), lineE = await shotLine(1408, 608, true), lineN = await shotLine(736, 64, false), lineS = await shotLine(736, 1152, false);
+  const lineSpread = Math.max(...[0, 1, 2].map(i => Math.max(lineW[i], lineE[i], lineN[i], lineS[i]) - Math.min(lineW[i], lineE[i], lineN[i], lineS[i])));
+  check(lineSpread <= 4,
+    '倒数第二环（9｜10）的边界线在东、南、西、北四侧颜色一致，不再一侧亮一侧暗：' + [lineW, lineE, lineN, lineS].map(p => p.slice(0, 3).map(Math.round).join(',')).join(' | '));
+  const lineR = [];
+  let allLines = true;
+  const colorDist = (a, b) => [0, 1, 2].reduce((sum, k) => sum + Math.abs(a[k] - b[k]), 0);
+  for (let d = 1; d <= 9; d++) {
+    const p = await shotLine((12 - d) * 64, 608, true);
+    lineR.push(Math.round(colorDist(p, ringPixels[d - 1])) + '/' + Math.round(colorDist(p, ringPixels[d])));
+    if (!(colorDist(p, ringPixels[d - 1]) >= 30 && colorDist(p, ringPixels[d]) >= 30)) allLines = false;
+  }
+  check(allLines, '相邻每一环之间都有清晰的等值线，与两侧色块的色差都在 30 级以上（近处色块很实，线芯仍分得出来）：' + lineR.join(', '));
+  const outerW = await shotLine(128, 608, true);
+  check(outerW[0] >= 200 && outerW[0] > lineW[0] + 30,
+    '整个范围的最外沿（10 环之外）单独加粗加亮，范围边界清晰（线上还压着一层 35% 的网格线）：' + Math.round(outerW[0]));
+  const manPix = { d1: ringPixels[0], d5: ringPixels[4], d10: ringPixels[9], d11: outsidePix, diag: await shotBand(15, 12) };
+  check(manPix.diag[0] === ringPixels[5][0] && manPix.diag[0] > manPix.diag[2], '斜向 (3,3) 的格子按直角距离 6 格着色，与第 6 环同色');
+  const ink1 = await shotInk(11, 9, 0.5), ink2 = await shotInk(10, 9, 0.5), ink10 = await shotInk(2, 9, 0.5);
+  check(ink1 === 0 && ink2 > 0 && ink10 > 0, '第 2～10 环的格子中央有数字笔画，第 1 环没有数字：' + [ink1, ink2, ink10].join(', '));
+  // 其他棋子站在标了数字的格子上：棋子本体盖住数字（距离图在所有棋子之下）
+  // 临时清空这枚棋子的缩写：否则棋子正中的白色缩写会和“白色数字”混淆
+  await ev((id) => { const t = __tmw.findToken(id); t.base.x = 672; t.base.y = 608; t.base.abbr = ''; __tmw.Render.requestDraw(); }, fixture.b);
+  await frames();
+  await takeShot();
+  const covered = await shotCell(10, 9, 0.5, 0.5), coveredInk = await shotInk(10, 9, 0.5);
+  check(covered[0] > 180 && covered[0] < 230 && covered[1] < 120 && coveredInk === 0,
+    '其他棋子站在标了数字的格子上时，棋子本体盖住数字（距离图在所有棋子之下）：' + covered.slice(0, 3).join(',') + '，白色像素 ' + coveredInk);
+  await ev((id) => { const t = __tmw.findToken(id); t.base.x = 352; t.base.y = 224; t.base.abbr = '乙'; __tmw.Render.requestDraw(); }, fixture.b);
+  await frames();
+  // 缩得太小不画数字
+  await ev(() => { const c = __tmw.Render.cam; c.scale = 0.2; __tmw.Render.requestDraw(); });
+  await takeShot();
+  const tiny = { ink: await shotInk(10, 9, 0.5), size: await ev(() => [__tmw.UI.lastShot.canvas.width, __tmw.UI.lastShot.canvas.height]) };
+  check(tiny.ink === 0 && tiny.size.join('x') === '320x243', '缩到格子在屏幕上只有约 13 像素时不画数字（色块和等值线照常），截图仍输出整块战场：' + tiny.size.join('x'));
+  await ev(() => { const c = __tmw.Render.cam; c.scale = 0.3; __tmw.Render.requestDraw(); });
+  await takeShot();
+  const smallInk = await shotInk(10, 9, 0.5);
+  check(smallInk > 0, '格子在屏幕上约 19 像素（刚过 18 像素阈值）时数字恢复显示');
+  await ev(() => { const c = __tmw.Render.cam; c.scale = 1; __tmw.Render.requestDraw(); });
+  await frames();
+  await ev(() => { __tmw.scene().background = '#d9d2c2'; __tmw.Render.requestDraw(); });
+  await frames();
+  await takeShot();
+  const lightPixels = [];
+  for (let d = 1; d <= 10; d++) lightPixels.push(await shotBand(12 - d, 9));
+  const lightDiffs = lightPixels.slice(1).map((p, i) => [0, 1, 2].reduce((sum, k) => sum + Math.abs(p[k] - lightPixels[i][k]), 0));
+  const lightDrop = [0, 1, 2].reduce((sum, k) => sum + Math.abs(lightPixels[0][k] - lightPixels[9][k]), 0);
+  check(lightDiffs.every(v => v >= 6) && lightDrop >= 60,
+    '浅色地图底色下同样由近到远逐环变淡（相邻环 RGB 合计 ≥ 6 级，第 1 环与第 10 环 ≥ 60 级）：' + lightDiffs.map(Math.round).join(', ') + '；首尾差 ' + Math.round(lightDrop));
+  await ev(() => { __tmw.scene().background = '#20242e'; __tmw.Render.requestDraw(); });
+  await frames();
   await mode('chebyshev').check(); await frames();
   st = await state();
-  const chebPix = { diag: await cellPixel(15, 12), d1: await cellPixel(12, 10) };
-  const chebInfo = await ev(() => {
+  await takeShot();
+  const chebPix = { diag: await shotBand(15, 12) };
+  const chebInfo = await ev((bigId) => {
     const A = __tmw, s = A.scene(), spec = A.Render.distanceMapSpec(s), cells = A.Render.distanceCells(s, spec);
-    const labels = A.Render.distanceLabelPoints(s, spec, cells).map(p => p.d);
+    const nums = A.Render.distanceNumberPoints(s, spec, cells), cx = spec.center.x, cy = spec.center.y;
+    const arm = function (list, test) { return list.filter(test).map(p => p.d).sort((a, b) => a - b); };
+    const big = A.findToken(bigId);
+    const bigNums = A.Render.distanceNumberPoints(s, { mode: 'chebyshev', footprint: A.Render.tokenFootprint(s, big), center: { x: big.base.x, y: big.base.y } });
     const map = new Set(cells.map(c => c.cx + ':' + c.cy));
-    return { count: cells.length, labels: labels, has: [map.has('22:18'), map.has('23:18')] };
-  });
+    return {
+      count: cells.length, has: [map.has('22:18'), map.has('23:18')],
+      total: nums.length, min: Math.min(...nums.map(p => p.d)), onAxes: nums.every(p => p.x === cx || p.y === cy),
+      east: arm(nums, p => p.y === cy && p.x > cx), west: arm(nums, p => p.y === cy && p.x < cx),
+      south: arm(nums, p => p.x === cx && p.y > cy), north: arm(nums, p => p.x === cx && p.y < cy),
+      big: {
+        total: bigNums.length, onAxes: bigNums.every(p => p.x === big.base.x || p.y === big.base.y),
+        east: arm(bigNums, p => p.y === big.base.y && p.x > big.base.x), south: arm(bigNums, p => p.x === big.base.x && p.y > big.base.y),
+        west: arm(bigNums, p => p.y === big.base.y && p.x < big.base.x), north: arm(bigNums, p => p.x === big.base.x && p.y < big.base.y)
+      }
+    };
+  }, fixture.big);
   check(st.spec.mode === 'chebyshev' && st.spec.label === '棋盘距离' && st.undo === beforeMap.undo, '切换到棋盘距离只改变显示类型，不写历史');
   check(chebPix.diag[2] > chebPix.diag[0] + 20 && chebPix.diag[2] > manPix.diag[2] + 20, '棋盘距离使用冷色，且斜向 (3,3) 按棋盘距离 3 格着色，与直角距离的 6 格明显不同');
-  check(chebInfo.count === 398 && chebInfo.labels.join() === '1,2,3,4,5,10' && chebInfo.has.join() === 'true,false',
-    '棋盘距离覆盖战场内 1～10 格（方形范围不含 0 格并被边界裁掉后共 398 格），角部 (10,9) 仍算 10 格而 (11,9) 不入图，标签规则相同');
+  check(chebInfo.count === 398 && chebInfo.has.join() === 'true,false',
+    '棋盘距离覆盖战场内 1～10 格（方形范围不含 0 格并被边界裁掉后共 398 格），角部 (10,9) 仍算 10 格而 (11,9) 不入图');
+  check(chebInfo.onAxes && chebInfo.min === 2 && chebInfo.total === 34 && chebInfo.east.join() === '2,3,4,5,6,7,8,9,10' && chebInfo.west.join() === '2,3,4,5,6,7,8,9,10'
+    && chebInfo.south.join() === '2,3,4,5,6,7,8,9' && chebInfo.north.join() === '2,3,4,5,6,7,8,9',
+    '棋盘距离只在与棋子中心同一行、同一列的格子上标 2～10，形成十字；第 1 环不标，被战场边界裁掉的不标：' + JSON.stringify([chebInfo.east, chebInfo.west, chebInfo.south, chebInfo.north]));
+  check(chebInfo.big.onAxes && chebInfo.big.total === 18 && chebInfo.big.east.join() === '2,3,4,5,6,7,8,9,10' && chebInfo.big.south.join() === '2,3,4,5,6,7,8,9,10'
+    && chebInfo.big.west.length === 0 && chebInfo.big.north.length === 0,
+    '多格棋子（2×2）也只画中心一行一列：十字穿过棋子几何中心，不是双线十字；超出战场的方向不标');
+  const chebInk = { east: await shotInk(14, 9, 0.5), south: await shotInk(12, 11, 0.5), off: await shotInk(15, 10, 0.5) };
+  check(chebInk.east > 0 && chebInk.south > 0 && chebInk.off === 0, '十字上（同一行、同一列）的格子有数字，其余格子没有：' + JSON.stringify(chebInk));
 
   await mode('manhattan').check();
   await ev(() => { const c = __tmw.Render.cam; c.scale = 0.5; c.tx = 0; c.ty = 0; __tmw.Render.requestDraw(); }); await frames();
   await mode('off').check(); await frames();
   await takeShot();
-  const shotOff = { size: await ev(() => [__tmw.UI.lastShot.canvas.width, __tmw.UI.lastShot.canvas.height]), d1: await screenshotCellPixel(12, 10), d10: await screenshotCellPixel(20, 11) };
+  const shotOff = { size: await ev(() => [__tmw.UI.lastShot.canvas.width, __tmw.UI.lastShot.canvas.height]), d1: await shotBand(12, 10), d10: await shotBand(20, 11) };
   check(shotOff.size.join('x') === '800x608' && shotOff.d1.join() === '32,36,46,255', '关闭距离图时截图仍是纯战场背景，尺寸为战场缩放后的 800×608');
   await mode('manhattan').check(); await frames();
   await takeShot();
-  const shotMan = { d1: await screenshotCellPixel(12, 10), d5: await screenshotCellPixel(15, 11), d10: await screenshotCellPixel(20, 11), d11: await screenshotCellPixel(21, 12) };
-  check(shotMan.d1[0] > shotOff.d1[0] + 30 && shotMan.d1[0] > shotMan.d5[0] + 15 && shotMan.d5[0] > shotMan.d10[0] + 8 && shotMan.d10[0] > shotOff.d10[0] + 5,
-    '截图包含已开启的直角距离图，分区透明度和颜色与主画布一致');
+  const shotMan = { d1: await shotBand(12, 10), d5: await shotBand(15, 11), d10: await shotBand(20, 11), d11: await shotBand(21, 12), ink: await shotInk(15, 11, 0.5) };
+  check(shotMan.d1[0] > shotOff.d1[0] + 30 && shotMan.d1[0] > shotMan.d5[0] + 15 && shotMan.d5[0] > shotMan.d10[0] + 8 && shotMan.d10[0] > shotOff.d10[0] + 5 && shotMan.ink > 0,
+    '截图包含已开启的直角距离图（色块由近到远变淡）和格子上的数字');
   check(shotMan.d11.join() === shotOff.d1.join(), '距离图之外的格子不进入截图，截图范围没有因叠加层扩大');
   await mode('chebyshev').check(); await frames();
   await takeShot();
-  const shotCheb = await screenshotCellPixel(15, 12);
+  const shotCheb = await shotBand(15, 12);
   check(shotCheb[2] > shotCheb[0] + 20 && shotCheb[2] > manPix.diag[2], '切换到棋盘距离后再次截图，图片同步切换为冷色的棋盘距离图');
   await mode('off').check(); await frames();
   const offPix = await cellPixel(12, 10);
