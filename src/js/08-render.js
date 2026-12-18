@@ -614,10 +614,14 @@ Render.DISTANCE_MODES = {
   chebyshev: { label: '棋盘距离', rgb: '83,193,255', line: '#d8f0ff' }
 };
 Render.DISTANCE_CASING = '#0b0d12';   // 等值线的深色衬底：浅色地图上也能看清
-// 由近到远单调变淡；下标就是距离，0 格（棋子自身）不铺色。
-// 数值是不透明程度：第 1 环 0.50，逐环均匀递减到第 10 环 0.10（相邻环相差约 0.04～0.05）。
-// 不做明暗交替——交替会让深浅来回跳，看不出“越远越淡”的大小关系。
-Render.DISTANCE_ALPHA = [0, 0.50, 0.46, 0.41, 0.37, 0.32, 0.28, 0.23, 0.19, 0.14, 0.10];
+// 不透明度表：下标就是距离，0 格（棋子自身）不铺色；两端都是第 1 环 0.80、第 10 环 0.10。
+// 直角距离（红）：由近到远单调变淡，每一环都比上一环浅。
+Render.DISTANCE_ALPHA = [0, 0.80, 0.72, 0.64, 0.57, 0.49, 0.41, 0.33, 0.26, 0.18, 0.10];
+// 棋盘距离（蓝）：明暗交替，奇偶两列各自逐环变淡；相邻两环始终至少差 0.10，比单调渐淡更容易数环。
+Render.DISTANCE_ALPHA_ALT = [0, 0.80, 0.46, 0.66, 0.35, 0.53, 0.24, 0.39, 0.15, 0.25, 0.10];
+Render.distanceAlpha = function (mode, d) {
+  return (mode === 'chebyshev' ? Render.DISTANCE_ALPHA_ALT : Render.DISTANCE_ALPHA)[d] || 0;
+};
 // 距离数字：第 1 环紧贴棋子、不言自明，不标；从第 2 环标到第 10 环。
 Render.DISTANCE_NUMBER_FIRST = 2;
 // 格子在屏幕上的边长小于这个像素值时不画数字：缩得太小时数字会糊成一片（色块和等值线照常显示）。
@@ -731,7 +735,7 @@ function drawDistanceMap(scene) {
   Object.keys(bands).forEach(function (k) {
     ctx.beginPath();
     bands[k].forEach(function (c) { ctx.rect(c.x, c.y, g.size, g.size); });
-    ctx.fillStyle = 'rgba(' + rgb + ',' + Render.DISTANCE_ALPHA[k] + ')';
+    ctx.fillStyle = 'rgba(' + rgb + ',' + Render.distanceAlpha(spec.mode, Number(k)) + ')';
     ctx.fill();
   });
   // 每条等值线整圈同一种粗细和深浅；先垫一层深色衬底，再画一根接近白色的细芯。

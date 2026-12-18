@@ -1857,7 +1857,7 @@ let browser = null;
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.1' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(expectedVersion === '1.1.1' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));

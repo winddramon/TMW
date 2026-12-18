@@ -227,7 +227,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.1 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.1.1 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -262,7 +262,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形纹理增至 55 种，含家具、陈设、覆盖物、隔断；墙体、门窗新增“立体”画法，物件和覆盖默认不描边。\n· 框选、整组移动、创建副本与剪贴板复制/剪切/粘贴；新增 Ctrl+C/X/V/D、Ctrl+Z/Y/Shift+Z。\n· 形状和地形可锁定，去掉对象级显隐；截图只保留战场范围；修复属性栏标题竖排。\n· 测距增加按格子计算的直角距离、棋盘距离；新增只跟随单选棋子的距离图图层（逐环变淡、格子上标数），可切换并进入整场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n首个正式版本：单文件、离线可用的跑团地图工具。\n\n· 地图与场景：导入 / 替换地图、网格与场景范围、缩放平移、本地自动保存、工程导入导出。\n· 形状与地形：内置与自定义形状、90° 旋转、18 种像素纹理地形；填充与边框可设“无色”。\n· 棋子与角色卡：纯色 / 图片棋子、吸附与层级；角色卡自动识别名字及最大 HP / MP / SP，支持血条、死阈和按角色卡重设。\n· 数据表与先攻：直接编辑名称、先攻、生命 / 法力 / 精神的当前与最大值、状态备注；支持排序、清空先攻值、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、名称标签、整场截图、撤销 / 重做、快捷键。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，不再把正文或升级点数说明里的 HP / MP / SP 数字误读为属性。\n· 选中棋子后，数据表自动滚动到对应行时会避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.1.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 新增距离图：单选棋子覆盖格为 0；直角距离 0.80→0.10 渐淡并逐格标数，棋盘距离 0.80→0.10 明暗交替并沿中心行列标成十字；在棋子之下，可切换、可进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形纹理 55 种（家具、陈设、覆盖物、隔断），墙体门窗“立体”画法，物件与覆盖默认不描边。\n· 框选、整组移动、创建副本与剪贴板复制/剪切/粘贴；Ctrl+C/X/V/D、Ctrl+Z/Y/Shift+Z 快捷键。\n· 形状/地形可锁定并移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图与场景：导入/替换地图、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形；填充与边框可设“无色”。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；角色卡识别名字及最大 HP / MP / SP，含血条、死阈与重设。\n· 数据表与先攻：编辑名称、先攻、三组当前/最大值与备注；支持排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销/重做与快捷键。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的 HP / MP / SP 数字不再误读。\n· 选中棋子后，数据表自动滚动会避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -3100,10 +3100,14 @@ Render.DISTANCE_MODES = {
   chebyshev: { label: '棋盘距离', rgb: '83,193,255', line: '#d8f0ff' }
 };
 Render.DISTANCE_CASING = '#0b0d12';   // 等值线的深色衬底：浅色地图上也能看清
-// 由近到远单调变淡；下标就是距离，0 格（棋子自身）不铺色。
-// 数值是不透明程度：第 1 环 0.50，逐环均匀递减到第 10 环 0.10（相邻环相差约 0.04～0.05）。
-// 不做明暗交替——交替会让深浅来回跳，看不出“越远越淡”的大小关系。
-Render.DISTANCE_ALPHA = [0, 0.50, 0.46, 0.41, 0.37, 0.32, 0.28, 0.23, 0.19, 0.14, 0.10];
+// 不透明度表：下标就是距离，0 格（棋子自身）不铺色；两端都是第 1 环 0.80、第 10 环 0.10。
+// 直角距离（红）：由近到远单调变淡，每一环都比上一环浅。
+Render.DISTANCE_ALPHA = [0, 0.80, 0.72, 0.64, 0.57, 0.49, 0.41, 0.33, 0.26, 0.18, 0.10];
+// 棋盘距离（蓝）：明暗交替，奇偶两列各自逐环变淡；相邻两环始终至少差 0.10，比单调渐淡更容易数环。
+Render.DISTANCE_ALPHA_ALT = [0, 0.80, 0.46, 0.66, 0.35, 0.53, 0.24, 0.39, 0.15, 0.25, 0.10];
+Render.distanceAlpha = function (mode, d) {
+  return (mode === 'chebyshev' ? Render.DISTANCE_ALPHA_ALT : Render.DISTANCE_ALPHA)[d] || 0;
+};
 // 距离数字：第 1 环紧贴棋子、不言自明，不标；从第 2 环标到第 10 环。
 Render.DISTANCE_NUMBER_FIRST = 2;
 // 格子在屏幕上的边长小于这个像素值时不画数字：缩得太小时数字会糊成一片（色块和等值线照常显示）。
@@ -3217,7 +3221,7 @@ function drawDistanceMap(scene) {
   Object.keys(bands).forEach(function (k) {
     ctx.beginPath();
     bands[k].forEach(function (c) { ctx.rect(c.x, c.y, g.size, g.size); });
-    ctx.fillStyle = 'rgba(' + rgb + ',' + Render.DISTANCE_ALPHA[k] + ')';
+    ctx.fillStyle = 'rgba(' + rgb + ',' + Render.distanceAlpha(spec.mode, Number(k)) + ')';
     ctx.fill();
   });
   // 每条等值线整圈同一种粗细和深浅；先垫一层深色衬底，再画一根接近白色的细芯。

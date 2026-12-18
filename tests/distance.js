@@ -52,17 +52,18 @@ let browser = null;
   }, [cx, cy, fx, fy]);
   // 色块取样点：格子左上角附近，避开格子中央的数字和格子边界上的等值线
   const shotBand = (cx, cy) => shotCell(cx, cy, 0.1, 0.1);
-  // 格子中央区域里“接近白色”的像素个数：有数字时大于 0，没有数字时为 0
-  const shotInk = (cx, cy, frac) => ev(([cx, cy, frac]) => {
+  // 格子中央区域里某个通道“接近白色”的像素个数：有数字时大于 0，没有数字时为 0
+  // 默认看绿色通道（直角距离的红色块绿色很低）；棋盘距离的蓝色块绿色偏高，改看红色通道
+  const shotInk = (cx, cy, frac, ch) => ev(([cx, cy, frac, ch]) => {
     const A = __tmw, g = A.scene().grid, r = A.UI.lastShot, plan = r.plan, ctx = r.canvas.getContext('2d');
     const mx = g.offsetX + (cx + 0.5) * g.size, my = g.offsetY + (cy + 0.5) * g.size;
     const px = Math.round((mx - plan.bounds.x) * plan.scale * plan.dpr), py = Math.round((my - plan.bounds.y) * plan.scale * plan.dpr);
     const half = Math.max(2, Math.floor(g.size * plan.scale * plan.dpr * frac / 2));
     const data = ctx.getImageData(px - half, py - half, half * 2 + 1, half * 2 + 1).data;
     let n = 0;
-    for (let i = 1; i < data.length; i += 4) if (data[i] >= 120) n++;
+    for (let i = ch; i < data.length; i += 4) if (data[i] >= 120) n++;
     return n;
-  }, [cx, cy, frac]);
+  }, [cx, cy, frac, ch === undefined ? 1 : ch]);
   const takeShot = async () => {
     await ev(() => { __tmw.UI.lastShot = null; });
     await page.locator('#btn-screenshot').click();
@@ -189,9 +190,9 @@ let browser = null;
   });
   check(fieldInfo.count === 218 && fieldInfo.min === 1 && fieldInfo.max === 10 && fieldInfo.has.join() === 'true,true,false' && fieldInfo.boundsOk,
     '直角距离只覆盖战场内 1～10 格（不含 0 格、上下边界裁掉 2 格后共 218 格），不画 11 格');
-  check(fieldInfo.alphas[0] === 0.5 && fieldInfo.alphas[9] === 0.1
-    && fieldInfo.alphas.every((a, i) => i === 0 || (a < fieldInfo.alphas[i - 1] && fieldInfo.alphas[i - 1] - a >= 0.039)),
-    '不透明度由近到远单调变淡：第 1 环 0.50，逐环递减到第 10 环 0.10：' + fieldInfo.alphas.join(', '));
+  check(fieldInfo.alphas[0] === 0.8 && fieldInfo.alphas[9] === 0.1
+    && fieldInfo.alphas.every((a, i) => i === 0 || (a < fieldInfo.alphas[i - 1] && fieldInfo.alphas[i - 1] - a >= 0.07)),
+    '直角距离由近到远单调变淡：第 1 环 0.80，逐环递减到第 10 环 0.10：' + fieldInfo.alphas.join(', '));
   check(fieldInfo.nums.count === 214 && fieldInfo.nums.min === 2 && fieldInfo.nums.max === 10 && fieldInfo.nums.centered && fieldInfo.nums.sameCells,
     '直角距离在 2～10 环的每一格中心都标数字（第 1 环和棋子自身不标），共 ' + fieldInfo.nums.count + ' 个');
   check(fieldInfo.numberRule.first === 2 && fieldInfo.numberRule.minCell === 18, '数字从第 2 环开始标；格子在屏幕上小于 18 像素时不画数字');
@@ -226,8 +227,8 @@ let browser = null;
   await takeShot();   // 1:1 输出整块战场：截图像素与地图坐标一一对应，量线宽和色差不受缩放影响
   const ringPixels = [];
   for (let d = 1; d <= 10; d++) ringPixels.push(await shotBand(12 - d, 9));
-  check(ringPixels.every((p, i) => i === 0 || (p[0] < ringPixels[i - 1][0] && ringPixels[i - 1][0] - p[0] >= 7)) && ringPixels[0][0] - ringPixels[9][0] >= 70,
-    '直角距离由近到远逐环变淡（每环至少暗 7 级，没有来回跳），第 1 环与第 10 环相差 70 级以上：' + ringPixels.map(p => p[0]).join(', '));
+  check(ringPixels.every((p, i) => i === 0 || (p[0] < ringPixels[i - 1][0] && ringPixels[i - 1][0] - p[0] >= 15)) && ringPixels[0][0] - ringPixels[9][0] >= 120,
+    '直角距离由近到远逐环变淡（每环至少暗 15 级，没有来回跳），第 1 环与第 10 环相差 120 级以上：' + ringPixels.map(p => p[0]).join(', '));
   const outsidePix = await shotBand(1, 9);
   check(outsidePix.join() === '32,36,46,255' && ringPixels[9][0] > outsidePix[0] + 15, '10 环之外保持战场背景，最外圈 10 环本身仍明显亮于背景');
   // 等值线压在格子边界上：取边界两侧相邻的两个像素求平均，左右 / 上下的色块顺序不同也不会造成偏差。
@@ -294,6 +295,12 @@ let browser = null;
   st = await state();
   await takeShot();
   const chebPix = { diag: await shotBand(15, 12) };
+  const chebRing = [];
+  for (let d = 1; d <= 10; d++) chebRing.push((await shotBand(12 - d, 9))[2]);
+  check(chebRing.every((v, i) => i === 0 || Math.abs(v - chebRing[i - 1]) >= 20)
+    && [1, 3, 5, 7].every(i => chebRing[i + 2] < chebRing[i]) && [0, 2, 4, 6].every(i => chebRing[i + 2] < chebRing[i])
+    && chebRing.every((v, i) => i === 0 || (i % 2 === 1 ? v < chebRing[i - 1] : v > chebRing[i - 1])),
+    '棋盘距离的色块确实明暗交替（相邻两环至少差 20 级），奇偶两列各自逐环变淡：' + chebRing.join(', '));
   const chebInfo = await ev((bigId) => {
     const A = __tmw, s = A.scene(), spec = A.Render.distanceMapSpec(s), cells = A.Render.distanceCells(s, spec);
     const nums = A.Render.distanceNumberPoints(s, spec, cells), cx = spec.center.x, cy = spec.center.y;
@@ -303,6 +310,7 @@ let browser = null;
     const map = new Set(cells.map(c => c.cx + ':' + c.cy));
     return {
       count: cells.length, has: [map.has('22:18'), map.has('23:18')],
+      alphas: A.Render.DISTANCE_ALPHA_ALT.slice(1, 11),
       total: nums.length, min: Math.min(...nums.map(p => p.d)), onAxes: nums.every(p => p.x === cx || p.y === cy),
       east: arm(nums, p => p.y === cy && p.x > cx), west: arm(nums, p => p.y === cy && p.x < cx),
       south: arm(nums, p => p.x === cx && p.y > cy), north: arm(nums, p => p.x === cx && p.y < cy),
@@ -317,13 +325,18 @@ let browser = null;
   check(chebPix.diag[2] > chebPix.diag[0] + 20 && chebPix.diag[2] > manPix.diag[2] + 20, '棋盘距离使用冷色，且斜向 (3,3) 按棋盘距离 3 格着色，与直角距离的 6 格明显不同');
   check(chebInfo.count === 398 && chebInfo.has.join() === 'true,false',
     '棋盘距离覆盖战场内 1～10 格（方形范围不含 0 格并被边界裁掉后共 398 格），角部 (10,9) 仍算 10 格而 (11,9) 不入图');
+  check(chebInfo.alphas[0] === 0.8 && chebInfo.alphas[9] === 0.1
+    && chebInfo.alphas.every((a, i) => i === 0 || Math.abs(a - chebInfo.alphas[i - 1]) >= 0.10)
+    && chebInfo.alphas.every((a, i) => i === 0 || (i % 2 === 0 ? a < chebInfo.alphas[i - 2] : a < chebInfo.alphas[i - 1]))
+    && chebInfo.alphas.every((a, i) => i === 0 || i % 2 === 1 || a > chebInfo.alphas[i - 1]),
+    '棋盘距离使用明暗交替且整体渐淡：第 1 环 0.80 → 第 10 环 0.10，相邻环至少相差 0.10，奇偶两列各自逐环变淡：' + chebInfo.alphas.join(', '));
   check(chebInfo.onAxes && chebInfo.min === 2 && chebInfo.total === 34 && chebInfo.east.join() === '2,3,4,5,6,7,8,9,10' && chebInfo.west.join() === '2,3,4,5,6,7,8,9,10'
     && chebInfo.south.join() === '2,3,4,5,6,7,8,9' && chebInfo.north.join() === '2,3,4,5,6,7,8,9',
     '棋盘距离只在与棋子中心同一行、同一列的格子上标 2～10，形成十字；第 1 环不标，被战场边界裁掉的不标：' + JSON.stringify([chebInfo.east, chebInfo.west, chebInfo.south, chebInfo.north]));
   check(chebInfo.big.onAxes && chebInfo.big.total === 18 && chebInfo.big.east.join() === '2,3,4,5,6,7,8,9,10' && chebInfo.big.south.join() === '2,3,4,5,6,7,8,9,10'
     && chebInfo.big.west.length === 0 && chebInfo.big.north.length === 0,
     '多格棋子（2×2）也只画中心一行一列：十字穿过棋子几何中心，不是双线十字；超出战场的方向不标');
-  const chebInk = { east: await shotInk(14, 9, 0.5), south: await shotInk(12, 11, 0.5), off: await shotInk(15, 10, 0.5) };
+  const chebInk = { east: await shotInk(14, 9, 0.5, 0), south: await shotInk(12, 11, 0.5, 0), off: await shotInk(15, 10, 0.5, 0) };
   check(chebInk.east > 0 && chebInk.south > 0 && chebInk.off === 0, '十字上（同一行、同一列）的格子有数字，其余格子没有：' + JSON.stringify(chebInk));
 
   await mode('manhattan').check();
