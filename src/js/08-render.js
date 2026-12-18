@@ -143,7 +143,10 @@ Render.draw = function (opts) {
   // 图层 7：战争迷雾（仍然盖住标签和血条）
   if (scene.fog.enabled && scene.view.fog) drawFog(scene);
 
-  // 图层 8、9 是临时辅助：测量线、选中框、工具预览、位置指示。截图时用 clean 跳过，得到干净的战场画面。
+  // 距离图是玩家可见的显示层：画在迷雾之后、临时辅助之前，并随截图一起输出。
+  drawDistanceMap(scene);
+
+  // 图层 9、10 是临时辅助：测量线、选中框、工具预览、位置指示。截图时用 clean 跳过。
   if (!(opts && opts.clean)) {
     // 图层 8：测量辅助
     drawToolOverlay('aux', scene);
@@ -603,6 +606,135 @@ function drawGrid(scene, ext) {
   ctx.globalAlpha = 1;
 }
 
+// ---------- 距离图叠加层（直角距离 = 曼哈顿距离，棋盘距离 = 切比雪夫距离） ----------
+Render.DISTANCE_MAX = 10;
+Render.DISTANCE_LABELS = [1, 2, 3, 4, 5, 10];   // 1～5 逐格标，6～9 省略，最外圈 10 再标一次
+Render.DISTANCE_MODES = {
+  manhattan: { label: '直角距离', rgb: '255,121,112' },
+  chebyshev: { label: '棋盘距离', rgb: '83,193,255' }
+};
+// 距离越远越透明；下标就是距离，0 格（棋子自身）不铺色。
+Render.DISTANCE_ALPHA = [0, 0.32, 0.28, 0.24, 0.20, 0.16, 0.13, 0.105, 0.085, 0.07, 0.055];
+
+// 棋子外接正方形碰到的格子集合（连续矩形）。奇偶尺寸和未吸附位置都按实际覆盖计算。
+Render.tokenFootprint = function (scene, token) {
+  const g = scene.grid, r = App.tokenRadius(scene, token), eps = 1e-9;
+  const left = token.base.x - r, top = token.base.y - r, right = token.base.x + r, bottom = token.base.y + r;
+  return {
+    minX: Math.floor((left - g.offsetX) / g.size + eps),
+    maxX: Math.ceil((right - g.offsetX) / g.size - eps) - 1,
+    minY: Math.floor((top - g.offsetY) / g.size + eps),
+    maxY: Math.ceil((bottom - g.offsetY) / g.size - eps) - 1
+  };
+};
+// 到棋子覆盖格集合的最短格距。覆盖格本身为 0，向外按所选棋盘度量扩展。
+Render.distanceAt = function (fp, cx, cy, mode) {
+  const dx = cx < fp.minX ? fp.minX - cx : cx > fp.maxX ? cx - fp.maxX : 0;
+  const dy = cy < fp.minY ? fp.minY - cy : cy > fp.maxY ? cy - fp.maxY : 0;
+  return mode === 'chebyshev' ? Math.max(dx, dy) : dx + dy;
+};
+// 只有距离图开启并恰好单选一枚可见棋子时生效；选其他对象、框选多枚或未选时返回 null。
+Render.distanceMapSpec = function (scene) {
+  const mode = App.state.ui.distanceMap || 'off', cfg = Render.DISTANCE_MODES[mode];
+  const sel = App.state.selected || [];
+  if (!scene || !cfg || sel.length !== 1 || sel[0].type !== 'token') return null;
+  const t = scene.tokens.find(function (x) { return x.id === sel[0].id; });
+  if (!t || !t.base.visible) return null;
+  return { mode: mode, label: cfg.label, rgb: cfg.rgb, tokenId: t.id, tokenName: t.base.name, footprint: Render.tokenFootprint(scene, t) };
+};
+// 战场内 1～10 格的所有格子。0 格属于棋子本身，不画；超出 10 格也不画。
+Render.distanceCells = function (scene, spec) {
+  const g = scene.grid, ext = App.worldExtent(scene), size = g.size;
+  const cx0 = Math.floor((ext.x - g.offsetX) / size), cx1 = Math.ceil((ext.x + ext.w - g.offsetX) / size) - 1;
+  const cy0 = Math.floor((ext.y - g.offsetY) / size), cy1 = Math.ceil((ext.y + ext.h - g.offsetY) / size) - 1;
+  const out = [];
+  for (let cy = cy0; cy <= cy1; cy++) {
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const d = Render.distanceAt(spec.footprint, cx, cy, spec.mode);
+      if (d < 1 || d > Render.DISTANCE_MAX) continue;
+      const x = g.offsetX + cx * size, y = g.offsetY + cy * size;
+      if (Math.min(x + size, ext.x + ext.w) <= Math.max(x, ext.x) || Math.min(y + size, ext.y + ext.h) <= Math.max(y, ext.y)) continue;
+      out.push({ cx: cx, cy: cy, d: d, x: x, y: y });
+    }
+  }
+  return out;
+};
+// 标签沿四个方向分散摆放，避免相邻数字挤在一起；1～5 逐格、6～9 省略、10 只标最外圈。
+Render.distanceLabelPoints = function (scene, spec, cells) {
+  cells = cells || Render.distanceCells(scene, spec);
+  const g = scene.grid, ext = App.worldExtent(scene), px = 1 / Render.cam.scale, fp = spec.footprint;
+  const at = new Map(cells.map(function (c) { return [c.cx + ':' + c.cy, c]; }));
+  const midX = Math.floor((fp.minX + fp.maxX) / 2), midY = Math.floor((fp.minY + fp.maxY) / 2);
+  const prefer = { 1: 'E', 2: 'W', 3: 'S', 4: 'N', 5: 'E', 10: 'W' };
+  const placed = [];
+  const pick = function (cx, cy, d, checkGap) {
+    const c = at.get(cx + ':' + cy);
+    if (!c || c.d !== d) return null;
+    const x = g.offsetX + (cx + 0.5) * g.size, y = g.offsetY + (cy + 0.5) * g.size;
+    if (x < ext.x + 20 * px || x > ext.x + ext.w - 20 * px || y < ext.y + 14 * px || y > ext.y + ext.h - 14 * px) return null;
+    if (checkGap && placed.some(function (p) { return Math.hypot(p.x - x, p.y - y) * Render.cam.scale < 32; })) return null;
+    return { d: d, x: x, y: y };
+  };
+  Render.DISTANCE_LABELS.forEach(function (d) {
+    const order = [prefer[d], 'E', 'W', 'S', 'N'];
+    const candidates = [];
+    order.forEach(function (dir) {
+      if (dir === 'E') candidates.push([fp.maxX + d, midY]);
+      else if (dir === 'W') candidates.push([fp.minX - d, midY]);
+      else if (dir === 'S') candidates.push([midX, fp.maxY + d]);
+      else if (dir === 'N') candidates.push([midX, fp.minY - d]);
+    });
+    let found = null, fallback = null;
+    for (const c of candidates) {
+      if (!fallback) fallback = pick(c[0], c[1], d, false);
+      found = pick(c[0], c[1], d, true);
+      if (found) break;
+    }
+    if (found || fallback) placed.push(found || fallback);
+  });
+  return placed;
+};
+// 画填充色阶、等值边界和距离数字。此层不受 clean /clipExtent 影响：截图必须包含它。
+function drawDistanceMap(scene) {
+  const spec = Render.distanceMapSpec(scene);
+  if (!spec) return;
+  const cells = Render.distanceCells(scene, spec), ctx = Render.ctx, g = scene.grid, ext = App.worldExtent(scene), px = 1 / Render.cam.scale;
+  const rgb = spec.rgb, fill = new Map(cells.map(function (c) { return [c.cx + ':' + c.cy, c]; }));
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ext.x, ext.y, ext.w, ext.h);
+  ctx.clip();
+  cells.forEach(function (c) {
+    ctx.fillStyle = 'rgba(' + rgb + ',' + Render.DISTANCE_ALPHA[c.d] + ')';
+    ctx.fillRect(c.x, c.y, g.size, g.size);
+  });
+  // 只在格距发生变化的边界画等值线；相邻同距格不画，避免把格子切成方格网。
+  cells.forEach(function (c) {
+    const sides = [
+      { dx: 1, dy: 0, x0: c.x + g.size, y0: c.y, x1: c.x + g.size, y1: c.y + g.size },
+      { dx: 0, dy: 1, x0: c.x, y0: c.y + g.size, x1: c.x + g.size, y1: c.y + g.size },
+      { dx: -1, dy: 0, x0: c.x, y0: c.y, x1: c.x, y1: c.y + g.size },
+      { dx: 0, dy: -1, x0: c.x, y0: c.y, x1: c.x + g.size, y1: c.y }
+    ];
+    sides.forEach(function (side) {
+      const nx = c.cx + side.dx, ny = c.cy + side.dy;
+      const nd = Render.distanceAt(spec.footprint, nx, ny, spec.mode);
+      if (nd === c.d) return;
+      const neighbourFilled = fill.has(nx + ':' + ny);
+      if (neighbourFilled && (side.dx < 0 || side.dy < 0)) return;     // 另一侧会画这条公共边
+      ctx.beginPath();
+      ctx.moveTo(side.x0, side.y0); ctx.lineTo(side.x1, side.y1);
+      ctx.lineWidth = (c.d === Render.DISTANCE_MAX ? 1.6 : 1) * px;
+      ctx.strokeStyle = 'rgba(' + rgb + ',' + (c.d === Render.DISTANCE_MAX ? 0.92 : c.d <= 5 ? 0.56 : 0.32) + ')';
+      ctx.stroke();
+    });
+  });
+  Render.distanceLabelPoints(scene, spec, cells).forEach(function (p) {
+    Render.drawLabel(String(p.d), p.x, p.y, 'rgba(' + rgb + ',0.95)');
+  });
+  ctx.restore();
+}
+
 function drawSelection(scene) {
   const refs = App.state.selected || [];
   if (!refs.length) return;
@@ -658,7 +790,7 @@ function drawPings() {
 }
 
 // 测量标签等辅助文字：屏幕尺寸恒定，不随缩放变化
-Render.drawLabel = function (text, x, y) {
+Render.drawLabel = function (text, x, y, borderColor) {
   const ctx = this.ctx, px = 1 / this.cam.scale;
   ctx.save();
   ctx.font = '600 ' + (13 * px) + 'px ' + FONT;
@@ -673,7 +805,7 @@ Render.drawLabel = function (text, x, y) {
   ctx.lineTo(x0, y0 + rad); ctx.arc(x0 + rad, y0 + rad, rad, Math.PI, Math.PI * 1.5);
   ctx.closePath();
   ctx.fillStyle = 'rgba(17,20,26,0.92)'; ctx.fill();
-  ctx.lineWidth = px; ctx.strokeStyle = '#ffd166'; ctx.stroke();
+  ctx.lineWidth = px; ctx.strokeStyle = borderColor || '#ffd166'; ctx.stroke();
   ctx.fillStyle = '#ffffff';
   ctx.fillText(text, x, y);
   ctx.restore();

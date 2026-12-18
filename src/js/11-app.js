@@ -5,7 +5,7 @@ App.state = {
     fogMode: 'reveal', fogBrush: 3, tableExpanded: true,
     pendingShape: { templateId: 'tpl_builtin_square' }, shapeParams: {}, shapeRotation: {}, tokenImageTarget: null,
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
-    marqueeFilter: { token: true, area: true, terrain: false }
+    marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off'
   }
 };
 App.pings = [];

@@ -123,6 +123,16 @@ UI.renderToolOptions = function (force) {
       kids.push(h('label', {class:'check'}, h('input', {type:'checkbox', 'data-marquee-kind': entry[0], checked: !!ui.marqueeFilter[entry[0]],
         onchange: function (ev) { ui.marqueeFilter[entry[0]] = ev.target.checked; }}), h('span', null, entry[1])));
     });
+    kids.push(h('span', {class:'muted', style:{marginLeft:'4px'}}, '距离图：'));
+    [['off', '关闭'], ['manhattan', '直角距离'], ['chebyshev', '棋盘距离']].forEach(function (entry) {
+      kids.push(h('label', {class:'check'}, h('input', {type:'radio', name:'distance-map-mode', 'data-distance-map': entry[0],
+        checked: ui.distanceMap === entry[0],
+        onchange: function (ev) {
+          if (!ev.target.checked) return;
+          ui.distanceMap = entry[0]; Render.requestDraw();
+          if (entry[0] !== 'off' && !Render.distanceMapSpec(App.scene())) UI.toast('距离图需要单选一枚可见棋子，点选棋子后会自动显示', 'warn');
+        }}), h('span', null, entry[1])));
+    });
   } else if (id === 'fog') {
     const brushLabel = h('span', {class:'muted'}, '笔刷 ' + ui.fogBrush + ' 格');
     kids.push(

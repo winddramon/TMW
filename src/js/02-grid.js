@@ -69,5 +69,10 @@ Grid.snapPoint = function (g, x, y, mode, half) {
 };
 Grid.measure = function (g, x0, y0, x1, y1) {
   const cells = Math.hypot(x1 - x0, y1 - y0) / g.size;
-  return { cells: cells, units: cells * g.distance, unit: g.unit };
+  const a = Grid.cellAt(g, x0, y0), b = Grid.cellAt(g, x1, y1);
+  const dx = Math.abs(b.cx - a.cx), dy = Math.abs(b.cy - a.cy);
+  return {
+    cells: cells, units: cells * g.distance, unit: g.unit,
+    manhattan: dx + dy, chebyshev: Math.max(dx, dy)
+  };
 };

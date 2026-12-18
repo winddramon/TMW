@@ -269,9 +269,18 @@ Tools.register({
   }
 });
 
+// 测距标签：直线距离保留小数和单位换算；另两种距离按起止格子坐标计算整数格数。
+Tools.measureText = function (m, g) {
+  const r = Grid.measure(g, m.x0, m.y0, m.x1, m.y1);
+  let text = '直线 ' + r.cells.toFixed(1) + ' 格';
+  if (g.distance > 0) text += ' · ' + r.units.toFixed(1) + (g.unit ? ' ' + g.unit : '');
+  text += ' · 直角 ' + r.manhattan + ' 格 · 棋盘 ' + r.chebyshev + ' 格';
+  return text;
+};
+
 Tools.register({
   id: 'measure', label: '测量', cursor: 'crosshair', layer: 'aux',
-  hint: '按住拖动测量两点之间的距离；测量线只是临时显示，不修改场景数据。',
+  hint: '按住拖动测直线距离，并按起点、终点所在格子显示直角距离与棋盘距离；测量线只是临时显示。',
   enter: function () { Tools.state = { m: null }; },
   exit: function () { Tools.state = {}; Render.requestDraw(); },
   down: function (p) { Tools.state.m = { x0: p.mx, y0: p.my, x1: p.mx, y1: p.my, dragging: true }; Render.requestDraw(); },
@@ -299,10 +308,7 @@ Tools.register({
       ctx.lineWidth = 1.5 * px; ctx.strokeStyle = '#111418'; ctx.stroke();
     });
     ctx.restore();
-    const r = Grid.measure(g, m.x0, m.y0, m.x1, m.y1);
-    let text = r.cells.toFixed(1) + ' 格';
-    if (g.distance > 0) text += ' · ' + r.units.toFixed(1) + (g.unit ? ' ' + g.unit : '');
-    Render.drawLabel(text, (m.x0 + m.x1) / 2, (m.y0 + m.y1) / 2 - 18 * px);
+    Render.drawLabel(Tools.measureText(m, g), (m.x0 + m.x1) / 2, (m.y0 + m.y1) / 2 - 18 * px);
   }
 });
 
