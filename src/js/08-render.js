@@ -6,6 +6,8 @@ const Render = App.Render = {
   canvas: null, ctx: null, dpr: 1, width: 0, height: 0,
   cam: { scale: 1, tx: 0, ty: 0 },
   MIN_SCALE: 0.05, MAX_SCALE: 16,
+  TEXT_MIN_SCALE: 0.30,   // 低于 30% 时不再画棋子名称标签和棋子内的名字缩写
+  BAR_TEXT_MIN_SCALE: 0.50,   // 低于 50% 时不再画血条数字（名称标签和缩写仍按 TEXT_MIN_SCALE）
   _pending: false, _anim: false,
   images: new Map(),
   fogCanvas: document.createElement('canvas'), fogKey: '', fogCells: null
@@ -465,11 +467,13 @@ function drawTokenBody(scene, t) {
     tokenPath(ctx, b.x, b.y, r, b.shape);
     ctx.fillStyle = b.color; ctx.fill();
     const abbr = b.abbr || '';
-    const fs = r * (abbr.length > 2 ? 0.62 : abbr.length > 1 ? 0.82 : 1.05);
-    ctx.font = '600 ' + fs + 'px ' + FONT;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = U.contrast(b.color);
-    ctx.fillText(abbr, b.x, b.y + fs * 0.06);
+    if (abbr && Render.cam.scale >= Render.TEXT_MIN_SCALE) {
+      const fs = r * (abbr.length > 2 ? 0.62 : abbr.length > 1 ? 0.82 : 1.05);
+      ctx.font = '600 ' + fs + 'px ' + FONT;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = U.contrast(b.color);
+      ctx.fillText(abbr, b.x, b.y + fs * 0.06);
+    }
   }
   tokenPath(ctx, b.x, b.y, r, b.shape);
   ctx.lineWidth = Math.max(1.5 * px, r * 0.07) + 2 * px;
@@ -500,14 +504,31 @@ function barColor(bind, ratio) {
 // 以后要增加文字、颜色、边框、状态图标等绑定时，用 Render.registerBinding 登记即可，不需要改绘制循环。
 Render.bindings = {};
 Render.registerBinding = function (type, fn) { Render.bindings[type] = fn; };
+// 血条布局（地图单位）：血条、数字和死阈条各自的位置。数字只在一定缩放下显示（见 BAR_TEXT_MIN_SCALE）。
+// 数字在血条上方时，整条血条下移一个文字行高，数字放在棋子和血条之间；
+// 数字在血条下方时血条不动，数字在血条下面，死阈条再往下让一行。
+Render.barLayout = function (scene, t, bind, g) {
+  const max = t.data[bind.max];
+  if (!U.isNum(max) || max <= 0) return null;       // 没有有效最大生命值时不显示血条
+  const r = g.r, s = g.s, px = g.px, cur = t.data[bind.source];
+  const bw = r * 2, bh = U.clamp(r * s * 0.2, 4, 10) * px;
+  const bx = t.base.x - r, baseY = t.base.y + r + 2 * px;
+  const showText = s >= Render.BAR_TEXT_MIN_SCALE;
+  const below = scene.view.barNumberPos === 'below';
+  const fsScreen = U.clamp(r * s * 0.32, 8, 11), fs = fsScreen * px;
+  const text = showText ? (U.isNum(cur) ? U.fmt(cur) : '–') + '/' + U.fmt(max) : '';
+  const by = showText && !below ? baseY + fs + px : baseY;
+  const textY = showText ? (below ? by + bh + px + fs / 2 : baseY + fs / 2) : 0;
+  const trackY = by + bh + 2 * px + (showText && below ? fs + px : 0);
+  return { bx: bx, by: by, bw: bw, bh: bh, fs: fs, fsScreen: fsScreen, text: text, textY: textY, trackY: trackY, showText: showText, below: below };
+};
 Render.registerBinding('bar', function (ctx, scene, t, bind, g) {
   if (!scene.view.bars) return;
-  const max = t.data[bind.max];
-  if (!U.isNum(max) || max <= 0) return;     // 没有有效最大生命值时不显示
-  const cur = t.data[bind.source];
+  const layout = Render.barLayout(scene, t, bind, g);
+  if (!layout) return;
+  const max = t.data[bind.max], cur = t.data[bind.source];
   const ratio = U.clamp(U.isNum(cur) ? cur / max : 0, 0, 1);
-  const bw = g.r * 2, bh = U.clamp(g.r * g.s * 0.2, 4, 10) * g.px;
-  const bx = t.base.x - g.r, by = t.base.y + g.r + 2 * g.px;
+  const bx = layout.bx, by = layout.by, bw = layout.bw, bh = layout.bh;
   ctx.fillStyle = 'rgba(0,0,0,0.72)';
   ctx.fillRect(bx, by, bw, bh);
   ctx.fillStyle = barColor(bind, ratio);
@@ -515,7 +536,23 @@ Render.registerBinding('bar', function (ctx, scene, t, bind, g) {
   ctx.lineWidth = g.px;
   ctx.strokeStyle = App.isDowned(t) ? '#ff6b6b' : 'rgba(255,255,255,0.8)';
   ctx.strokeRect(bx, by, bw, bh);
-  drawDeathTrack(ctx, t, g, bx, by + bh + 2 * g.px, bw, bh);
+  drawDeathTrack(ctx, t, g, bx, layout.trackY, bw, bh);
+  if (!layout.showText) return;
+  // 血条数字：白色小字加淡深色描边，不带字母前缀（例如 17/44）。比血条宽时先缩小字号，最小 7 像素。
+  let fsScreen = layout.fsScreen;
+  ctx.save();
+  ctx.font = '700 ' + (fsScreen * g.px) + 'px ' + FONT;
+  const width = ctx.measureText(layout.text).width;
+  if (width > bw) {
+    fsScreen = Math.max(7, fsScreen * bw / width);
+    ctx.font = '700 ' + (fsScreen * g.px) + 'px ' + FONT;
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.lineWidth = 2.2 * g.px; ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+  ctx.strokeText(layout.text, bx + bw / 2, layout.textY);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(layout.text, bx + bw / 2, layout.textY);
+  ctx.restore();
 });
 
 // 死阈条：生命值降到 0 以下时出现在血条下方，和血条同一比例。
@@ -549,7 +586,7 @@ function drawDeathTrack(ctx, t, g, x, y, bw, bh) {
 function drawTokenOverlay(scene, t) {
   const ctx = Render.ctx, b = t.base, r = App.tokenRadius(scene, t), s = Render.cam.scale, px = 1 / s;
   ctx.save();
-  if (scene.view.labels && t.display.label && b.name) {
+  if (scene.view.labels && t.display.label && b.name && s >= Render.TEXT_MIN_SCALE) {
     const fs = U.clamp(r * s * 0.5, 11, 16) * px;
     ctx.font = '600 ' + fs + 'px ' + FONT;
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';

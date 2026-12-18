@@ -287,8 +287,12 @@ let browser = null;
   // ---------------------------------------------------------------
   step(9, '修改当前生命值，确认地图上的血条立即变化');
   const orc = st.tokens[0];
-  // 血条位于棋子下方：屏幕偏移 2px 之下、高 4px，取其垂直中心
-  const barPoint = (frac) => [orc.x - 32 + 64 * frac, orc.y + 32, 0, 4];
+  // 血条位置交给渲染层算（默认数字在血条上方，血条会下移一行让位）
+  const orcBar = await ev((id) => {
+    const A = __tmw, t = A.findToken(id), s = A.Render.cam.scale, r = A.tokenRadius(A.scene(), t);
+    return A.Render.barLayout(A.scene(), t, A.project().visualBindings.find(b => b.type === 'bar'), { r: r, s: s, px: 1 / s });
+  }, orc.id);
+  const barPoint = (frac) => [orcBar.bx + orcBar.bw * frac, orcBar.by + orcBar.bh / 2, 0, 0];
   await frames();
   let px = await pixel(...barPoint(0.15));
   check(px[1] > 150 && px[0] < 100, '70% 生命值时血条为绿色：' + px.join(','));
@@ -565,13 +569,15 @@ let browser = null;
     const d = __tmw.Render.dpr, q = __tmw.Render.ctx.getImageData(Math.round(sx * d), Math.round(sy * d), 1, 1).data;
     return [q[0], q[1], q[2]];
   }, [sx, sy]);
-  // 血条取样点按渲染层的几何参数计算，任意缩放下都落在血条内部
+  // 血条取样点按渲染层的布局（Render.barLayout）计算，任意缩放下都落在血条内部
   const barPixel = async (id) => {
     await frames();
     const p = await ev((id) => {
       const A = __tmw, t = A.findToken(id), s = A.Render.cam.scale, r = A.tokenRadius(A.scene(), t);
-      const q = A.Render.toScreen(t.base.x - r + 2 * r * 0.15, t.base.y + r);
-      return [q.x, q.y + 2 + Math.min(10, Math.max(4, r * s * 0.2)) / 2];
+      const bind = A.project().visualBindings.find(b => b.type === 'bar');
+      const layout = A.Render.barLayout(A.scene(), t, bind, { r: r, s: s, px: 1 / s });
+      const q = A.Render.toScreen(layout.bx + layout.bw * 0.15, layout.by + layout.bh / 2);
+      return [q.x, q.y];
     }, id);
     return screenPixel(p[0], p[1]);
   };
@@ -580,9 +586,11 @@ let browser = null;
     await frames();
     return ev(([id, frac]) => {
       const A = __tmw, t = A.findToken(id), s = A.Render.cam.scale, r = A.tokenRadius(A.scene(), t);
-      const bh = Math.min(10, Math.max(4, r * s * 0.2)), thh = Math.max(bh * 0.6, 3);
-      const q = A.Render.toScreen(t.base.x - r + 2 * r * frac, t.base.y + r);
-      const d = A.Render.dpr, x = Math.round(q.x * d), y = Math.round((q.y + 2 + bh + 2 + thh / 2) * d);
+      const bind = A.project().visualBindings.find(b => b.type === 'bar');
+      const layout = A.Render.barLayout(A.scene(), t, bind, { r: r, s: s, px: 1 / s });
+      const bh = layout.bh, thh = Math.max(bh * 0.6, 3 / s);
+      const q = A.Render.toScreen(layout.bx + layout.bw * frac, layout.trackY + thh / 2);
+      const d = A.Render.dpr, x = Math.round(q.x * d), y = Math.round(q.y * d);
       // 死阈条很细，描边抗锯齿后可能盖住中间那一行：在相邻三行里取最紫的一行
       const px = A.Render.ctx.getImageData(x, y - 1, 1, 3).data;
       let best = null, bestScore = -Infinity;
@@ -1857,7 +1865,7 @@ let browser = null;
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.1.1' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(expectedVersion === '1.1.2' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));

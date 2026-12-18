@@ -147,6 +147,13 @@ Actions.setView = function (key, value) {
   scene.view[key] = !!value;
   App.changed();
 };
+// 血条数字在血条上方还是下方：和图层显示开关一样只是视图设置，不进入编辑历史
+Actions.setBarNumberPos = function (pos) {
+  const scene = App.scene();
+  if (!scene || (pos !== 'above' && pos !== 'below') || scene.view.barNumberPos === pos) return;
+  scene.view.barNumberPos = pos;
+  App.changed();
+};
 
 // ---------- 地图 ----------
 function resizeFogTx(tx, scene) {

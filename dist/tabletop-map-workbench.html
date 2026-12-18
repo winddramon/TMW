@@ -227,7 +227,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.1.1 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.1.2 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -262,7 +262,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.1.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 新增距离图：单选棋子覆盖格为 0；直角距离 0.80→0.10 渐淡并逐格标数，棋盘距离 0.80→0.10 明暗交替并沿中心行列标成十字；在棋子之下，可切换、可进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形纹理 55 种（家具、陈设、覆盖物、隔断），墙体门窗“立体”画法，物件与覆盖默认不描边。\n· 框选、整组移动、创建副本与剪贴板复制/剪切/粘贴；Ctrl+C/X/V/D、Ctrl+Z/Y/Shift+Z 快捷键。\n· 形状/地形可锁定并移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图与场景：导入/替换地图、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形；填充与边框可设“无色”。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；角色卡识别名字及最大 HP / MP / SP，含血条、死阈与重设。\n· 数据表与先攻：编辑名称、先攻、三组当前/最大值与备注；支持排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销/重做与快捷键。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的 HP / MP / SP 数字不再误读。\n· 选中棋子后，数据表自动滚动会避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.1.2","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 血条以当前/最大值小字显示（如 17/44），可选上方或下方（默认上方）；数字低于 50% 隐藏，名称标签和缩写低于 30% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -953,7 +953,7 @@ Schema.newScene = function (name) {
   return {
     id: U.uid('sc'), name: name || '新场景', background: '#20242e', map: null,
     grid: Grid.create(), size: Schema.defaultSize(), shapes: [], tokens: [], fog: Fog.create(),
-    view: { shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, ext: {}
+    view: { shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true, barNumberPos: 'above' }, ext: {}
   };
 };
 
@@ -1052,7 +1052,8 @@ Schema.normalize = function (p) {
   if (!Array.isArray(p.visualBindings) || !p.visualBindings.length) p.visualBindings = Schema.defaultBindings();
   p.scenes.forEach(function (s) {
     s.ext = s.ext || {};
-    s.view = Object.assign({ shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, s.view || {});
+    s.view = Object.assign({ shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true, barNumberPos: 'above' }, s.view || {});
+    if (s.view.barNumberPos !== 'above' && s.view.barNumberPos !== 'below') s.view.barNumberPos = 'above';
     s.grid = Grid.normalize(s.grid);
     s.fog = Fog.normalize(s.fog);
     if (s.map === undefined) s.map = null;
@@ -2492,6 +2493,8 @@ const Render = App.Render = {
   canvas: null, ctx: null, dpr: 1, width: 0, height: 0,
   cam: { scale: 1, tx: 0, ty: 0 },
   MIN_SCALE: 0.05, MAX_SCALE: 16,
+  TEXT_MIN_SCALE: 0.30,   // 低于 30% 时不再画棋子名称标签和棋子内的名字缩写
+  BAR_TEXT_MIN_SCALE: 0.50,   // 低于 50% 时不再画血条数字（名称标签和缩写仍按 TEXT_MIN_SCALE）
   _pending: false, _anim: false,
   images: new Map(),
   fogCanvas: document.createElement('canvas'), fogKey: '', fogCells: null
@@ -2951,11 +2954,13 @@ function drawTokenBody(scene, t) {
     tokenPath(ctx, b.x, b.y, r, b.shape);
     ctx.fillStyle = b.color; ctx.fill();
     const abbr = b.abbr || '';
-    const fs = r * (abbr.length > 2 ? 0.62 : abbr.length > 1 ? 0.82 : 1.05);
-    ctx.font = '600 ' + fs + 'px ' + FONT;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = U.contrast(b.color);
-    ctx.fillText(abbr, b.x, b.y + fs * 0.06);
+    if (abbr && Render.cam.scale >= Render.TEXT_MIN_SCALE) {
+      const fs = r * (abbr.length > 2 ? 0.62 : abbr.length > 1 ? 0.82 : 1.05);
+      ctx.font = '600 ' + fs + 'px ' + FONT;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = U.contrast(b.color);
+      ctx.fillText(abbr, b.x, b.y + fs * 0.06);
+    }
   }
   tokenPath(ctx, b.x, b.y, r, b.shape);
   ctx.lineWidth = Math.max(1.5 * px, r * 0.07) + 2 * px;
@@ -2986,14 +2991,31 @@ function barColor(bind, ratio) {
 // 以后要增加文字、颜色、边框、状态图标等绑定时，用 Render.registerBinding 登记即可，不需要改绘制循环。
 Render.bindings = {};
 Render.registerBinding = function (type, fn) { Render.bindings[type] = fn; };
+// 血条布局（地图单位）：血条、数字和死阈条各自的位置。数字只在一定缩放下显示（见 BAR_TEXT_MIN_SCALE）。
+// 数字在血条上方时，整条血条下移一个文字行高，数字放在棋子和血条之间；
+// 数字在血条下方时血条不动，数字在血条下面，死阈条再往下让一行。
+Render.barLayout = function (scene, t, bind, g) {
+  const max = t.data[bind.max];
+  if (!U.isNum(max) || max <= 0) return null;       // 没有有效最大生命值时不显示血条
+  const r = g.r, s = g.s, px = g.px, cur = t.data[bind.source];
+  const bw = r * 2, bh = U.clamp(r * s * 0.2, 4, 10) * px;
+  const bx = t.base.x - r, baseY = t.base.y + r + 2 * px;
+  const showText = s >= Render.BAR_TEXT_MIN_SCALE;
+  const below = scene.view.barNumberPos === 'below';
+  const fsScreen = U.clamp(r * s * 0.32, 8, 11), fs = fsScreen * px;
+  const text = showText ? (U.isNum(cur) ? U.fmt(cur) : '–') + '/' + U.fmt(max) : '';
+  const by = showText && !below ? baseY + fs + px : baseY;
+  const textY = showText ? (below ? by + bh + px + fs / 2 : baseY + fs / 2) : 0;
+  const trackY = by + bh + 2 * px + (showText && below ? fs + px : 0);
+  return { bx: bx, by: by, bw: bw, bh: bh, fs: fs, fsScreen: fsScreen, text: text, textY: textY, trackY: trackY, showText: showText, below: below };
+};
 Render.registerBinding('bar', function (ctx, scene, t, bind, g) {
   if (!scene.view.bars) return;
-  const max = t.data[bind.max];
-  if (!U.isNum(max) || max <= 0) return;     // 没有有效最大生命值时不显示
-  const cur = t.data[bind.source];
+  const layout = Render.barLayout(scene, t, bind, g);
+  if (!layout) return;
+  const max = t.data[bind.max], cur = t.data[bind.source];
   const ratio = U.clamp(U.isNum(cur) ? cur / max : 0, 0, 1);
-  const bw = g.r * 2, bh = U.clamp(g.r * g.s * 0.2, 4, 10) * g.px;
-  const bx = t.base.x - g.r, by = t.base.y + g.r + 2 * g.px;
+  const bx = layout.bx, by = layout.by, bw = layout.bw, bh = layout.bh;
   ctx.fillStyle = 'rgba(0,0,0,0.72)';
   ctx.fillRect(bx, by, bw, bh);
   ctx.fillStyle = barColor(bind, ratio);
@@ -3001,7 +3023,23 @@ Render.registerBinding('bar', function (ctx, scene, t, bind, g) {
   ctx.lineWidth = g.px;
   ctx.strokeStyle = App.isDowned(t) ? '#ff6b6b' : 'rgba(255,255,255,0.8)';
   ctx.strokeRect(bx, by, bw, bh);
-  drawDeathTrack(ctx, t, g, bx, by + bh + 2 * g.px, bw, bh);
+  drawDeathTrack(ctx, t, g, bx, layout.trackY, bw, bh);
+  if (!layout.showText) return;
+  // 血条数字：白色小字加淡深色描边，不带字母前缀（例如 17/44）。比血条宽时先缩小字号，最小 7 像素。
+  let fsScreen = layout.fsScreen;
+  ctx.save();
+  ctx.font = '700 ' + (fsScreen * g.px) + 'px ' + FONT;
+  const width = ctx.measureText(layout.text).width;
+  if (width > bw) {
+    fsScreen = Math.max(7, fsScreen * bw / width);
+    ctx.font = '700 ' + (fsScreen * g.px) + 'px ' + FONT;
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.lineWidth = 2.2 * g.px; ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+  ctx.strokeText(layout.text, bx + bw / 2, layout.textY);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(layout.text, bx + bw / 2, layout.textY);
+  ctx.restore();
 });
 
 // 死阈条：生命值降到 0 以下时出现在血条下方，和血条同一比例。
@@ -3035,7 +3073,7 @@ function drawDeathTrack(ctx, t, g, x, y, bw, bh) {
 function drawTokenOverlay(scene, t) {
   const ctx = Render.ctx, b = t.base, r = App.tokenRadius(scene, t), s = Render.cam.scale, px = 1 / s;
   ctx.save();
-  if (scene.view.labels && t.display.label && b.name) {
+  if (scene.view.labels && t.display.label && b.name && s >= Render.TEXT_MIN_SCALE) {
     const fs = U.clamp(r * s * 0.5, 11, 16) * px;
     ctx.font = '600 ' + fs + 'px ' + FONT;
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
@@ -3806,6 +3844,13 @@ Actions.setView = function (key, value) {
   const scene = App.scene();
   if (!scene) return;
   scene.view[key] = !!value;
+  App.changed();
+};
+// 血条数字在血条上方还是下方：和图层显示开关一样只是视图设置，不进入编辑历史
+Actions.setBarNumberPos = function (pos) {
+  const scene = App.scene();
+  if (!scene || (pos !== 'above' && pos !== 'below') || scene.view.barNumberPos === pos) return;
+  scene.view.barNumberPos = pos;
   App.changed();
 };
 
@@ -5811,7 +5856,13 @@ UI.renderLeft = function () {
     checkbox('棋子', v.tokens, function (val) { Actions.setView('tokens', val); }),
     checkbox('迷雾', v.fog, function (val) { Actions.setView('fog', val); }),
     checkbox('名称标签', v.labels, function (val) { Actions.setView('labels', val); }),
-    checkbox('生命值条', v.bars, function (val) { Actions.setView('bars', val); })
+    checkbox('生命值条', v.bars, function (val) { Actions.setView('bars', val); }),
+    h('div', {class:'row', style:{marginBottom:'2px'}, title:'血条数字的位置；缩放低于 50% 时隐藏血条数字，低于 30% 时隐藏名称标签和棋子缩写'},
+      h('span', {class:'muted'}, '血条数字：'),
+      h('label', {class:'check'}, h('input', {type:'radio', name:'bar-number-pos', 'data-bar-number-pos':'above', checked: (v.barNumberPos || 'above') === 'above',
+        onchange: function (ev) { if (ev.target.checked) Actions.setBarNumberPos('above'); }}), h('span', null, '上方')),
+      h('label', {class:'check'}, h('input', {type:'radio', name:'bar-number-pos', 'data-bar-number-pos':'below', checked: v.barNumberPos === 'below',
+        onchange: function (ev) { if (ev.target.checked) Actions.setBarNumberPos('below'); }}), h('span', null, '下方')))
   )));
 
   root.replaceChildren.apply(root, els);
