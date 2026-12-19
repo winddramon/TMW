@@ -40,17 +40,24 @@ node build.mjs
 验收测试使用 Playwright 驱动 Chromium。`tests/acceptance.js` 覆盖完整使用流程和既有功能，`tests/selection.js` 覆盖框选、整组编辑、剪贴板、形状 / 地形锁定和截图裁剪，`tests/distance.js` 覆盖两种棋盘测距与距离图，`tests/token-text.js` 覆盖棋子内移文字布局、名字 / 数字两档阈值、缩写始终显示、血条内缩与截图同规则：
 
 ```bash
-npm install --no-save playwright
+npm install
 npx playwright install chromium
-node tests/acceptance.js
-node tests/selection.js
-node tests/distance.js
-node tests/token-text.js
+
+# 全量 713 项
+npm run test:all
+
+# 按 git 改动只跑相关套件（没有改动或无法判断时回退全量）
+npm run test:changed
+
+# 同时生成可选视觉快照（输出到 tests/tmp/visual/）
+npm run test:changed -- --render
 ```
 
-测试通过操作真实页面覆盖主要功能，当前四个套件共 713 项断言（488 + 121 + 53 + 51）。
+也可以单独运行某个套件：`npm run test:acceptance`、`npm run test:selection`、`npm run test:distance`、`npm run test:token-text`；`npm test` 等同 `npm run test:all`。测试通过操作真实页面覆盖主要功能，当前四个套件共 713 项断言（488 + 121 + 53 + 51）。
 
-可选视觉回归素材在 `tests/visual/`：`fixtures.mjs` 提供相邻棋子与边界状态的固定场景数据，`render-scenarios.mjs` 用当前 `dist/` 输出各缩放比例的战场快照和布局 `metrics.json`，适合改渲染后做像素 / 数值回归或生成演示图。它不属于默认断言套件，用法见[交接文档](交接文档.md)第 7.1 节。
+`npm run test:changed` 基于工作区相对 `HEAD` 的改动（含未跟踪文件）选择套件：例如只改 `07-fog.js` 只跑 `acceptance`，改 `tests/visual/` 只跑视觉快照，共享核心 / 构建 / 依赖改动回退全量。更细的映射与用法见 `tests/run-selective.mjs` 顶部注释；也可以用 `node tests/run-selective.mjs --changed --base <ref>` 比较某个提交，或 `--dry-run` 只查看执行计划。测试读取的是构建好的 `dist/`，若 `src/` 比 `dist/` 新，执行器会提示先运行 `npm run build`。运行产生的截图与临时文件都在 `tests/tmp/`（已被 git 忽略）。
+
+可选视觉回归素材在 `tests/visual/`：`fixtures.mjs` 提供相邻棋子与边界状态的固定场景数据，`render-scenarios.mjs` 用当前 `dist/` 输出各缩放比例的战场快照和布局 `metrics.json`，适合改渲染后做像素 / 数值回归或生成演示图。它不属于默认断言套件，用法见[交接文档](交接文档.md)第 7.2 节。
 
 ## 目录结构
 
@@ -58,7 +65,8 @@ node tests/token-text.js
 .
 ├── dist/tabletop-map-workbench.html   单文件成品
 ├── src/                               源码（index.html、styles.css、js/、版本与履历）
-├── tests/                             验收测试、测试素材与截图
+├── tests/                             验收测试、测试素材与可选视觉快照工具（产物在 tests/tmp/）
+├── package.json                       Playwright 版本与测试脚本
 ├── build.mjs                          构建脚本
 ├── 交接文档.md                        完整使用与维护说明
 └── README.md

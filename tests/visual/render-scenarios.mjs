@@ -6,7 +6,8 @@
 // 用法：
 //   node tests/visual/render-scenarios.mjs [输出目录]
 // 默认输出到 tests/tmp/visual/。输出目录不存在会自动创建；本脚本不会改工程源码或测试截图。
-// 浏览器依赖：Playwright 的 Chromium（npm install --no-save playwright && npx playwright install chromium）；
+// 浏览器依赖：Playwright 的 Chromium（npm install && npx playwright install chromium）；
+// 也可以通过 node tests/run-selective.mjs --all --render / --changed --render 追加运行。
 // 也可以用 TMW_BROWSER 指定本机 Chromium 内核浏览器（如 Edge），用 TMW_PLAYWRIGHT 指定 playwright 模块路径。
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';

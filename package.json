@@ -1,0 +1,22 @@
+{
+  "name": "tabletop-map-workbench",
+  "private": true,
+  "description": "跑团地图工作台：单文件离线 HTML 的构建与验收测试",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/run-selective.mjs --all",
+    "test:all": "node tests/run-selective.mjs --all",
+    "test:changed": "node tests/run-selective.mjs --changed",
+    "test:acceptance": "node tests/acceptance.js",
+    "test:selection": "node tests/selection.js",
+    "test:distance": "node tests/distance.js",
+    "test:token-text": "node tests/token-text.js",
+    "test:render": "node tests/run-selective.mjs --all --render"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

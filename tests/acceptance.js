@@ -6,8 +6,8 @@ const fs = require('fs');
 
 const FILE = 'file://' + path.resolve(__dirname, '../dist/tabletop-map-workbench.html');
 const ASSETS = path.resolve(__dirname, 'assets');
-const SHOTS = path.resolve(__dirname, 'shots');
 const TMP = path.resolve(__dirname, 'tmp');
+const SHOTS = path.resolve(TMP, 'shots');
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(TMP, { recursive: true });
 
