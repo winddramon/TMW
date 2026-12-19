@@ -50,7 +50,8 @@ let browser = null;
     return {
       projectId: A.project().id, sceneId: s.id,
       tokens: s.tokens.map(t => ({ id: t.id, name: t.base.name, x: t.base.x, y: t.base.y, z: t.base.z, locked: t.base.locked,
-        assetId: t.base.assetId, data: t.data, card: t.card, ext: t.ext })),
+        assetId: t.base.assetId, data: t.data, cardId: t.cardId, cardBoundAt: t.cardBoundAt,
+        card: (function (c) { return c ? { id: c.id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp } : null; })(A.Schema.cardOfToken(A.project(), t)), ext: t.ext })),
       shapes: s.shapes.map(x => ({ id: x.id, kind: x.kind, name: x.name, x: x.x, y: x.y, z: x.z, templateId: x.templateId,
         rotation: x.rotation, style: x.style, cells: x.cells, cols: x.cols, rows: x.rows, locked: x.locked, ext: x.ext })),
       selected: A.state.selected.map(r => r.type + ':' + r.id), selectedCount: A.state.selected.length,
@@ -358,9 +359,9 @@ let browser = null;
   const dT1 = findToken(dup, dupTokenIds[0]), dT2 = findToken(dup, dupTokenIds[1]), dArea = findShape(dup, dupShapeIds[0]);
   check(dT1.x - origT1.x === 64 && dT1.y - origT1.y === 64 && dT2.x - origT2.x === 64 && dT2.y - origT2.y === 64
     && dArea.x - origArea.x === 64 && dArea.y - origArea.y === 64, '整组创建副本时统一向右下错开，保持成员相对位置');
-  check(JSON.stringify(dT1.card) === JSON.stringify(origT1.card) && dT1.data.hpCurrent === origT1.data.hpCurrent
+  check(!!dT1.cardId && dT1.cardId === origT1.cardId && JSON.stringify(dT1.card) === JSON.stringify(origT1.card) && dT1.data.hpCurrent === origT1.data.hpCurrent
     && JSON.stringify(dT1.ext) === JSON.stringify(origT1.ext) && JSON.stringify(dArea.style) === JSON.stringify(origArea.style)
-    && dArea.rotation === origArea.rotation, '创建副本深拷贝角色卡、棋子数据、扩展字段、样式和旋转');
+    && dArea.rotation === origArea.rotation, '创建副本共享同一张角色卡引用（同一 cardId，不重复存原文），棋子数据、扩展字段、样式和旋转仍独立保留');
   check(dup.undo === dup0.undo + 1 && dup.undoLabel === '创建副本' && !dup.clip.has, '整组创建副本只记一条历史，不复用剪贴板');
   await page.keyboard.press('Control+z');
   check((await info()).tokens.length === 3 && (await info()).shapes.length === 2, '撤销一次即移除整批创建副本');
@@ -399,8 +400,8 @@ let browser = null;
   check(near(pT2.x - origT2.x, dx1) && near(pT2.y - origT2.y, dy1) && near(pArea.x - origArea.x, dx1) && near(pArea.y - origArea.y, dy1)
     && near(pTer.x - origTerrain.x, dx1) && near(pTer.y - origTerrain.y, dy1) && pT1.x !== origT1.x + 64,
     '粘贴将整组统一平移到当前视口附近，保持各成员及地形的相对布局，不逐对象吸附');
-  check(pT1.name === '甲' && pT1.data.hpCurrent === 20 && pT1.data.status === '轻伤' && JSON.stringify(pT1.card) === JSON.stringify(origT1.card)
-    && JSON.stringify(pT1.ext) === JSON.stringify(origT1.ext) && pT1.x !== origT1.x, '粘贴保留棋子名称、角色卡、数值、状态和扩展字段，不追加“副本”');
+  check(pT1.name === '甲' && pT1.data.hpCurrent === 20 && pT1.data.status === '轻伤' && pT1.cardId === origT1.cardId && JSON.stringify(pT1.card) === JSON.stringify(origT1.card)
+    && JSON.stringify(pT1.ext) === JSON.stringify(origT1.ext) && pT1.x !== origT1.x, '粘贴保留棋子名称、数值、状态和扩展字段，并共享来源棋子的角色卡引用，不追加“副本”');
   check(JSON.stringify(pArea.style) === JSON.stringify(origArea.style) && pArea.rotation === origArea.rotation
     && JSON.stringify(pTer.cells) === JSON.stringify(findShape(p1, fixture.terrain).cells) && pTer.style.texture === null && pTer.style.fill === '#2266aa',
     '粘贴保留形状样式、旋转、地形占格与纹理样式');
@@ -408,17 +409,23 @@ let browser = null;
     && pT2.z > pT1.z && pTer.z > pArea.z, '粘贴对象位于各自集合顶层，并保持批次内的相对层级顺序');
   const independent = await ev(([tk, sh]) => {
     const A = __tmw, s = A.scene(), c = s.tokens.find(t => t.id === tk), o = s.tokens[0], cs = s.shapes.find(x => x.id === sh);
-    return { card: c.card !== o.card, ext: c.ext !== o.ext, extMarker: c.ext.marker !== o.ext.marker, terrainCells: cs.cells !== s.shapes.find(x => x.kind === 'terrain').cells };
+    return { cardShared: !!c.cardId && c.cardId === o.cardId && A.Schema.cardOfToken(A.project(), c) === A.Schema.cardOfToken(A.project(), o),
+      ext: c.ext !== o.ext, extMarker: c.ext.marker !== o.ext.marker, terrainCells: cs.cells !== s.shapes.find(x => x.kind === 'terrain').cells };
   }, [pT1.id, pTer.id]);
-  check(independent.card && independent.ext && independent.extMarker && independent.terrainCells, '粘贴后的角色卡、嵌套扩展字段和地形占格是独立深拷贝');
+  check(independent.cardShared && independent.ext && independent.extMarker && independent.terrainCells,
+    '粘贴后的角色卡共享同一 cardId 与同一张工程级卡库条目（不重复存原文）；嵌套扩展字段和地形占格是独立深拷贝');
   check((await ev(() => JSON.stringify(__tmw.Clipboard.data))) === snapText, '粘贴不修改剪贴板快照，后续重复粘贴仍使用同一来源');
 
   await ev(id => __tmw.actions.bindCard(id, '粘贴后改卡\nHP 9'), pT1.id);
-  let chkCopy = await ev(([copyId, origId]) => ({ copy: __tmw.findToken(copyId).card.text, orig: __tmw.findToken(origId).card.text }), [pT1.id, fixture.t1]);
-  check(chkCopy.copy === '粘贴后改卡\nHP 9' && chkCopy.orig === '甲\nHP 20\nMP 5\nSP 3', '修改粘贴副本的角色卡不影响原件');
+  let chkCopy = await ev(([copyId, origId]) => { const A = __tmw, p = A.project(), c = A.findToken(copyId), o = A.findToken(origId);
+    return { copy: A.Schema.cardOfToken(p, c).text, orig: A.Schema.cardOfToken(p, o).text, shared: c.cardId === o.cardId, cards: Object.keys(p.cards).length }; }, [pT1.id, fixture.t1]);
+  check(chkCopy.copy === '粘贴后改卡\nHP 9' && chkCopy.orig === '甲\nHP 20\nMP 5\nSP 3' && !chkCopy.shared && chkCopy.cards === 2,
+    '在粘贴副本上“更换角色卡”只给副本新建一张卡并改它的引用，原件仍用原卡、原文不变');
   await page.keyboard.press('Control+z');
   await frames();
-  check((await ev(id => __tmw.findToken(id).card.text, pT1.id)) === '甲\nHP 20\nMP 5\nSP 3', '撤销副本改卡恢复其内容');
+  const afterUndoBind = await ev(([copyId, origId]) => { const A = __tmw, p = A.project(), c = A.findToken(copyId), o = A.findToken(origId);
+    return { text: A.Schema.cardOfToken(p, c).text, shared: c.cardId === o.cardId, cards: Object.keys(p.cards).length }; }, [pT1.id, fixture.t1]);
+  check(afterUndoBind.text === '甲\nHP 20\nMP 5\nSP 3' && afterUndoBind.shared && afterUndoBind.cards === 1, '撤销副本改卡恢复为共享原卡，新建的多余卡库条目也一并撤销');
 
   let beforeRepeat = await info();
   await page.keyboard.press('Control+v');
@@ -429,8 +436,8 @@ let browser = null;
     '重复 Ctrl+V 再生成一批独立对象，ID 不与原件或第一批重复');
   check(p2.undo === beforeRepeat.undo + 1 && p2.clip.pasteCount === 2, '每次重复粘贴各记一条历史');
   const p2TokenIds = p2.selected.filter(r => r.startsWith('token:')).map(r => r.slice(6));
-  const independent2 = await ev(([a, b]) => { const s = __tmw.scene(), x = s.tokens.find(t => t.id === a), y = s.tokens.find(t => t.id === b); return { card: x.card !== y.card, ext: x.ext !== y.ext }; }, [p1Tokens[0], p2TokenIds[0]]);
-  check(independent2.card && independent2.ext, '重复粘贴得到的副本彼此也不共享角色卡或扩展对象');
+  const independent2 = await ev(([a, b]) => { const s = __tmw.scene(), x = s.tokens.find(t => t.id === a), y = s.tokens.find(t => t.id === b); return { sameCard: !!x.cardId && x.cardId === y.cardId, ext: x.ext !== y.ext }; }, [p1Tokens[0], p2TokenIds[0]]);
+  check(independent2.sameCard && independent2.ext, '重复粘贴得到的副本彼此共享同一张角色卡引用（不重复存原文），扩展对象仍各自独立');
   await page.keyboard.press('Control+z');
   check((await info()).tokens.length === 5 && (await info()).shapes.length === 4, '撤销一次只移除最后一批粘贴');
   await page.keyboard.press('Control+y');
@@ -533,13 +540,14 @@ let browser = null;
   check(crossT1.name === '甲' && crossT1.card.text === '甲\nHP 20\nMP 5\nSP 3' && crossArea.rotation === 1
     && crossArea.templateId === 'tpl_builtin_square' && st.selected.every(r => !origIds.includes(r.slice(r.indexOf(':') + 1))), '跨场景粘贴保留完整数据，并共享工程级模板引用');
   check(crossT1.x - crossArea.x === 32 && crossArea.x !== 128, '跨场景粘贴保持组内相对布局，并放在目标场景当前视口附近');
-  // 直接比较两个场景里的角色卡引用，确认不是序列化后的假独立。
+  // 直接比较两个场景里的角色卡引用：跨场景粘贴共享同一张工程级卡库条目。
   const crossRef = await ev(([srcScene, srcToken, dstToken]) => {
-    const p = __tmw.project(), a = p.scenes.find(s => s.id === srcScene).tokens.find(t => t.id === srcToken);
+    const A = __tmw, p = A.project(), a = p.scenes.find(s => s.id === srcScene).tokens.find(t => t.id === srcToken);
     const b = __tmw.scene().tokens.find(t => t.id === dstToken);
-    return a.card !== b.card;
+    const ca = A.Schema.cardOfToken(p, a), cb = A.Schema.cardOfToken(p, b);
+    return { sameRef: !!a.cardId && a.cardId === b.cardId, sameObject: !!ca && ca === cb, cards: Object.keys(p.cards).length };
   }, [fixture.scene, fixture.t1, crossT1.id]);
-  check(crossRef, '跨场景粘贴的角色卡是独立副本，不与源场景对象共享引用');
+  check(crossRef.sameRef && crossRef.sameObject && crossRef.cards === 1, '跨场景粘贴共享源场景同一张工程级角色卡（同一 cardId 与卡库条目），不重复存原文');
   await ev(id => __tmw.switchScene(id), fixture.scene);
   st = await info();
   check(st.selectedCount === 0 && st.clip.has, '切回源场景后选区清空，剪贴板在同一工程内仍有效');

@@ -218,6 +218,7 @@ App.refresh = function (flags) {
   if (flags.left !== false) UI.renderLeft();
   if (flags.right !== false) UI.renderRight();
   if (flags.table !== false) UI.renderTable();
+  if (UI.refreshCardLibrary) UI.refreshCardLibrary();   // 角色卡库弹窗开着时原地同步（新建 / 绑定 / 编辑 / 撤销等）
   UI.updateStatus();
 };
 // 数据已修改：刷新界面并安排自动保存
@@ -295,7 +296,7 @@ App.pruneAssets = function () {
 App.loadProjectById = async function (id) {
   const data = await Store.loadProject(id);
   if (!data) return null;
-  const project = Schema.deserialize(data);
+  const project = Schema.migrate(Schema.deserialize(data));
   const errs = Schema.validate(project);
   if (errs.length) throw new Error(errs[0]);
   return Schema.normalize(project);

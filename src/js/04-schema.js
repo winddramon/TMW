@@ -4,7 +4,7 @@
 const Schema = App.Schema = {};
 
 Schema.FORMAT = 'tabletop-map-workbench';
-Schema.VERSION = 1;
+Schema.VERSION = 2;   // v2：角色卡从棋子内嵌改为工程级 cards 卡库 + 棋子 cardId 引用
 
 // 棋子字段注册表：字段有稳定 ID，界面名称只是显示用。
 // 后续规则模块可以在这里登记新字段，表格和右侧面板会自动出现对应控件。
@@ -84,7 +84,8 @@ Schema.normalizeSize = function (size, map, gridSize) {
 Schema.defaultTokenEdge = function (base) { return base.assetId ? '#ffffff' : U.shade(base.color, -0.35); };
 
 // ---------- 角色卡 ----------
-// 角色卡是纯文本，存在棋子上（token.card），一枚棋子一张，互不引用。
+// 角色卡是纯文本，统一存在工程级卡库 project.cards 里；棋子只保存 cardId 引用和各自的绑定时间，
+// 复制 / 粘贴 / 复制场景只复制引用，共享同一张卡（修改其一需要显式编辑共享卡或给该棋子更换新卡）。
 // cardInfo 从文本里读出名字（第一行非空文字，去掉 Markdown 标记）和最大生命值 / 最大法力值 / 最大精神值；
 // 格式不统一时尽量识别。HP 可写生命值 / 生命 / 体力，MP 可写法力值 / 法力，SP 可写精神值 / 精神。
 Schema.cardNameOf = function (lines) {
@@ -211,6 +212,34 @@ Schema.normalizeCard = function (c) {
     boundAt: typeof c.boundAt === 'string' ? c.boundAt : ''
   };
 };
+// 角色卡库条目（project.cards[id]）：原文、识别结果和创建 / 更新时间都只存一份。
+Schema.normalizeCardEntry = function (c, id) {
+  if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) return null;
+  return {
+    id: typeof c.id === 'string' && c.id ? c.id : (id || ''),
+    name: typeof c.name === 'string' ? c.name : '',
+    text: c.text,
+    maxHp: U.isNum(c.maxHp) ? c.maxHp : null, maxMp: U.isNum(c.maxMp) ? c.maxMp : null, maxSp: U.isNum(c.maxSp) ? c.maxSp : null,
+    createdAt: typeof c.createdAt === 'string' ? c.createdAt : '', updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : ''
+  };
+};
+Schema.cardOfToken = function (p, t) {
+  if (!p || !t || typeof t.cardId !== 'string' || !t.cardId || !p.cards) return null;
+  return p.cards[t.cardId] || null;
+};
+// 某张卡在各场景的使用情况：[{ sceneId, sceneName, count }]（只统计有效引用）
+Schema.cardUsage = function (p, cardId) {
+  const list = [];
+  if (!p || !Array.isArray(p.scenes)) return list;
+  p.scenes.forEach(function (s) {
+    const n = (s.tokens || []).filter(function (t) { return t && t.cardId === cardId; }).length;
+    if (n) list.push({ sceneId: s.id, sceneName: s.name, count: n });
+  });
+  return list;
+};
+Schema.cardUseCount = function (p, cardId) {
+  return Schema.cardUsage(p, cardId).reduce(function (n, u) { return n + u.count; }, 0);
+};
 
 Schema.defaultStyle = function () {
   return { fill: '#e74c3c', fillOpacity: 0.35, border: true, borderColor: '#e74c3c', borderWidth: 2 };
@@ -234,7 +263,7 @@ Schema.newProject = function (name) {
   const scene = Schema.newScene('场景 1');
   return {
     id: U.uid('proj'), name: name || '未命名工程', version: Schema.VERSION, createdAt: now, updatedAt: now,
-    assets: {}, shapeLibrary: [], scenes: [scene], activeSceneId: scene.id,
+    assets: {}, cards: {}, shapeLibrary: [], scenes: [scene], activeSceneId: scene.id,
     visualBindings: Schema.defaultBindings(), ext: {}
   };
 };
@@ -261,7 +290,7 @@ Schema.newToken = function (o) {
     },
     data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null, deathThreshold: null, status: '' },
     display: { label: true, hpBar: true },
-    card: null,
+    cardId: null, cardBoundAt: null,
     ext: {}
   };
 };
@@ -298,6 +327,11 @@ Schema.validate = function (p) {
     const a = p.assets[k];
     if (!a || typeof a.dataUrl !== 'string' || a.dataUrl.indexOf('data:image/') !== 0 || !U.isNum(a.w) || !U.isNum(a.h)) bad('素材 ' + k + ' 缺少图片数据或尺寸');
   });
+  if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) bad('角色卡库（cards）格式不正确');
+  else Object.keys(p.cards).forEach(function (k) {
+    const c = p.cards[k];
+    if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) bad('角色卡库第 ' + (k || '?') + ' 项缺少原文');
+  });
   if (!Array.isArray(p.shapeLibrary)) bad('形状库（shapeLibrary）格式不正确');
   else p.shapeLibrary.forEach(function (t, i) {
     if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || !Array.isArray(t.cells) || t.cells.length % 2 !== 0 || !U.isNum(t.cols) || !U.isNum(t.rows)) bad('形状库第 ' + (i + 1) + ' 项格式不正确');
@@ -320,6 +354,7 @@ Schema.validate = function (p) {
     });
     s.tokens.forEach(function (t) {
       if (!t || typeof t.id !== 'string' || !t.base || !U.isNum(t.base.x) || !U.isNum(t.base.y) || typeof t.data !== 'object') bad(at + ' 中有棋子对象格式不正确');
+      else if (t.cardId !== null && t.cardId !== undefined && (typeof t.cardId !== 'string' || !p.cards || !Object.prototype.hasOwnProperty.call(p.cards, t.cardId))) bad(at + ' 中有棋子引用了不存在的角色卡');
     });
     if (!s.fog || typeof s.fog !== 'object') bad(at + ' 的迷雾数据格式不正确');
   });
@@ -333,13 +368,53 @@ Schema.migrate = function (p) {
   if (U.isNum(p.version) && p.version > Schema.VERSION) {
     throw new Error('工程数据版本为 ' + p.version + '，高于当前应用支持的版本 ' + Schema.VERSION);
   }
+  // v1 → v2：旧工程把整张角色卡嵌在每枚棋子上（token.card）。按原文分组提升到工程级 cards 卡库，
+  // 棋子改成 cardId 引用 + 各自的 boundAt；原文完全相同（含复制副本、跨场景重复）只保留一份。
+  if (U.isNum(p.version) && p.version < 2) {
+    if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) p.cards = {};
+    const byText = new Map();
+    Object.keys(p.cards).forEach(function (k) { const c = p.cards[k]; if (c && typeof c.text === 'string' && c.text) byText.set(c.text, k); });
+    const now = new Date().toISOString();
+    if (Array.isArray(p.scenes)) p.scenes.forEach(function (s) {
+      if (!s || !Array.isArray(s.tokens)) return;
+      s.tokens.forEach(function (t) {
+        if (!t || typeof t !== 'object') return;
+        const legacy = t.card;
+        if (legacy && typeof legacy === 'object' && typeof legacy.text === 'string' && legacy.text) {
+          let id = byText.get(legacy.text);
+          if (!id) {
+            id = U.uid('card');
+            while (p.cards[id]) id = U.uid('card');
+            const c = Schema.normalizeCard(legacy) || { name: '', text: legacy.text, maxHp: null, maxMp: null, maxSp: null, boundAt: '' };
+            p.cards[id] = { id: id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp,
+              createdAt: c.boundAt || now, updatedAt: c.boundAt || now };
+            byText.set(legacy.text, id);
+          }
+          t.cardId = id;
+          t.cardBoundAt = typeof legacy.boundAt === 'string' ? legacy.boundAt : '';
+        } else if (typeof t.cardId !== 'string' || !p.cards[t.cardId]) {
+          t.cardId = null; t.cardBoundAt = null;
+        }
+        delete t.card;
+      });
+    });
+    p.version = 2;
+  }
   return p;
 };
 
 // 补齐可选字段的默认值（只在结构校验通过后调用）。
 Schema.normalize = function (p) {
+  if (U.isNum(p.version) && p.version < Schema.VERSION) Schema.migrate(p);   // 防御：直接 normalize 旧数据时也先升级
   p.ext = p.ext || {};
   if (!Array.isArray(p.visualBindings) || !p.visualBindings.length) p.visualBindings = Schema.defaultBindings();
+  if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) p.cards = {};
+  Object.keys(p.cards).forEach(function (k) {
+    const c = Schema.normalizeCardEntry(p.cards[k], k);
+    if (!c) { delete p.cards[k]; return; }
+    c.id = k;
+    p.cards[k] = c;
+  });
   p.scenes.forEach(function (s) {
     s.ext = s.ext || {};
     s.view = Object.assign({ shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, s.view || {});
@@ -371,7 +446,10 @@ Schema.normalize = function (p) {
         else if (typeof t.data[f.id] !== 'string') t.data[f.id] = '';
       });
       t.display = Object.assign({ label: true, hpBar: true }, t.display || {});
-      t.card = Schema.normalizeCard(t.card);   // 旧工程没有角色卡，按未绑定处理
+      // 角色卡改为工程级卡库引用：没有 / 指向不存在的卡都按未绑定处理，并移除 v1 的内嵌副本
+      t.cardId = (typeof t.cardId === 'string' && p.cards[t.cardId]) ? t.cardId : null;
+      t.cardBoundAt = t.cardId ? (typeof t.cardBoundAt === 'string' ? t.cardBoundAt : '') : null;
+      delete t.card;
     });
     s.shapes.forEach(function (sh) {
       sh.ext = sh.ext || {};

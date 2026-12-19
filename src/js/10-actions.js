@@ -640,35 +640,53 @@ function applyCardData(tx, scene, t, info) {
   });
   if (t.data.deathThreshold !== null) tx.set(prefix.concat(['data', 'deathThreshold']), null);   // 死阈回到默认
 }
-// 绑定（或更换）角色卡：保存卡片文本，把棋子改名为卡片名字、缩写改为名字的第一个字，
-// 并按卡片里的最大生命值 / 最大法力值 / 最大精神值重置对应的当前值。这些改动记在同一条历史里，一次撤销全部还原。
-// 没有识别到数值时只改名字、缩写和卡片，原有数值保持不变。
+// 绑定（或更换）角色卡：角色卡原文只存在工程级卡库 project.cards 里。
+// 卡文完全相同的已有卡直接复用（复制 / 多次绑定不会重复存原文）；不同则新建一张。
+// 棋子只写 cardId 与自己的绑定时间 cardBoundAt，并按卡片里的名字、最大生命值 / 法力值 / 精神值重置对应数据。
+// 这些改动记在同一条历史里，一次撤销全部还原；没有识别到数值时只改名字、缩写和绑定，原有数值保持不变。
 Actions.bindCard = function (id, text) {
-  const scene = App.scene();
+  const scene = App.scene(), p = App.project();
   const t = scene && scene.tokens.find(function (x) { return x.id === id; });
   text = String(text || '');
-  if (!t || !text.trim()) return null;
+  if (!t || !p || !text.trim()) return null;
   const info = Schema.cardInfo(text);
-  const tx = History.tx(t.card ? '更换角色卡' : '绑定角色卡');
-  tx.set(['scene:' + scene.id, 'token:' + id, 'card'], {
-    name: info.name, text: text, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, boundAt: new Date().toISOString()
+  if (!p.cards || typeof p.cards !== 'object') p.cards = {};
+  let cardId = null;
+  Object.keys(p.cards).some(function (k) {
+    const c = p.cards[k];
+    if (c && c.text === text) { cardId = k; return true; }
+    return false;
   });
+  const now = new Date().toISOString();
+  const tx = History.tx(t.cardId ? '更换角色卡' : '绑定角色卡');
+  if (!cardId) {
+    cardId = U.uid('card');
+    while (p.cards[cardId]) cardId = U.uid('card');
+    tx.set(['cards', cardId], { id: cardId, name: info.name, text: text, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, createdAt: now, updatedAt: now });
+  }
+  const base = ['scene:' + scene.id, 'token:' + id];
+  if (t.cardId !== cardId) tx.set(base.concat(['cardId']), cardId);
+  tx.set(base.concat(['cardBoundAt']), now);
   applyCardData(tx, scene, t, info);
   tx.commit();
   App.changed();
   return info;
 };
-// 解除绑定：只去掉卡片，名字和生命 / 法力 / 精神值保持不变
+// 解除绑定：只去掉该棋子的 cardId / 绑定时间，角色卡仍留在工程级卡库中（其他引用者不受影响，可重新绑定）。
+// 名字和生命 / 法力 / 精神值保持不变。
 Actions.unbindCard = function (id) {
   const scene = App.scene();
   const t = scene && scene.tokens.find(function (x) { return x.id === id; });
-  if (!t || !t.card) return;
-  History.tx('解除角色卡绑定').set(['scene:' + scene.id, 'token:' + id, 'card'], null).commit();
+  if (!t || !t.cardId) return;
+  const tx = History.tx('解除角色卡绑定');
+  tx.set(['scene:' + scene.id, 'token:' + id, 'cardId'], null);
+  tx.set(['scene:' + scene.id, 'token:' + id, 'cardBoundAt'], null);
+  tx.commit();
   App.changed();
 };
-// 重新解析已绑定的角色卡文本，并刷新卡片上缓存的识别结果（不改卡片原文和绑定时间）。
-function refreshCardMeta(tx, scene, t, info) {
-  const base = ['scene:' + scene.id, 'token:' + t.id, 'card'];
+// 重新解析卡库里的原文，并刷新卡库条目上缓存的识别结果（不改原文、创建 / 更新时间和棋子的绑定时间）。
+function refreshCardMeta(tx, card, info) {
+  const base = ['cards', card.id];
   tx.set(base.concat(['name']), info.name);
   tx.set(base.concat(['maxHp']), info.maxHp);
   tx.set(base.concat(['maxMp']), info.maxMp);
@@ -680,10 +698,11 @@ Actions.resetTokenByCard = function (id) {
   const scene = App.scene();
   const t = scene && scene.tokens.find(function (x) { return x.id === id; });
   if (!t) return null;
-  if (!t.card || typeof t.card.text !== 'string' || !t.card.text) return { ok: false, reason: 'no-card', name: t.base.name, changed: false };
-  const info = Schema.cardInfo(t.card.text);
+  const card = Schema.cardOfToken(App.project(), t);
+  if (!card || typeof card.text !== 'string' || !card.text) return { ok: false, reason: 'no-card', name: t.base.name, changed: false };
+  const info = Schema.cardInfo(card.text);
   const tx = History.tx('按角色卡重设');
-  refreshCardMeta(tx, scene, t, info);
+  refreshCardMeta(tx, card, info);
   applyCardData(tx, scene, t, info);
   const changed = tx.commit();
   if (changed) App.changed();
@@ -694,18 +713,55 @@ Actions.resetTokenByCard = function (id) {
 Actions.resetAllTokensByCard = function () {
   const scene = App.scene();
   if (!scene) return null;
+  const p = App.project();
   const total = scene.tokens.length;
-  const targets = scene.tokens.filter(function (t) { return t.card && typeof t.card.text === 'string' && !!t.card.text; });
+  const targets = scene.tokens.filter(function (t) { const c = Schema.cardOfToken(p, t); return !!(c && typeof c.text === 'string' && c.text); });
   if (!targets.length) return { ok: false, reason: 'no-card', total: total, bound: 0, skipped: total, changed: false };
   const tx = History.tx('按角色卡全部重设');
+  const seen = new Set();
   targets.forEach(function (t) {
-    const info = Schema.cardInfo(t.card.text);
-    refreshCardMeta(tx, scene, t, info);
+    const card = Schema.cardOfToken(p, t);
+    const info = Schema.cardInfo(card.text);
+    if (!seen.has(card.id)) { seen.add(card.id); refreshCardMeta(tx, card, info); }
     applyCardData(tx, scene, t, info);
   });
   const changed = tx.commit();
   if (changed) App.changed();
   return { ok: true, total: total, bound: targets.length, skipped: total - targets.length, changed: changed };
+};
+// 编辑共享角色卡：更新卡库里的原文 / 识别结果，并把新卡文同步到所有引用它的棋子
+// （名字、缩写、识别到的当前 / 最大值和死阈，规则与“按角色卡重设”相同）。全部改动合并在一条历史里。
+Actions.updateCard = function (cardId, text) {
+  const p = App.project(), card = p && p.cards && p.cards[cardId];
+  text = text === null || text === undefined ? '' : String(text);
+  if (!card) return { ok: false, reason: 'missing', changed: false, users: 0 };
+  if (!text.trim()) return { ok: false, reason: 'empty', changed: false, users: Schema.cardUseCount(p, cardId) };
+  const info = Schema.cardInfo(text), now = new Date().toISOString();
+  const users = Schema.cardUseCount(p, cardId);
+  const tx = History.tx('编辑角色卡');
+  const base = ['cards', cardId];
+  const sameText = card.text === text;
+  const sameMeta = card.name === info.name && card.maxHp === info.maxHp && card.maxMp === info.maxMp && card.maxSp === info.maxSp;
+  if (!sameText) tx.set(base.concat(['text']), text);
+  if (!sameMeta) {
+    tx.set(base.concat(['name']), info.name);
+    tx.set(base.concat(['maxHp']), info.maxHp);
+    tx.set(base.concat(['maxMp']), info.maxMp);
+    tx.set(base.concat(['maxSp']), info.maxSp);
+  }
+  if (!sameText || !sameMeta) tx.set(base.concat(['updatedAt']), now);
+  // 只有卡名或识别到的生命 / 法力 / 精神值发生变化时才重设引用它的棋子；
+  // 只改描述文字不会重置各棋子的当前状态和死阈。
+  if (!sameMeta) {
+    p.scenes.forEach(function (s) {
+      s.tokens.forEach(function (t) {
+        if (t.cardId === cardId) applyCardData(tx, s, t, info);
+      });
+    });
+  }
+  const changed = tx.commit();
+  if (changed) App.changed();
+  return { ok: true, changed: changed, cardId: cardId, name: info.name, users: users, synced: (!sameMeta ? users : 0), info: info };
 };
 
 // ---------- 棋子数据表顺序 ----------

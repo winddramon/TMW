@@ -112,6 +112,27 @@ textarea { resize: vertical; min-height: 46px; }
 .asset-row .asset-delete:hover:not(:disabled) { background: #5a2320; border-color: #7d322d; color: #ffd7d4; }
 .asset-row .asset-empty, .asset-list-box > .asset-empty { padding: 22px 8px; text-align: center; line-height: 1.7; }
 
+/* 角色卡库弹窗：卡库条目按唯一角色卡展示，含使用数量、原文预览、行数 / 大小与查看 / 编辑。 */
+.card-shared { color: #9fc3ff; opacity: .88; margin-bottom: 2px; }
+.card-library { display: flex; flex-direction: column; gap: 10px; }
+.card-library-toolbar { display: flex; align-items: center; gap: 8px; }
+.card-library-toolbar .card-filter { flex: 1; min-width: 0; }
+.card-library-list-box { max-height: min(56vh, 520px); overflow-y: auto; padding-right: 2px; }
+.card-library-list { gap: 6px; }
+.card-row { align-items: center; gap: 10px; padding: 8px 10px; }
+.card-mark { flex: 0 0 40px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: #24324a; border: 1px solid #365078; color: #cfe2ff; font-weight: 700; font-size: 18px; }
+.card-row .card-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.card-row-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.card-row .card-row-name { flex: 0 1 auto; font-weight: 600; color: var(--text); cursor: default; }
+.card-row-usage { color: #9fc3ff; background: #24344f; border-radius: 999px; padding: 1px 7px; font-size: 11px; white-space: nowrap; }
+.card-row-usage.unused { color: var(--muted); background: var(--panel-3); }
+.card-row-preview { color: var(--text); opacity: .78; font-size: 12px; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-row-meta { white-space: nowrap; }
+.card-row .card-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.card-library-empty { padding: 22px 8px; text-align: center; line-height: 1.7; }
+.card-share-warning { margin-bottom: 10px; padding: 8px 10px; background: #2a2417; border: 1px solid #5d4a22; border-radius: 5px; color: #ffe0a3; font-size: 12px; line-height: 1.6; }
+.card-edit-text { min-height: 220px; }
+
 /* 形状库：一级菜单 + 弹出式二级菜单 */
 .shape-menu { display: flex; flex-direction: column; gap: 4px; }
 .shape-menu-btn { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; background: var(--panel-2); border: 1px solid transparent; border-radius: 5px; }

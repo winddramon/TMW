@@ -101,6 +101,8 @@ let browser = null;
     }
   };
   const assetRow = (id) => page.locator('#asset-library .asset-row[data-asset-id="' + id + '"]');
+  // 角色卡改为工程级卡库引用：按棋子取它引用的卡库条目（不存在返回 null）
+  const cardOf = (id) => ev(id => { const A = __tmw, c = A.Schema.cardOfToken(A.project(), A.findToken(id)); return c ? Object.assign({}, c) : null; }, id);
   const shot = (name) => page.screenshot({ path: path.join(SHOTS, name) });
   // 等待两帧，让画布完成重绘后再读取像素
   const frames = () => ev(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -515,7 +517,8 @@ let browser = null;
   const exportPath = path.join(TMP, 'export.json');
   await download.saveAs(exportPath);
   const exported = JSON.parse(fs.readFileSync(exportPath, 'utf8'));
-  check(exported.format === 'tabletop-map-workbench' && exported.version === 1, '导出文件包含格式标识与版本号');
+  check(exported.format === 'tabletop-map-workbench' && exported.version === 2 && exported.project.version === 2 && !!exported.project.cards && !('card' in exported.project.scenes[0].tokens[0]),
+    '导出文件包含格式标识与数据版本号 v2，角色卡在工程级 cards 卡库里，棋子不再内嵌 card 原文');
   check(exported.project.scenes.length === 2 && exported.project.shapeLibrary.length === 1, '导出文件包含场景与自定义形状库');
   check(typeof exported.project.scenes[0].fog.cells === 'string', '导出文件包含迷雾数据');
   check(Object.values(exported.project.assets).every(a => a.dataUrl.startsWith('data:image/')), '导出文件内嵌地图和棋子图片');
@@ -1387,7 +1390,8 @@ let browser = null;
   st = await state();
   check(ct().name === '稀树草原斑纹大蛞蝓' && ct().abbr === '稀' && ct().data.hpMax === 45 && ct().data.hpCurrent === 45, '绑定后棋子改名、缩写取名字第一个字，最大生命值 45，当前生命值重置为 45');
   check((await ev((id) => __tmw.deathThreshold(__tmw.findToken(id)), cardTok.id)) === 22.5, '绑定角色卡后死阈回到默认（最大生命值 45 的一半）');
-  check((await ev((id) => __tmw.findToken(id).card.text, cardTok.id)) === CARD && (await row(cardTok.id).locator('input').nth(0).inputValue()) === '稀树草原斑纹大蛞蝓', '卡片文本已保存，数据表同步显示新名字');
+  check((await ev((id) => { const A = __tmw; return A.Schema.cardOfToken(A.project(), A.findToken(id)).text; }, cardTok.id)) === CARD && (await row(cardTok.id).locator('input').nth(0).inputValue()) === '稀树草原斑纹大蛞蝓',
+    '卡片文本已保存到工程级角色卡库，棋子通过 cardId 引用它，数据表同步显示新名字');
   await row(cardTok.id).locator('input').nth(2).fill('30');
   st = await state();
   check(ct().data.hpCurrent === 30 && ct().data.hpMax === 45, '绑定后生命值仍可手动修改');
@@ -1397,7 +1401,8 @@ let browser = null;
   await page.click('#btn-undo');
   await page.click('#btn-undo');
   st = await state();
-  check(ct().name === cardTok.name && ct().abbr === cardTok.abbr && ct().data.hpMax === null && ct().data.hpCurrent === null && (await ev((id) => __tmw.findToken(id).card, cardTok.id)) === null, '撤销绑定后名字、缩写、卡片和生命值全部还原');
+  check(ct().name === cardTok.name && ct().abbr === cardTok.abbr && ct().data.hpMax === null && ct().data.hpCurrent === null && (await ev((id) => __tmw.findToken(id).cardId, cardTok.id)) === null
+    && (await ev(() => Object.keys(__tmw.project().cards).length)) === 0, '撤销绑定后名字、缩写、引用和生命值全部还原，新建的卡库条目也一并撤销');
   await page.click('#btn-redo');
   st = await state();
   check(ct().name === '稀树草原斑纹大蛞蝓' && ct().data.hpCurrent === 45, '重做后恢复绑定状态');
@@ -1413,7 +1418,7 @@ let browser = null;
   check(/未识别到生命值/.test(await page.locator('#modal-root .modal-body').innerText()), '没有生命值时对话框给出提示');
   await btn('.modal', '绑定').click();
   st = await state();
-  check(ct().name === '无血量怪' && ct().data.hpMax === 35 && (await ev((id) => __tmw.findToken(id).card.maxHp, cardTok.id)) === null, '识别不到生命值时仍可绑定，生命值保持不变');
+  check(ct().name === '无血量怪' && ct().data.hpMax === 35 && (await ev((id) => { const A = __tmw; return A.Schema.cardOfToken(A.project(), A.findToken(id)).maxHp; }, cardTok.id)) === null, '识别不到生命值时仍可绑定，生命值保持不变');
   // 从文件读取
   const cardFile = path.join(TMP, 'card.txt');
   fs.writeFileSync(cardFile, '文件里的角色\nHP 8');
@@ -1422,23 +1427,35 @@ let browser = null;
   await page.waitForFunction(() => document.querySelector('#modal-root .card-bind-text').value.indexOf('文件里的角色') === 0);
   check(/识别到最大生命值 8/.test(await page.locator('#modal-root .modal-body').innerText()), '从文件读取角色卡并识别生命值');
   await btn('.modal', '取消').click();
-  // 创建棋子副本：角色卡是独立副本；导出往返保留
+  // 创建棋子副本：共享同一张角色卡引用；在副本上更换角色卡只改副本的引用；导出往返保留
   await btn('#right', '创建副本').click();
   const copyInfo = await ev((id) => {
-    const A = __tmw, p = A.project(), s = A.scene(), orig = A.findToken(id), copy = s.tokens[s.tokens.length - 1];
+    const A = __tmw, S = A.Schema, p = A.project(), s = A.scene(), orig = A.findToken(id), copy = s.tokens[s.tokens.length - 1];
+    const sharedBefore = copy.cardId === orig.cardId && !!S.cardOfToken(p, orig) && S.cardOfToken(p, orig) === S.cardOfToken(p, copy);
+    const cardsAfterCopy = Object.keys(p.cards).length, usageAfterCopy = S.cardUseCount(p, orig.cardId);
+    const origCardText = S.cardOfToken(p, orig).text;
     A.actions.bindCard(copy.id, '副本改过的卡\nHP 3');
-    const q = A.Schema.normalize(A.Schema.deserialize(JSON.parse(JSON.stringify(A.Schema.serialize(p)))));
+    const q = S.normalize(S.migrate(S.deserialize(JSON.parse(JSON.stringify(S.serialize(p))))));
     const back = q.scenes[0].tokens.find(x => x.id === id);
-    return { same: copy.card === orig.card, copyId: copy.id, origId: orig.id, copyText: copy.card && copy.card.text, origText: orig.card && orig.card.text,
-      origHp: orig.card && orig.card.maxHp, backText: back.card && back.card.text, backHp: back.card && back.card.maxHp };
+    const origCard = S.cardOfToken(p, orig), copyCard = S.cardOfToken(p, copy), backCard = S.cardOfToken(q, back);
+    return { sharedBefore, cardsAfterCopy, usageAfterCopy, origCardText, copyId: copy.id, origId: orig.id,
+      same: copy.cardId === orig.cardId, copyText: copyCard && copyCard.text, origText: origCard && origCard.text,
+      origHp: origCard && origCard.maxHp, backText: backCard && backCard.text, backHp: backCard && backCard.maxHp, backRef: back.cardId === orig.cardId,
+      cardsAfterRebind: Object.keys(p.cards).length, usageOrig: S.cardUseCount(p, orig.cardId), usageCopy: S.cardUseCount(p, copy.cardId) };
   }, cardTok.id);
-  check(copyInfo.copyId !== copyInfo.origId && !copyInfo.same && copyInfo.copyText === '副本改过的卡\nHP 3' && copyInfo.origText === '无血量怪\n只是一段描述' && copyInfo.origHp === null
-    && copyInfo.backText === copyInfo.origText && copyInfo.backHp === null, '创建副本得到独立的角色卡；修改副本不影响原棋子；角色卡随工程导出往返保留：' + JSON.stringify(copyInfo));
+  check(copyInfo.copyId !== copyInfo.origId && copyInfo.sharedBefore && copyInfo.usageAfterCopy === 2 && copyInfo.cardsAfterRebind === copyInfo.cardsAfterCopy + 1
+    && copyInfo.same === false && copyInfo.usageOrig === 1 && copyInfo.usageCopy === 1,
+    '创建副本只共享同一张角色卡的引用（同一 cardId，卡库不新增条目，使用数变为 2）；在副本上更换角色卡才为副本新增一张卡并只改副本引用');
+  check(copyInfo.copyText === '副本改过的卡\nHP 3' && copyInfo.origText === '无血量怪\n只是一段描述' && copyInfo.origHp === null
+    && copyInfo.backText === copyInfo.origText && copyInfo.backHp === null && copyInfo.backRef,
+    '修改副本的绑定不影响原棋子；角色卡库与 cardId 引用随工程导出往返保留：' + JSON.stringify(copyInfo));
   // 解除绑定
   await row(cardTok.id).locator('td.idx').click();
   await btn('#right', '解除绑定').click();
   st = await state();
-  check((await ev((id) => __tmw.findToken(id).card, cardTok.id)) === null && ct().name === '无血量怪' && ct().data.hpMax === 35, '解除绑定只去掉卡片，名字和生命值不变');
+  const unboundInfo = await ev((id) => { const A = __tmw, p = A.project(), t = A.findToken(id); return { cardId: t.cardId, bound: t.cardBoundAt, cards: Object.keys(p.cards).length }; }, cardTok.id);
+  check(unboundInfo.cardId === null && unboundInfo.bound === null && unboundInfo.cards === copyInfo.cardsAfterRebind && ct().name === '无血量怪' && ct().data.hpMax === 35,
+    '解除绑定只去掉该棋子的 cardId / 绑定时间，角色卡仍留在工程级卡库中（不删除），名字和生命值不变');
 
   // ---------------------------------------------------------------
   step('附加', '形状填充与边框“无色”、棋子图片素材删除');
@@ -1924,14 +1941,14 @@ let browser = null;
   check(/识别到最大生命值 45/.test(await page.locator('#modal-root .modal-body').innerText()), '绑定对话框实时显示识别到最大生命值 45（不是行尾的 10）');
   await btn('.modal', '绑定').click();
   await frames();
-  const boundWithTrailing = await ev((id) => { const t = __tmw.findToken(id); return { name: t.base.name, hpMax: t.data.hpMax, hpCurrent: t.data.hpCurrent, cardMax: t.card && t.card.maxHp }; }, exportIds[2]);
+  const boundWithTrailing = await ev((id) => { const A = __tmw, t = A.findToken(id), c = A.Schema.cardOfToken(A.project(), t); return { name: t.base.name, hpMax: t.data.hpMax, hpCurrent: t.data.hpCurrent, cardMax: c && c.maxHp }; }, exportIds[2]);
   check(boundWithTrailing.name === '兽人酋长' && boundWithTrailing.hpMax === 45 && boundWithTrailing.hpCurrent === 45 && boundWithTrailing.cardMax === 45,
     '绑定含“HP45 MP10”的角色卡后，最大生命值、当前生命值和卡片记录的生命值都是 45');
 
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.1.3' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(expectedVersion === '1.1.4' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));
@@ -1944,9 +1961,11 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
-    && expectedChangelog.length < 1100 && expectedChangelog.indexOf('【本次') < 0,
-    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，并包含 1.1.3 的拖动高度、列折叠与素材库弹窗');
+  check(historyText.includes('版本 1.1.4') && historyText.includes('共享卡库') && historyText.includes('角色卡库') && historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
+    && expectedChangelog.length < 1150 && expectedChangelog.indexOf('【本次') < 0,
+    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，包含 1.1.4 的共享角色卡库与角色卡库界面');
+  const history114 = historyText.slice(historyText.indexOf('版本 1.1.4'), historyText.indexOf('版本 1.1.3'));
+  check(history114.length > 0 && history114.length < 260 && history114.includes('共享卡库') && history114.includes('角色卡库'), '1.1.4 的更新履历保持简略（' + history114.trim().length + ' 字符），只写共享卡库与角色卡库弹窗的要点');
   const history112 = historyText.slice(historyText.indexOf('版本 1.1.2'), historyText.indexOf('版本 1.1.1'));
   check(history112.length > 0 && history112.length < 300 && history112.includes('血条') && history112.includes('缩写') && !history112.includes('字母基线') && !history112.includes('R×16%'),
     '1.1.2 的更新履历简化成一条摘要（' + history112.trim().length + ' 字符），只保留文字内移、血条和显隐阈值的要点');
@@ -2049,8 +2068,9 @@ let browser = null;
   await frames();
   const manaBound0 = await ev(id => {
     const t = __tmw.findToken(id), d = t.data;
+    const c = __tmw.Schema.cardOfToken(__tmw.project(), t);
     return { name: t.base.name, abbr: t.base.abbr, hp: [d.hpCurrent, d.hpMax], mp: [d.mpCurrent, d.mpMax], sp: [d.spCurrent, d.spMax], death: d.deathThreshold,
-      card: { name: t.card.name, text: t.card.text, maxHp: t.card.maxHp, maxMp: t.card.maxMp, maxSp: t.card.maxSp, boundAt: t.card.boundAt } };
+      card: c ? { name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, createdAt: c.createdAt, updatedAt: c.updatedAt, boundAt: t.cardBoundAt } : null };
   }, manaIds[0]);
   check(manaBound0.name === '兽人酋长' && manaBound0.abbr === '兽' && manaBound0.hp.join('/') === '60/60' && manaBound0.mp.join('/') === '20/20' && manaBound0.sp.join('/') === '8/8' && manaBound0.death === null
     && manaBound0.card.maxHp === 60 && manaBound0.card.maxMp === 20 && manaBound0.card.maxSp === 8 && manaBound0.card.text === manaCard0,
@@ -2062,7 +2082,7 @@ let browser = null;
   check(manaShown0.join('/') === '60/60/20/20/8/8', '数据表对应六格同步显示角色卡数值：' + manaShown0.join('/'));
   const manaOtherBind = await ev(ids => {
     const A = __tmw, pick = (id) => { const t = A.findToken(id), d = t.data; return { name: t.base.name, abbr: t.base.abbr, hp: [d.hpCurrent, d.hpMax], mp: [d.mpCurrent, d.mpMax], sp: [d.spCurrent, d.spMax], death: d.deathThreshold,
-      card: t.card && { maxHp: t.card.maxHp, maxMp: t.card.maxMp, maxSp: t.card.maxSp } }; };
+      card: (function (c) { return c ? { maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp } : null; })(A.Schema.cardOfToken(A.project(), t)) }; };
     A.actions.bindCard(ids[1], '精灵法师\nHP 30\nMP 80\nSP 40\n智力 18');
     A.actions.bindCard(ids[2], '见习牧师\nHP 24\n法力值 12\n精神值 9');
     A.actions.bindCard(ids[4], '无蓝战士\nHP 20/25\nMP 0\nSP 0');
@@ -2085,13 +2105,13 @@ let browser = null;
   }
   const manaUpdatedCardText = '## 兽人酋长\nHP 45/60 MP 10/25 SP 5/9\nAC 16';
   const manaEditState = await ev(({ id, text }) => {
-    const A = __tmw, t = A.findToken(id);
+    const A = __tmw, t = A.findToken(id), card = A.Schema.cardOfToken(A.project(), t);
     A.actions.updateToken(id, 'base', { abbr: '改' }, '修改棋子缩写');
     A.actions.updateToken(id, 'data', { deathThreshold: 9 }, '修改死阈');
-    t.card.text = text;   // 模拟角色卡原文更新，但卡片上缓存的识别结果仍是旧的
+    card.text = text;   // 模拟卡库里的角色卡原文已更新，但缓存的识别结果仍是旧的
     const d = t.data;
     return { name: t.base.name, abbr: t.base.abbr, status: d.status, hp: [d.hpCurrent, d.hpMax], mp: [d.mpCurrent, d.mpMax], sp: [d.spCurrent, d.spMax], death: d.deathThreshold,
-      cache: [t.card.maxHp, t.card.maxMp, t.card.maxSp] };
+      cache: [card.maxHp, card.maxMp, card.maxSp] };
   }, { id: manaIds[0], text: manaUpdatedCardText });
   check(manaEditState.name === '被改名的酋长' && manaEditState.hp.join('/') === '31/70' && manaEditState.mp.join('/') === '7/30' && manaEditState.sp.join('/') === '2/15' && manaEditState.status === '负伤'
     && manaEditState.cache.join('/') === '60/20/8',
@@ -2109,7 +2129,7 @@ let browser = null;
       undo: A.History.undoStack.length, label: A.History.undoLabel(), toast: document.getElementById('toast-root').innerText,
       tokens: s.tokens.map(t => ({
         id: t.id, name: t.base.name, abbr: t.base.abbr, x: t.base.x, y: t.base.y, data: Object.assign({}, t.data),
-        card: t.card ? { name: t.card.name, maxHp: t.card.maxHp, maxMp: t.card.maxMp, maxSp: t.card.maxSp, text: t.card.text, boundAt: t.card.boundAt } : null
+        card: (function (c) { return c ? { id: c.id, name: c.name, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, text: c.text, createdAt: c.createdAt, updatedAt: c.updatedAt, boundAt: t.cardBoundAt } : null; })(A.Schema.cardOfToken(A.project(), t))
       }))
     };
   });
@@ -2205,7 +2225,8 @@ let browser = null;
     A.actions.bindCard(id, '铁甲卫兵\nHP 33\n装备：长剑');
     A.actions.updateToken(id, 'base', { name: '临时改名' }, '临时改名');
     A.actions.updateToken(id, 'data', { mpCurrent: 4, mpMax: 50, spCurrent: 1, spMax: 20, deathThreshold: 6 }, '写入无卡数据的数值');
-    return { name: t.base.name, data: Object.assign({}, t.data), card: { maxHp: t.card.maxHp, maxMp: t.card.maxMp, maxSp: t.card.maxSp } };
+    const c = A.Schema.cardOfToken(A.project(), t);
+    return { name: t.base.name, data: Object.assign({}, t.data), card: { maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp } };
   }, manaPartialId);
   check(manaPartialBefore.data.hpCurrent === 33 && manaPartialBefore.data.hpMax === 33 && manaPartialBefore.data.mpMax === 50 && manaPartialBefore.data.spMax === 20
     && manaPartialBefore.card.maxMp === null && manaPartialBefore.card.maxSp === null,
@@ -2213,8 +2234,8 @@ let browser = null;
   await row(manaPartialId).locator('td.ops button:text-is("重设")').click();
   await frames();
   const manaPartialAfter = await ev(id => {
-    const t = __tmw.findToken(id), d = t.data;
-    return { name: t.base.name, hp: [d.hpCurrent, d.hpMax], mp: [d.mpCurrent, d.mpMax], sp: [d.spCurrent, d.spMax], death: d.deathThreshold, card: { maxHp: t.card.maxHp, maxMp: t.card.maxMp, maxSp: t.card.maxSp } };
+    const A = __tmw, t = A.findToken(id), d = t.data, c = A.Schema.cardOfToken(A.project(), t);
+    return { name: t.base.name, hp: [d.hpCurrent, d.hpMax], mp: [d.mpCurrent, d.mpMax], sp: [d.spCurrent, d.spMax], death: d.deathThreshold, card: { maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp } };
   }, manaPartialId);
   check(manaPartialAfter.name === '铁甲卫兵' && manaPartialAfter.hp.join('/') === '33/33' && manaPartialAfter.death === null && manaPartialAfter.mp.join('/') === '4/50' && manaPartialAfter.sp.join('/') === '1/20'
     && manaPartialAfter.card.maxHp === 33 && manaPartialAfter.card.maxMp === null && manaPartialAfter.card.maxSp === null,
@@ -2225,20 +2246,33 @@ let browser = null;
     const A = __tmw, S = A.Schema;
     const fresh = S.normalize(S.deserialize(JSON.parse(JSON.stringify(S.serialize(A.project())))));
     const t0 = fresh.scenes[0].tokens[0];
+    const c0 = S.cardOfToken(fresh, t0);
     const old = JSON.parse(JSON.stringify(S.serialize(A.project())));
+    const srcCards = old.cards;
+    old.scenes.forEach(s => s.tokens.forEach(t => {
+      const c = t.cardId && srcCards[t.cardId];
+      t.card = c ? { name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, boundAt: t.cardBoundAt || '' } : null;
+      delete t.cardId; delete t.cardBoundAt;
+    }));
+    delete old.cards; old.version = 1;
     const ot = old.scenes[0].tokens[0];
     delete ot.data.mpCurrent; delete ot.data.mpMax; delete ot.data.spCurrent; delete ot.data.spMax;
     delete ot.card.maxMp; delete ot.card.maxSp;
-    const restored = S.normalize(S.deserialize(old)).scenes[0].tokens[0];
+    const migrated = S.migrate(S.deserialize(old));
+    const oldErrs = S.validate(migrated);
+    const restoredP = S.normalize(migrated), restored = restoredP.scenes[0].tokens[0], rc = S.cardOfToken(restoredP, restored);
     return {
-      fresh: { mpCurrent: t0.data.mpCurrent, mpMax: t0.data.mpMax, spCurrent: t0.data.spCurrent, spMax: t0.data.spMax, cardMp: t0.card.maxMp, cardSp: t0.card.maxSp },
-      old: { mpCurrent: restored.data.mpCurrent, mpMax: restored.data.mpMax, spCurrent: restored.data.spCurrent, spMax: restored.data.spMax, cardMp: restored.card.maxMp, cardSp: restored.card.maxSp }
+      fresh: { mpCurrent: t0.data.mpCurrent, mpMax: t0.data.mpMax, spCurrent: t0.data.spCurrent, spMax: t0.data.spMax, cardMp: c0.maxMp, cardSp: c0.maxSp, cards: Object.keys(fresh.cards).length, version: fresh.version },
+      old: { mpCurrent: restored.data.mpCurrent, mpMax: restored.data.mpMax, spCurrent: restored.data.spCurrent, spMax: restored.data.spMax, cardMp: rc && rc.maxMp, cardSp: rc && rc.maxSp,
+        version: migrated.version, cards: Object.keys(migrated.cards).length, errs: oldErrs.length, legacyLeft: 'card' in restored, migratedRef: typeof restored.cardId === 'string' }
     };
   });
-  check(manaRound.fresh.mpCurrent === 25 && manaRound.fresh.mpMax === 25 && manaRound.fresh.spCurrent === 9 && manaRound.fresh.spMax === 9 && manaRound.fresh.cardMp === 25 && manaRound.fresh.cardSp === 9,
-    '新增的四列数值与角色卡识别结果随工程序列化往返保留');
-  check(manaRound.old.mpCurrent === null && manaRound.old.mpMax === null && manaRound.old.spCurrent === null && manaRound.old.spMax === null && manaRound.old.cardMp === null && manaRound.old.cardSp === null,
-    '旧工程缺少法力 / 精神字段或旧角色卡没有缓存 MP / SP 时，结构补齐为空值，不影响旧数据');
+  check(manaRound.fresh.mpCurrent === 25 && manaRound.fresh.mpMax === 25 && manaRound.fresh.spCurrent === 9 && manaRound.fresh.spMax === 9 && manaRound.fresh.cardMp === 25 && manaRound.fresh.cardSp === 9
+    && manaRound.fresh.version === 2 && manaRound.fresh.cards === 5,
+    '新增的四列数值、工程级角色卡库（5 张卡）和识别结果随 v2 工程序列化往返保留');
+  check(manaRound.old.mpCurrent === null && manaRound.old.mpMax === null && manaRound.old.spCurrent === null && manaRound.old.spMax === null && manaRound.old.cardMp === null && manaRound.old.cardSp === null
+    && manaRound.old.version === 2 && manaRound.old.cards === 5 && manaRound.old.errs === 0 && !manaRound.old.legacyLeft && manaRound.old.migratedRef,
+    '旧 v1 工程缺少法力 / 精神字段或旧角色卡没有缓存 MP / SP 时，自动迁移为 v2 卡库引用并将缺失项补齐为空值，不影响旧数据');
 
   // 自动保存后刷新页面，新增字段与重设结果仍然保留
   const manaSaved = await ev(() => ({ id: __tmw.state.project.id, count: __tmw.scene().tokens.length }));
@@ -2248,11 +2282,13 @@ let browser = null;
   await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
   const manaReload = await ev(() => {
     const A = __tmw, s = A.scene(), t1 = s.tokens[1], t0 = s.tokens[0], d = t1.data;
-    return { id: A.state.project.id, count: s.tokens.length, t1: [t1.base.name, d.hpCurrent, d.hpMax, d.mpCurrent, d.mpMax, d.spCurrent, d.spMax, t1.card && t1.card.maxMp, t1.card && t1.card.maxSp],
+    const c1 = A.Schema.cardOfToken(A.project(), t1);
+    return { id: A.state.project.id, count: s.tokens.length, cards: Object.keys(A.project().cards).length, version: A.project().version,
+      t1: [t1.base.name, d.hpCurrent, d.hpMax, d.mpCurrent, d.mpMax, d.spCurrent, d.spMax, c1 && c1.maxMp, c1 && c1.maxSp],
       t0: [t0.data.mpCurrent, t0.data.mpMax, t0.data.spCurrent, t0.data.spMax] };
   });
-  check(manaReload.id === manaSaved.id && manaReload.count === manaSaved.count && manaReload.t1.join('/') === '精灵法师/30/30/80/80/40/40/80/40' && manaReload.t0.join('/') === '25/25/9/9',
-    '自动保存后刷新页面，法力值 / 精神值四列与角色卡识别结果（含重设后的 25/25、9/9）仍然保留');
+  check(manaReload.id === manaSaved.id && manaReload.count === manaSaved.count && manaReload.cards === 5 && manaReload.version === 2 && manaReload.t1.join('/') === '精灵法师/30/30/80/80/40/40/80/40' && manaReload.t0.join('/') === '25/25/9/9',
+    '自动保存后刷新页面，v2 角色卡库（5 张共享卡）与法力值 / 精神值四列、识别结果（含重设后的 25/25、9/9）仍然保留');
 
   // ---------------------------------------------------------------
   step('附加', '真实长角色卡防误读：点数说明与正文里的 HP / MP / SP 不当作属性');
@@ -2302,8 +2338,8 @@ let browser = null;
   await btn('.modal', '绑定').click();
   await frames();
   const longAfterBind = await ev(id => {
-    const t = __tmw.findToken(id), d = t.data;
-    return { name: t.base.name, abbr: t.base.abbr, hp: [d.hpCurrent, d.hpMax], mp: [d.mpCurrent, d.mpMax], sp: [d.spCurrent, d.spMax], card: [t.card.maxHp, t.card.maxMp, t.card.maxSp] };
+    const A = __tmw, t = A.findToken(id), d = t.data, c = A.Schema.cardOfToken(A.project(), t);
+    return { name: t.base.name, abbr: t.base.abbr, hp: [d.hpCurrent, d.hpMax], mp: [d.mpCurrent, d.mpMax], sp: [d.spCurrent, d.spMax], card: [c.maxHp, c.maxMp, c.maxSp] };
   }, longTokId);
   check(longAfterBind.name === '荒叶' && longAfterBind.abbr === '荒' && longAfterBind.hp.join('/') === '50/50' && longAfterBind.mp.join('/') === '2/2' && longAfterBind.sp.join('/') === '9/9' && longAfterBind.card.join('/') === '50/2/9',
     '绑定长角色卡后棋子改名为荒叶，HP 50/50、MP 2/2、SP 9/9，卡片缓存为 50/2/9');
@@ -2569,6 +2605,274 @@ let browser = null;
   await frames();
   check((await assetLib().count()) === 0 && (await page.locator('#left #btn-open-assets').innerText()) === '素材库（10）' && (await state()).tokens.length === 1,
     'Esc 关闭素材库弹窗后回到侧栏，入口仍显示“素材库（10）”，刚创建的棋子保留');
+
+  // ---------------------------------------------------------------
+  step('附加', '共享角色卡库：引用去重、角色卡库弹窗、共享编辑与旧工程迁移');
+  const cardProjPrev = (await state()).projId;
+  await btn('#left', '新建工程').click();
+  await page.waitForFunction(id => __tmw.state.project.id !== id, cardProjPrev, { timeout: 8000 });
+  await page.waitForTimeout(150);
+  check((await page.locator('#left #btn-open-cards').innerText()) === '角色卡库（0）'
+    && (await ev(() => __tmw.project().version === 2 && Object.keys(__tmw.project().cards).length === 0 && __tmw.project().scenes.every(s => s.tokens.every(t => t.cardId === null && !('card' in t))))),
+    '新工程为数据版本 v2：带空的工程级 cards 卡库，棋子只带 cardId / cardBoundAt 占位；侧栏显示“角色卡库（0）”入口');
+  await page.locator('#btn-open-cards').click();
+  await page.waitForSelector('#card-library');
+  await frames();
+  check((await page.locator('#card-library').locator('xpath=ancestor::div[contains(@class,"modal")]').locator('.modal-head > span').innerText()) === '角色卡库'
+    && (await page.locator('#card-library .card-row').count()) === 0 && /还没有角色卡/.test(await page.locator('#card-library .card-library-empty').innerText())
+    && (await page.locator('#card-library .card-count').innerText()) === '共 0 张角色卡' && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'card-filter',
+    '没有角色卡时打开“角色卡库”弹窗：显示空状态、0 张计数，筛选框自动获得焦点');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('card-library'));
+  await frames();
+
+  for (let i = 0; i < 3; i++) await btn('#left', '纯色指示物').click();
+  st = await state();
+  const sharedIds = st.tokens.map(t => t.id);
+  const sharedCardText = '共享测试卡\nHP 20\nMP 5\nSP 3\n原始描述';
+  await row(sharedIds[0]).locator('td.idx').click();
+  await btn('#right', '粘贴或导入角色卡').click();
+  await page.locator('#modal-root .card-bind-text').fill(sharedCardText);
+  await btn('.modal', '绑定').click();
+  await frames();
+  const sharedAfterBind = await ev(() => { const A = __tmw, p = A.project(); return { cards: Object.keys(p.cards).length, version: p.version, tokens: A.scene().tokens.map(t => ({ id: t.id, cardId: t.cardId, cardBoundAt: t.cardBoundAt, card: 'card' in t })) }; });
+  const sharedCardId = sharedAfterBind.tokens[0].cardId;
+  check(sharedAfterBind.cards === 1 && sharedAfterBind.version === 2 && typeof sharedCardId === 'string' && sharedCardId.length > 0
+    && sharedAfterBind.tokens[0].cardBoundAt && sharedAfterBind.tokens[1].cardId === null && sharedAfterBind.tokens[2].cardId === null
+    && sharedAfterBind.tokens.every(t => !t.card),
+    '绑定角色卡后在工程级 cards 卡库里只新增一张卡；棋子只保存 cardId 引用和自己的 cardBoundAt，不再内嵌整张卡对象');
+  await btn('#right', '创建副本').click();
+  await frames();
+  st = await state();
+  const sharedDupId = st.tokens[3].id;
+  const sharedRefs = await ev(({ tokId, cardId }) => { const A = __tmw, p = A.project(), ts = A.scene().tokens, orig = ts.find(t => t.id === tokId), dup = ts[ts.length - 1]; return { cards: Object.keys(p.cards).length, a: orig.cardId, dup: dup.cardId, usage: A.Schema.cardUseCount(p, cardId), sameObj: A.Schema.cardOfToken(p, orig) === A.Schema.cardOfToken(p, dup), createdAt: A.Schema.cardOfToken(p, dup).createdAt }; }, { tokId: sharedIds[0], cardId: sharedCardId });
+  check(sharedRefs.cards === 1 && sharedRefs.a === sharedCardId && sharedRefs.dup === sharedCardId && sharedRefs.sameObj && sharedRefs.usage === 2,
+    '创建副本只复制 cardId 引用，与原棋子指向卡库里的同一张卡，卡库条目数和原文都不增加（使用数变为 2）');
+  const reuseBind = await ev(({ id, text }) => { const A = __tmw, p = A.project(), before = Object.keys(p.cards).length; A.actions.bindCard(id, text); return { before, after: Object.keys(p.cards).length, cardId: A.findToken(id).cardId, usage: Object.keys(p.cards).map(k => [k, A.Schema.cardUseCount(p, k)]) }; }, { id: sharedIds[2], text: sharedCardText });
+  check(reuseBind.before === 1 && reuseBind.after === 1 && reuseBind.cardId === sharedCardId && reuseBind.usage[0][1] === 3,
+    '另一枚棋子单独绑定完全相同的卡文时也复用已有卡库条目（仍为 1 张卡、3 枚引用），不会产生重复卡');
+  await btn('#left', '新建').click();
+  const goblinText = 'Goblin 小队\nHP 8\n说明行';
+  await btn('#left', '纯色指示物').click();
+  st = await state();
+  await ev(({ id, text }) => __tmw.actions.bindCard(id, text), { id: st.tokens[0].id, text: goblinText });
+  await page.locator('#left .list-item:has(span.name:text-is("场景 1")) span.name').click();
+  await btn('#left', '纯色指示物').click();
+  st = await state();
+  await ev(({ id, text }) => __tmw.actions.bindCard(id, text), { id: st.tokens[st.tokens.length - 1].id, text: goblinText });
+  const cardLibSummary = await ev(id => { const A = __tmw, p = A.project(); const g = Object.keys(p.cards).find(k => p.cards[k].name === 'Goblin 小队'); return { cards: Object.keys(p.cards).length, usageA: A.Schema.cardUseCount(p, id), usageG: A.Schema.cardUseCount(p, g), gId: g, usageGList: A.Schema.cardUsage(p, g) }; }, sharedCardId);
+  const goblinCardId = cardLibSummary.gId;
+  check(cardLibSummary.cards === 2 && cardLibSummary.usageA === 3 && cardLibSummary.usageG === 2 && cardLibSummary.usageGList.length === 2
+    && cardLibSummary.usageGList.map(u => u.sceneName + ':' + u.count).join('|') === '场景 1:1|场景 2:1'
+    && (await page.locator('#left #btn-open-cards').innerText()) === '角色卡库（2）',
+    '跨场景绑定相同卡文仍共享一张卡：卡库共 2 张（卡 A 使用 3 枚；Goblin 卡跨两个场景各 1 枚），侧栏入口显示“角色卡库（2）”');
+  await page.locator('#btn-open-cards').click();
+  await page.locator('#card-library').waitFor({ state: 'visible' });
+  await frames();
+  const cardLibRow = (id) => page.locator('#card-library .card-row[data-card-id="' + id + '"]');
+  const cardRowAInfo = await cardLibRow(sharedCardId).evaluate(r => ({
+    name: r.querySelector('.card-row-name').textContent, usage: r.querySelector('.card-row-usage').textContent, usageTitle: r.querySelector('.card-row-usage').title,
+    preview: r.querySelector('.card-row-preview').textContent, meta: r.querySelector('.card-row-meta').textContent,
+    buttons: Array.from(r.querySelectorAll('button')).map(b => b.textContent)
+  }));
+  check((await page.locator('#card-library .card-row').count()) === 2 && (await page.locator('#card-library .card-count').innerText()) === '共 2 张角色卡'
+    && cardRowAInfo.name === '共享测试卡' && cardRowAInfo.usage === '使用 3 枚棋子' && cardRowAInfo.usageTitle.includes('场景 1：3 枚')
+    && cardRowAInfo.preview.includes('原始描述') && /5 行/.test(cardRowAInfo.meta) && /字符/.test(cardRowAInfo.meta) && /B|KB/.test(cardRowAInfo.meta)
+    && cardRowAInfo.buttons.join(',') === '查看,编辑',
+    '角色卡库按唯一卡展示 2 条：每条显示卡名、使用枚数、原文预览、行数 / 字符 / 大小与“查看”“编辑”按钮：' + JSON.stringify(cardRowAInfo));
+  const cardRowGUsage = await cardLibRow(goblinCardId).evaluate(r => ({ usage: r.querySelector('.card-row-usage').textContent, title: r.querySelector('.card-row-usage').title }));
+  check(cardRowGUsage.usage === '使用 2 枚棋子' && cardRowGUsage.title.includes('场景 1：1 枚') && cardRowGUsage.title.includes('场景 2：1 枚'),
+    '角色卡库的使用数量跨场景统计，悬浮可看各场景枚数：' + cardRowGUsage.title.replace(/\n/g, ' / '));
+  // 名称筛选：中文、英文大小写不敏感、无匹配、清空恢复
+  const cardFilter = page.locator('#card-filter');
+  await cardFilter.fill('共享');
+  check((await page.locator('#card-library .card-row').count()) === 1 && (await page.locator('#card-library .card-row-name').innerText()) === '共享测试卡'
+    && (await page.locator('#card-library .card-count').innerText()) === '筛选：显示 1 / 2 张角色卡',
+    '角色卡库按名称筛选：输入“共享”只显示“共享测试卡”，计数变为“显示 1 / 2 张角色卡”');
+  await cardFilter.fill('goblin');
+  check((await page.locator('#card-library .card-row').count()) === 1 && (await page.locator('#card-library .card-row-name').innerText()) === 'Goblin 小队',
+    '角色卡库名称筛选不区分英文大小写：输入 goblin 匹配“Goblin 小队”');
+  await cardFilter.fill('不存在的角色卡');
+  check((await page.locator('#card-library .card-row').count()) === 0 && (await page.locator('#card-library .card-library-empty').innerText()).includes('不存在的角色卡')
+    && (await page.locator('#card-library .card-count').innerText()) === '筛选：显示 0 / 2 张角色卡',
+    '角色卡库筛选无匹配时显示明确的无匹配提示与 0 / 2 计数');
+  await cardFilter.fill('');
+  check((await page.locator('#card-library .card-row').count()) === 2, '清空筛选框后两张角色卡全部恢复显示');
+  // 查看全文
+  await cardLibRow(sharedCardId).locator('button:text-is("查看")').click();
+  const cardLibViewModal = page.locator('#modal-root .modal:not(.card-library-modal)').last();
+  await cardLibViewModal.waitFor({ state: 'visible' });
+  check((await cardLibViewModal.locator('.modal-head > span').innerText()) === '共享测试卡' && (await cardLibViewModal.locator('.card-text').innerText()) === sharedCardText,
+    '角色卡库的“查看”弹窗显示选中卡片的完整原文');
+  await cardLibViewModal.locator('.modal-foot button:text-is("关闭")').click();
+  await frames();
+  check((await page.locator('#card-library').count()) === 1 && (await page.locator('#card-library .card-row').count()) === 2, '关闭查看弹窗后角色卡库保持打开和原筛选列表');
+
+  // 仅修改描述文字：卡文更新，但不会重置任何棋子的当前值 / 名称 / 死阈
+  await ev(id => { __tmw.actions.updateToken(id, 'data', { hpCurrent: 7, deathThreshold: 4 }, '手动受伤测试'); }, sharedIds[0]);
+  const beforeDescEdit = await ev(() => __tmw.project().scenes.map(s => s.tokens.map(t => ({ id: t.id, name: t.base.name, abbr: t.base.abbr, data: Object.assign({}, t.data) }))));
+  await cardLibRow(sharedCardId).locator('button:text-is("编辑")').click();
+  const cardEditor1 = page.locator('#modal-root .modal:not(.card-library-modal)').last();
+  await cardEditor1.waitFor({ state: 'visible' });
+  const cardEditWarning = await cardEditor1.locator('.card-share-warning').innerText();
+  check((await cardEditor1.locator('.modal-head > span').innerText()) === '编辑角色卡' && (await cardEditor1.locator('.card-edit-text').inputValue()) === sharedCardText
+    && cardEditWarning.includes('3 枚棋子') && cardEditWarning.includes('场景 1：3 枚') && cardEditWarning.includes('同步') && cardEditWarning.includes('撤销'),
+    '共享卡“编辑”弹窗带出原文并明确提示影响的棋子数量与范围：' + cardEditWarning.replace(/\s+/g, ' ').slice(0, 115));
+  const descEditedText = '共享测试卡\nHP 20\nMP 5\nSP 3\n只改描述的新文本';
+  await cardEditor1.locator('.card-edit-text').fill(descEditedText);
+  check(/识别到最大生命值 20、最大法力值 5、最大精神值 3/.test(await cardEditor1.locator('.small-text').first().innerText()),
+    '编辑共享卡时实时重新识别名字与生命 / 法力 / 精神最大值');
+  await cardEditor1.locator('.modal-foot button:text-is("保存")').click();
+  await page.waitForFunction(text => Object.values(__tmw.project().cards).some(c => c.text === text), descEditedText);
+  await frames();
+  const afterDescEdit = await ev(() => { const A = __tmw, p = A.project(); return { modals: document.querySelectorAll('#modal-root .modal').length, library: !!document.getElementById('card-library'),
+    tokens: p.scenes.map(s => s.tokens.map(t => ({ id: t.id, name: t.base.name, abbr: t.base.abbr, data: Object.assign({}, t.data) }))),
+    card: Object.values(p.cards).find(c => c.name === '共享测试卡'), undoLabel: A.History.undoLabel() }; });
+  check(afterDescEdit.modals === 1 && afterDescEdit.library && afterDescEdit.undoLabel === '编辑角色卡'
+    && afterDescEdit.card.text === descEditedText && afterDescEdit.card.maxHp === 20 && afterDescEdit.card.maxMp === 5 && afterDescEdit.card.maxSp === 3
+    && JSON.stringify(afterDescEdit.tokens) === JSON.stringify(beforeDescEdit),
+    '共享卡只改描述文字：原文和卡库更新、编辑弹窗关闭后角色卡库保持打开并原地刷新；所有棋子的名字、当前值、死阈完全不变');
+  check((await cardLibRow(sharedCardId).locator('.card-row-preview').innerText()).includes('只改描述的新文本') && (await page.locator('#toast-root').innerText()).includes('已更新共享角色卡“共享测试卡”'),
+    '保存后角色卡库行预览即时刷新，并提示已更新共享角色卡');
+
+  // 修改卡名与识别数值：所有引用者同步
+  const beforeMetaEdit = await ev(() => { const A = __tmw, p = A.project(); return {
+    tokens: p.scenes.map(s => s.tokens.map(t => ({ id: t.id, name: t.base.name, abbr: t.base.abbr, data: Object.assign({}, t.data), cardId: t.cardId }))),
+    card: Object.assign({}, Object.values(p.cards).find(c => c.name === '共享测试卡')), undo: A.History.undoStack.length }; });
+  await cardLibRow(sharedCardId).locator('button:text-is("编辑")').click();
+  const cardEditor2 = page.locator('#modal-root .modal:not(.card-library-modal)').last();
+  await cardEditor2.waitFor({ state: 'visible' });
+  const metaEditedText = '共享改名卡\nHP 30\nMP 6\nSP 4\n只改描述的新文本';
+  await cardEditor2.locator('.card-edit-text').fill(metaEditedText);
+  await cardEditor2.locator('.modal-foot button:text-is("保存")').click();
+  await page.waitForFunction(() => Object.values(__tmw.project().cards).some(c => c.name === '共享改名卡' && c.maxHp === 30));
+  await page.waitForFunction(id => { const r = document.querySelector('#card-library .card-row[data-card-id="' + id + '"] .card-row-name'); return r && r.textContent === '共享改名卡'; }, sharedCardId);
+  const afterMetaEdit = await ev(id => { const A = __tmw, p = A.project(), c = p.cards[id]; return {
+    modals: document.querySelectorAll('#modal-root .modal').length, library: !!document.getElementById('card-library'),
+    card: { name: c.name, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, text: c.text, updatedChanged: c.updatedAt !== p.cards[id].createdAt, updatedAt: c.updatedAt },
+    tokens: p.scenes.map(s => s.tokens.map(t => ({ id: t.id, name: t.base.name, abbr: t.base.abbr, data: Object.assign({}, t.data), cardId: t.cardId }))),
+    usage: A.Schema.cardUseCount(p, id), undo: A.History.undoStack.length, label: A.History.undoLabel(), toast: document.getElementById('toast-root').innerText }; }, sharedCardId);
+  const syncedA = afterMetaEdit.tokens[0].filter(t => t.cardId === sharedCardId);
+  const untouchedG = afterMetaEdit.tokens.flatMap(s => s.filter(t => t.cardId === goblinCardId));
+  const untouchedGBefore = beforeMetaEdit.tokens.flatMap(s => s.filter(t => t.cardId === goblinCardId));
+  check(afterMetaEdit.modals === 1 && afterMetaEdit.library && afterMetaEdit.card.name === '共享改名卡' && afterMetaEdit.card.maxHp === 30 && afterMetaEdit.card.maxMp === 6 && afterMetaEdit.card.maxSp === 4
+    && afterMetaEdit.card.text === metaEditedText && afterMetaEdit.usage === 3 && afterMetaEdit.undo === beforeMetaEdit.undo + 1 && afterMetaEdit.label === '编辑角色卡'
+    && afterMetaEdit.toast.includes('已更新共享角色卡并同步 3 枚棋子（可撤销）'),
+    '修改共享卡的名字与识别数值：卡库条目更新（一次“编辑角色卡”历史），角色卡库原地刷新并提示同步了 3 枚棋子');
+  check(syncedA.length === 3 && syncedA.every(t => t.name === '共享改名卡' && t.abbr === '共' && t.data.hpCurrent === 30 && t.data.hpMax === 30 && t.data.mpCurrent === 6 && t.data.mpMax === 6
+    && t.data.spCurrent === 4 && t.data.spMax === 4 && t.data.deathThreshold === null),
+    '三枚引用者（含跨副本、单独绑定同文的棋子）都同步为新卡名、缩写、HP 30/30、MP 6/6、SP 4/4，死阈清空');
+  check(untouchedG.length === 2 && JSON.stringify(untouchedG) === JSON.stringify(untouchedGBefore),
+    '其他角色卡（Goblin 小队的 2 枚棋子）完全不受编辑共享卡 A 的影响');
+  await page.screenshot({ path: path.join(SHOTS, '18-card-library.png') });
+
+  // 关闭角色卡库后撤销 / 重做共享卡编辑
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('card-library'));
+  await frames();
+  await page.click('#btn-undo');
+  await frames();
+  const afterUndoMeta = await ev(id => { const A = __tmw, p = A.project(), c = p.cards[id]; return {
+    card: { name: c.name, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, text: c.text, updatedAt: c.updatedAt },
+    tokens: p.scenes.map(s => s.tokens.map(t => ({ id: t.id, name: t.base.name, abbr: t.base.abbr, data: Object.assign({}, t.data), cardId: t.cardId }))) }; }, sharedCardId);
+  check(afterUndoMeta.card.name === '共享测试卡' && afterUndoMeta.card.maxHp === 20 && afterUndoMeta.card.maxMp === 5 && afterUndoMeta.card.maxSp === 3 && afterUndoMeta.card.text === descEditedText
+    && afterUndoMeta.card.updatedAt === beforeMetaEdit.card.updatedAt && JSON.stringify(afterUndoMeta.tokens) === JSON.stringify(beforeMetaEdit.tokens),
+    '撤销一次“编辑角色卡”完整还原卡库条目（原文、识别结果、updatedAt）和全部 3 枚棋子的名字、缩写、数值、死阈；其他卡不变');
+  await page.click('#btn-redo');
+  await frames();
+  const afterRedoMeta = await ev(id => { const A = __tmw, p = A.project(), c = p.cards[id]; return { card: { name: c.name, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, text: c.text }, tokens: p.scenes.map(s => s.tokens.map(t => ({ id: t.id, name: t.base.name, abbr: t.base.abbr, data: Object.assign({}, t.data), cardId: t.cardId }))) }; }, sharedCardId);
+  check(afterRedoMeta.card.name === '共享改名卡' && afterRedoMeta.card.maxHp === 30 && afterRedoMeta.card.text === metaEditedText && JSON.stringify(afterRedoMeta.tokens) === JSON.stringify(afterMetaEdit.tokens),
+    '重做“编辑角色卡”恢复共享卡的新名称 / 新数值 / 新原文，以及 3 枚引用者同步后的全部状态');
+
+  // 刷新后共享卡库、引用和右栏共享提示仍保留
+  await ev(() => __tmw.flushSave());
+  await page.waitForTimeout(250);
+  await page.reload();
+  await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
+  await page.waitForTimeout(200);
+  const afterCardReload = await ev(id => { const A = __tmw, p = A.project(), c = p.cards[id]; let bound = 0, same = 0, legacy = 0; p.scenes.forEach(s => s.tokens.forEach(t => { if (t.cardId === id) { bound++; if (A.Schema.cardOfToken(p, t) === c) same++; } if ('card' in t) legacy++; })); return { version: p.version, cards: Object.keys(p.cards).length, name: c.name, maxHp: c.maxHp, text: c.text, bound, same, legacy }; }, sharedCardId);
+  check(afterCardReload.version === 2 && afterCardReload.cards === 2 && afterCardReload.name === '共享改名卡' && afterCardReload.maxHp === 30 && afterCardReload.text === metaEditedText
+    && afterCardReload.bound === 3 && afterCardReload.same === 3 && afterCardReload.legacy === 0 && (await page.locator('#left #btn-open-cards').innerText()) === '角色卡库（2）',
+    '自动保存并刷新后仍为 v2：卡库只有 2 张共享卡，新卡文 / 数值和 3 个 cardId 引用完整保留、没有回退成内嵌副本');
+  await page.locator('#bottom-body tr[data-id]').first().locator('td.idx').click();
+  const sharedPanel = await page.locator('#right .section:has(.section-title > span:text-is("角色卡"))').innerText();
+  check(sharedPanel.includes('共享改名卡') && sharedPanel.includes('共享角色卡') && sharedPanel.includes('3 枚棋子使用') && sharedPanel.includes('卡片生命值：30'),
+    '刷新后选中引用者，右侧角色卡面板显示新卡名、识别值和“共享角色卡 · 3 枚棋子使用”提示');
+
+  // 剪贴板持有共享引用：撤销掉原绑定后粘贴，仍能用剪贴板快照恢复卡条目，不产生悬空 cardId
+  await btn('#left', '纯色指示物').click();
+  st = await state();
+  const clipCardTokenId = st.tokens[st.tokens.length - 1].id;
+  const clipCardText = '剪贴板回退卡\nHP 12';
+  await ev(({ id, text }) => { __tmw.actions.bindCard(id, text); }, { id: clipCardTokenId, text: clipCardText });
+  const clipCardInfo = await ev(id => { const A = __tmw, p = A.project(), t = A.findToken(id), c = A.Schema.cardOfToken(p, t); return { cardId: t.cardId, count: Object.keys(p.cards).length, clipCards: A.Clipboard.copySelection() ? Object.keys(A.Clipboard.data.cards || {}) : [] }; }, clipCardTokenId);
+  await page.click('#btn-undo');
+  await frames();
+  const afterClipUndo = await ev(({ tokId, cardId }) => { const A = __tmw, p = A.project(), t = A.findToken(tokId); return { cardId: t.cardId, exists: !!p.cards[cardId], count: Object.keys(p.cards).length }; }, { tokId: clipCardTokenId, cardId: clipCardInfo.cardId });
+  check(afterClipUndo.cardId === null && !afterClipUndo.exists && afterClipUndo.count === 2 && clipCardInfo.clipCards.includes(clipCardInfo.cardId),
+    '复制带共享卡的角色卡棋子时剪贴板快照附带被引用的卡条目；撤销绑定会移除未被引用的新卡库条目');
+  await page.keyboard.press('Control+v');
+  await frames();
+  const afterClipPaste = await ev(({ sourceId, cardId }) => { const A = __tmw, p = A.project(), src = A.findToken(sourceId), pasted = A.scene().tokens[A.scene().tokens.length - 1], c = A.Schema.cardOfToken(p, pasted); return { sourceCardId: src.cardId, pastedCardId: pasted.cardId, pastedCard: pasted.id !== sourceId, text: c && c.text, count: Object.keys(p.cards).length, restoresSameId: pasted.cardId === cardId }; }, { sourceId: clipCardTokenId, cardId: clipCardInfo.cardId });
+  check(afterClipPaste.sourceCardId === null && afterClipPaste.pastedCard && afterClipPaste.restoresSameId && afterClipPaste.text === clipCardText && afterClipPaste.count === 3,
+    '撤销原绑定后再粘贴：剪贴板用快照恢复缺失的卡库条目，粘贴出的棋子 cardId 有效且指向原文（无悬空引用）');
+  await page.click('#btn-undo');
+  await frames();
+  const afterClipPasteUndo = await ev(({ sourceId, cardId }) => { const A = __tmw, p = A.project(), pasted = A.scene().tokens.find(t => t.id !== sourceId && t.base.name === '剪贴板回退卡'); return { pastedGone: !pasted, cardGone: !p.cards[cardId], count: Object.keys(p.cards).length }; }, { sourceId: clipCardTokenId, cardId: clipCardInfo.cardId });
+  check(afterClipPasteUndo.pastedGone && afterClipPasteUndo.cardGone && afterClipPasteUndo.count === 2, '撤销这次粘贴同时移除粘贴出的棋子和为它恢复的卡库条目，项目状态保持一致');
+
+  // 旧 v1 工程（角色卡内嵌在 token.card）导入：按原文合并重复卡、保留字样数值与引用
+  const legacyV1 = await ev(() => {
+    const S = __tmw.Schema;
+    const p = S.newProject('旧版重复角色卡迁移');
+    p.version = 1; delete p.cards;
+    const textA = '旧版长卡甲\nHP 45/60\nMP 10/20\nSP 5/8\n' + '这是很长的角色卡正文。'.repeat(80);
+    const textB = '旧版短卡乙\nHP 12\n说明';
+    const infoA = S.cardInfo(textA), infoB = S.cardInfo(textB);
+    const mk = (name, rawText, info, boundAt) => {
+      const t = S.newToken({ name: name, x: 128, y: 128 });
+      delete t.cardId; delete t.cardBoundAt;
+      t.card = { name: info.name, text: rawText, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, boundAt: boundAt };
+      return t;
+    };
+    const boundAtA = '2026-12-18T08:00:00.000Z', boundAtB = '2026-12-18T09:00:00.000Z';
+    const unbound = S.newToken({ name: '无卡棋子', x: 256, y: 128 }); delete unbound.cardId; delete unbound.cardBoundAt;
+    p.scenes[0].tokens = [mk('旧版甲一', textA, infoA, boundAtA), mk('旧版甲二', textA, infoA, boundAtA), unbound, mk('旧版乙', textB, infoB, boundAtB)];
+    const s2 = S.newScene('场景 2'); s2.tokens = [mk('旧版甲三', textA, infoA, boundAtA)]; p.scenes.push(s2);
+    return { format: S.FORMAT, version: 1, exportedAt: '2026-12-18T10:00:00.000Z', project: S.serialize(p) };
+  });
+  const legacyPath = path.join(TMP, 'legacy-v1-cards.json');
+  fs.writeFileSync(legacyPath, JSON.stringify(legacyV1));
+  await page.setInputFiles('#file-project', legacyPath);
+  await page.waitForFunction(() => __tmw.state.project.name === '旧版重复角色卡迁移', null, { timeout: 8000 });
+  await page.waitForTimeout(150);
+  const migratedV1 = await ev(() => {
+    const A = __tmw, S = A.Schema, p = A.project();
+    const errs = S.validate(p);
+    const all = p.scenes.flatMap(s => s.tokens.map(t => ({ t, s })));
+    const bound = all.filter(x => x.t.cardId);
+    const byText = {}; bound.forEach(x => { const c = S.cardOfToken(p, x.t); (byText[c.text] = byText[c.text] || []).push(x.t); });
+    const groups = Object.values(byText);
+    const longText = Object.keys(byText).find(t => t.startsWith('旧版长卡甲'));
+    const longCard = Object.values(p.cards).find(c => c.text === longText);
+    return { version: p.version, cards: Object.keys(p.cards).length, bound: bound.length, legacyLeft: all.filter(x => 'card' in x.t).length,
+      groupSizes: groups.map(g => g.length).sort().join(','), sameTextSameId: groups.every(g => g.every(t => t.cardId === g[0].cardId)),
+      boundAtKept: bound.every(x => x.t.cardBoundAt === '2026-12-18T08:00:00.000Z' || x.t.cardBoundAt === '2026-12-18T09:00:00.000Z'),
+      longMeta: [longCard.name, longCard.maxHp, longCard.maxMp, longCard.maxSp, longCard.text.length], errs: errs.length };
+  });
+  check(migratedV1.version === 2 && migratedV1.cards === 2 && migratedV1.bound === 4 && migratedV1.legacyLeft === 0 && migratedV1.groupSizes === '1,3' && migratedV1.sameTextSameId
+    && migratedV1.boundAtKept && migratedV1.longMeta[0] === '旧版长卡甲' && migratedV1.longMeta[1] === 60 && migratedV1.longMeta[2] === 20 && migratedV1.longMeta[3] === 8
+    && migratedV1.longMeta[4] === legacyV1.project.scenes[0].tokens[0].card.text.length && migratedV1.errs === 0,
+    '导入旧 v1 工程自动迁移为 v2：4 次旧内嵌绑定按原文合并成 2 张卡库条目（长卡 3 枚共享、短卡 1 枚），所有 cardBoundAt、识别数值和长原文完整保留且通过校验');
+  await ev(() => __tmw.flushSave());
+  await page.waitForTimeout(250);
+  await page.reload();
+  await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
+  await page.waitForTimeout(200);
+  const migratedReload = await ev(() => { const A = __tmw, p = A.project(); return { name: p.name, version: p.version, cards: Object.keys(p.cards).length, legacyLeft: p.scenes.some(s => s.tokens.some(t => 'card' in t)), bound: p.scenes.reduce((n, s) => n + s.tokens.filter(t => !!A.Schema.cardOfToken(p, t) || t.cardId).length, 0) }; });
+  check(migratedReload.name === '旧版重复角色卡迁移' && migratedReload.version === 2 && migratedReload.cards === 2 && migratedReload.legacyLeft === false && migratedReload.bound === 4
+    && (await page.locator('#left #btn-open-cards').innerText()) === '角色卡库（2）',
+    '迁移后的 v2 工程刷新仍保持 2 张共享卡与 4 个有效引用，不会重复迁移或回退为旧结构');
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

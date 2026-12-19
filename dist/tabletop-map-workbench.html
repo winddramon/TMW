@@ -118,6 +118,27 @@ textarea { resize: vertical; min-height: 46px; }
 .asset-row .asset-delete:hover:not(:disabled) { background: #5a2320; border-color: #7d322d; color: #ffd7d4; }
 .asset-row .asset-empty, .asset-list-box > .asset-empty { padding: 22px 8px; text-align: center; line-height: 1.7; }
 
+/* 角色卡库弹窗：卡库条目按唯一角色卡展示，含使用数量、原文预览、行数 / 大小与查看 / 编辑。 */
+.card-shared { color: #9fc3ff; opacity: .88; margin-bottom: 2px; }
+.card-library { display: flex; flex-direction: column; gap: 10px; }
+.card-library-toolbar { display: flex; align-items: center; gap: 8px; }
+.card-library-toolbar .card-filter { flex: 1; min-width: 0; }
+.card-library-list-box { max-height: min(56vh, 520px); overflow-y: auto; padding-right: 2px; }
+.card-library-list { gap: 6px; }
+.card-row { align-items: center; gap: 10px; padding: 8px 10px; }
+.card-mark { flex: 0 0 40px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: #24324a; border: 1px solid #365078; color: #cfe2ff; font-weight: 700; font-size: 18px; }
+.card-row .card-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.card-row-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.card-row .card-row-name { flex: 0 1 auto; font-weight: 600; color: var(--text); cursor: default; }
+.card-row-usage { color: #9fc3ff; background: #24344f; border-radius: 999px; padding: 1px 7px; font-size: 11px; white-space: nowrap; }
+.card-row-usage.unused { color: var(--muted); background: var(--panel-3); }
+.card-row-preview { color: var(--text); opacity: .78; font-size: 12px; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-row-meta { white-space: nowrap; }
+.card-row .card-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.card-library-empty { padding: 22px 8px; text-align: center; line-height: 1.7; }
+.card-share-warning { margin-bottom: 10px; padding: 8px 10px; background: #2a2417; border: 1px solid #5d4a22; border-radius: 5px; color: #ffe0a3; font-size: 12px; line-height: 1.6; }
+.card-edit-text { min-height: 220px; }
+
 /* 形状库：一级菜单 + 弹出式二级菜单 */
 .shape-menu { display: flex; flex-direction: column; gap: 4px; }
 .shape-menu-btn { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; background: var(--panel-2); border: 1px solid transparent; border-radius: 5px; }
@@ -252,7 +273,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.1.3 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.1.4 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -290,7 +311,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.1.3","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 棋子数据表高度可上下拖动，方便查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需要时手动展开。\n· “棋子与素材”改为素材库弹窗：侧栏保留快捷按钮与素材数量，弹窗内可看缩略图、按名称筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写始终显示；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.1.4","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程自动合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑共享卡并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 棋子数据表高度可上下拖动，方便查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需要时手动展开。\n· “棋子与素材”改为素材库弹窗：侧栏保留快捷按钮与素材数量，弹窗内可看缩略图、按名称筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写始终显示；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -744,7 +765,7 @@ Shapes.usage = function (project, templateId) {
 const Schema = App.Schema = {};
 
 Schema.FORMAT = 'tabletop-map-workbench';
-Schema.VERSION = 1;
+Schema.VERSION = 2;   // v2：角色卡从棋子内嵌改为工程级 cards 卡库 + 棋子 cardId 引用
 
 // 棋子字段注册表：字段有稳定 ID，界面名称只是显示用。
 // 后续规则模块可以在这里登记新字段，表格和右侧面板会自动出现对应控件。
@@ -824,7 +845,8 @@ Schema.normalizeSize = function (size, map, gridSize) {
 Schema.defaultTokenEdge = function (base) { return base.assetId ? '#ffffff' : U.shade(base.color, -0.35); };
 
 // ---------- 角色卡 ----------
-// 角色卡是纯文本，存在棋子上（token.card），一枚棋子一张，互不引用。
+// 角色卡是纯文本，统一存在工程级卡库 project.cards 里；棋子只保存 cardId 引用和各自的绑定时间，
+// 复制 / 粘贴 / 复制场景只复制引用，共享同一张卡（修改其一需要显式编辑共享卡或给该棋子更换新卡）。
 // cardInfo 从文本里读出名字（第一行非空文字，去掉 Markdown 标记）和最大生命值 / 最大法力值 / 最大精神值；
 // 格式不统一时尽量识别。HP 可写生命值 / 生命 / 体力，MP 可写法力值 / 法力，SP 可写精神值 / 精神。
 Schema.cardNameOf = function (lines) {
@@ -951,6 +973,34 @@ Schema.normalizeCard = function (c) {
     boundAt: typeof c.boundAt === 'string' ? c.boundAt : ''
   };
 };
+// 角色卡库条目（project.cards[id]）：原文、识别结果和创建 / 更新时间都只存一份。
+Schema.normalizeCardEntry = function (c, id) {
+  if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) return null;
+  return {
+    id: typeof c.id === 'string' && c.id ? c.id : (id || ''),
+    name: typeof c.name === 'string' ? c.name : '',
+    text: c.text,
+    maxHp: U.isNum(c.maxHp) ? c.maxHp : null, maxMp: U.isNum(c.maxMp) ? c.maxMp : null, maxSp: U.isNum(c.maxSp) ? c.maxSp : null,
+    createdAt: typeof c.createdAt === 'string' ? c.createdAt : '', updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : ''
+  };
+};
+Schema.cardOfToken = function (p, t) {
+  if (!p || !t || typeof t.cardId !== 'string' || !t.cardId || !p.cards) return null;
+  return p.cards[t.cardId] || null;
+};
+// 某张卡在各场景的使用情况：[{ sceneId, sceneName, count }]（只统计有效引用）
+Schema.cardUsage = function (p, cardId) {
+  const list = [];
+  if (!p || !Array.isArray(p.scenes)) return list;
+  p.scenes.forEach(function (s) {
+    const n = (s.tokens || []).filter(function (t) { return t && t.cardId === cardId; }).length;
+    if (n) list.push({ sceneId: s.id, sceneName: s.name, count: n });
+  });
+  return list;
+};
+Schema.cardUseCount = function (p, cardId) {
+  return Schema.cardUsage(p, cardId).reduce(function (n, u) { return n + u.count; }, 0);
+};
 
 Schema.defaultStyle = function () {
   return { fill: '#e74c3c', fillOpacity: 0.35, border: true, borderColor: '#e74c3c', borderWidth: 2 };
@@ -974,7 +1024,7 @@ Schema.newProject = function (name) {
   const scene = Schema.newScene('场景 1');
   return {
     id: U.uid('proj'), name: name || '未命名工程', version: Schema.VERSION, createdAt: now, updatedAt: now,
-    assets: {}, shapeLibrary: [], scenes: [scene], activeSceneId: scene.id,
+    assets: {}, cards: {}, shapeLibrary: [], scenes: [scene], activeSceneId: scene.id,
     visualBindings: Schema.defaultBindings(), ext: {}
   };
 };
@@ -1001,7 +1051,7 @@ Schema.newToken = function (o) {
     },
     data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null, deathThreshold: null, status: '' },
     display: { label: true, hpBar: true },
-    card: null,
+    cardId: null, cardBoundAt: null,
     ext: {}
   };
 };
@@ -1038,6 +1088,11 @@ Schema.validate = function (p) {
     const a = p.assets[k];
     if (!a || typeof a.dataUrl !== 'string' || a.dataUrl.indexOf('data:image/') !== 0 || !U.isNum(a.w) || !U.isNum(a.h)) bad('素材 ' + k + ' 缺少图片数据或尺寸');
   });
+  if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) bad('角色卡库（cards）格式不正确');
+  else Object.keys(p.cards).forEach(function (k) {
+    const c = p.cards[k];
+    if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) bad('角色卡库第 ' + (k || '?') + ' 项缺少原文');
+  });
   if (!Array.isArray(p.shapeLibrary)) bad('形状库（shapeLibrary）格式不正确');
   else p.shapeLibrary.forEach(function (t, i) {
     if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || !Array.isArray(t.cells) || t.cells.length % 2 !== 0 || !U.isNum(t.cols) || !U.isNum(t.rows)) bad('形状库第 ' + (i + 1) + ' 项格式不正确');
@@ -1060,6 +1115,7 @@ Schema.validate = function (p) {
     });
     s.tokens.forEach(function (t) {
       if (!t || typeof t.id !== 'string' || !t.base || !U.isNum(t.base.x) || !U.isNum(t.base.y) || typeof t.data !== 'object') bad(at + ' 中有棋子对象格式不正确');
+      else if (t.cardId !== null && t.cardId !== undefined && (typeof t.cardId !== 'string' || !p.cards || !Object.prototype.hasOwnProperty.call(p.cards, t.cardId))) bad(at + ' 中有棋子引用了不存在的角色卡');
     });
     if (!s.fog || typeof s.fog !== 'object') bad(at + ' 的迷雾数据格式不正确');
   });
@@ -1073,13 +1129,53 @@ Schema.migrate = function (p) {
   if (U.isNum(p.version) && p.version > Schema.VERSION) {
     throw new Error('工程数据版本为 ' + p.version + '，高于当前应用支持的版本 ' + Schema.VERSION);
   }
+  // v1 → v2：旧工程把整张角色卡嵌在每枚棋子上（token.card）。按原文分组提升到工程级 cards 卡库，
+  // 棋子改成 cardId 引用 + 各自的 boundAt；原文完全相同（含复制副本、跨场景重复）只保留一份。
+  if (U.isNum(p.version) && p.version < 2) {
+    if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) p.cards = {};
+    const byText = new Map();
+    Object.keys(p.cards).forEach(function (k) { const c = p.cards[k]; if (c && typeof c.text === 'string' && c.text) byText.set(c.text, k); });
+    const now = new Date().toISOString();
+    if (Array.isArray(p.scenes)) p.scenes.forEach(function (s) {
+      if (!s || !Array.isArray(s.tokens)) return;
+      s.tokens.forEach(function (t) {
+        if (!t || typeof t !== 'object') return;
+        const legacy = t.card;
+        if (legacy && typeof legacy === 'object' && typeof legacy.text === 'string' && legacy.text) {
+          let id = byText.get(legacy.text);
+          if (!id) {
+            id = U.uid('card');
+            while (p.cards[id]) id = U.uid('card');
+            const c = Schema.normalizeCard(legacy) || { name: '', text: legacy.text, maxHp: null, maxMp: null, maxSp: null, boundAt: '' };
+            p.cards[id] = { id: id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp,
+              createdAt: c.boundAt || now, updatedAt: c.boundAt || now };
+            byText.set(legacy.text, id);
+          }
+          t.cardId = id;
+          t.cardBoundAt = typeof legacy.boundAt === 'string' ? legacy.boundAt : '';
+        } else if (typeof t.cardId !== 'string' || !p.cards[t.cardId]) {
+          t.cardId = null; t.cardBoundAt = null;
+        }
+        delete t.card;
+      });
+    });
+    p.version = 2;
+  }
   return p;
 };
 
 // 补齐可选字段的默认值（只在结构校验通过后调用）。
 Schema.normalize = function (p) {
+  if (U.isNum(p.version) && p.version < Schema.VERSION) Schema.migrate(p);   // 防御：直接 normalize 旧数据时也先升级
   p.ext = p.ext || {};
   if (!Array.isArray(p.visualBindings) || !p.visualBindings.length) p.visualBindings = Schema.defaultBindings();
+  if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) p.cards = {};
+  Object.keys(p.cards).forEach(function (k) {
+    const c = Schema.normalizeCardEntry(p.cards[k], k);
+    if (!c) { delete p.cards[k]; return; }
+    c.id = k;
+    p.cards[k] = c;
+  });
   p.scenes.forEach(function (s) {
     s.ext = s.ext || {};
     s.view = Object.assign({ shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, s.view || {});
@@ -1111,7 +1207,10 @@ Schema.normalize = function (p) {
         else if (typeof t.data[f.id] !== 'string') t.data[f.id] = '';
       });
       t.display = Object.assign({ label: true, hpBar: true }, t.display || {});
-      t.card = Schema.normalizeCard(t.card);   // 旧工程没有角色卡，按未绑定处理
+      // 角色卡改为工程级卡库引用：没有 / 指向不存在的卡都按未绑定处理，并移除 v1 的内嵌副本
+      t.cardId = (typeof t.cardId === 'string' && p.cards[t.cardId]) ? t.cardId : null;
+      t.cardBoundAt = t.cardId ? (typeof t.cardBoundAt === 'string' ? t.cardBoundAt : '') : null;
+      delete t.card;
     });
     s.shapes.forEach(function (sh) {
       sh.ext = sh.ext || {};
@@ -4481,35 +4580,53 @@ function applyCardData(tx, scene, t, info) {
   });
   if (t.data.deathThreshold !== null) tx.set(prefix.concat(['data', 'deathThreshold']), null);   // 死阈回到默认
 }
-// 绑定（或更换）角色卡：保存卡片文本，把棋子改名为卡片名字、缩写改为名字的第一个字，
-// 并按卡片里的最大生命值 / 最大法力值 / 最大精神值重置对应的当前值。这些改动记在同一条历史里，一次撤销全部还原。
-// 没有识别到数值时只改名字、缩写和卡片，原有数值保持不变。
+// 绑定（或更换）角色卡：角色卡原文只存在工程级卡库 project.cards 里。
+// 卡文完全相同的已有卡直接复用（复制 / 多次绑定不会重复存原文）；不同则新建一张。
+// 棋子只写 cardId 与自己的绑定时间 cardBoundAt，并按卡片里的名字、最大生命值 / 法力值 / 精神值重置对应数据。
+// 这些改动记在同一条历史里，一次撤销全部还原；没有识别到数值时只改名字、缩写和绑定，原有数值保持不变。
 Actions.bindCard = function (id, text) {
-  const scene = App.scene();
+  const scene = App.scene(), p = App.project();
   const t = scene && scene.tokens.find(function (x) { return x.id === id; });
   text = String(text || '');
-  if (!t || !text.trim()) return null;
+  if (!t || !p || !text.trim()) return null;
   const info = Schema.cardInfo(text);
-  const tx = History.tx(t.card ? '更换角色卡' : '绑定角色卡');
-  tx.set(['scene:' + scene.id, 'token:' + id, 'card'], {
-    name: info.name, text: text, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, boundAt: new Date().toISOString()
+  if (!p.cards || typeof p.cards !== 'object') p.cards = {};
+  let cardId = null;
+  Object.keys(p.cards).some(function (k) {
+    const c = p.cards[k];
+    if (c && c.text === text) { cardId = k; return true; }
+    return false;
   });
+  const now = new Date().toISOString();
+  const tx = History.tx(t.cardId ? '更换角色卡' : '绑定角色卡');
+  if (!cardId) {
+    cardId = U.uid('card');
+    while (p.cards[cardId]) cardId = U.uid('card');
+    tx.set(['cards', cardId], { id: cardId, name: info.name, text: text, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, createdAt: now, updatedAt: now });
+  }
+  const base = ['scene:' + scene.id, 'token:' + id];
+  if (t.cardId !== cardId) tx.set(base.concat(['cardId']), cardId);
+  tx.set(base.concat(['cardBoundAt']), now);
   applyCardData(tx, scene, t, info);
   tx.commit();
   App.changed();
   return info;
 };
-// 解除绑定：只去掉卡片，名字和生命 / 法力 / 精神值保持不变
+// 解除绑定：只去掉该棋子的 cardId / 绑定时间，角色卡仍留在工程级卡库中（其他引用者不受影响，可重新绑定）。
+// 名字和生命 / 法力 / 精神值保持不变。
 Actions.unbindCard = function (id) {
   const scene = App.scene();
   const t = scene && scene.tokens.find(function (x) { return x.id === id; });
-  if (!t || !t.card) return;
-  History.tx('解除角色卡绑定').set(['scene:' + scene.id, 'token:' + id, 'card'], null).commit();
+  if (!t || !t.cardId) return;
+  const tx = History.tx('解除角色卡绑定');
+  tx.set(['scene:' + scene.id, 'token:' + id, 'cardId'], null);
+  tx.set(['scene:' + scene.id, 'token:' + id, 'cardBoundAt'], null);
+  tx.commit();
   App.changed();
 };
-// 重新解析已绑定的角色卡文本，并刷新卡片上缓存的识别结果（不改卡片原文和绑定时间）。
-function refreshCardMeta(tx, scene, t, info) {
-  const base = ['scene:' + scene.id, 'token:' + t.id, 'card'];
+// 重新解析卡库里的原文，并刷新卡库条目上缓存的识别结果（不改原文、创建 / 更新时间和棋子的绑定时间）。
+function refreshCardMeta(tx, card, info) {
+  const base = ['cards', card.id];
   tx.set(base.concat(['name']), info.name);
   tx.set(base.concat(['maxHp']), info.maxHp);
   tx.set(base.concat(['maxMp']), info.maxMp);
@@ -4521,10 +4638,11 @@ Actions.resetTokenByCard = function (id) {
   const scene = App.scene();
   const t = scene && scene.tokens.find(function (x) { return x.id === id; });
   if (!t) return null;
-  if (!t.card || typeof t.card.text !== 'string' || !t.card.text) return { ok: false, reason: 'no-card', name: t.base.name, changed: false };
-  const info = Schema.cardInfo(t.card.text);
+  const card = Schema.cardOfToken(App.project(), t);
+  if (!card || typeof card.text !== 'string' || !card.text) return { ok: false, reason: 'no-card', name: t.base.name, changed: false };
+  const info = Schema.cardInfo(card.text);
   const tx = History.tx('按角色卡重设');
-  refreshCardMeta(tx, scene, t, info);
+  refreshCardMeta(tx, card, info);
   applyCardData(tx, scene, t, info);
   const changed = tx.commit();
   if (changed) App.changed();
@@ -4535,18 +4653,55 @@ Actions.resetTokenByCard = function (id) {
 Actions.resetAllTokensByCard = function () {
   const scene = App.scene();
   if (!scene) return null;
+  const p = App.project();
   const total = scene.tokens.length;
-  const targets = scene.tokens.filter(function (t) { return t.card && typeof t.card.text === 'string' && !!t.card.text; });
+  const targets = scene.tokens.filter(function (t) { const c = Schema.cardOfToken(p, t); return !!(c && typeof c.text === 'string' && c.text); });
   if (!targets.length) return { ok: false, reason: 'no-card', total: total, bound: 0, skipped: total, changed: false };
   const tx = History.tx('按角色卡全部重设');
+  const seen = new Set();
   targets.forEach(function (t) {
-    const info = Schema.cardInfo(t.card.text);
-    refreshCardMeta(tx, scene, t, info);
+    const card = Schema.cardOfToken(p, t);
+    const info = Schema.cardInfo(card.text);
+    if (!seen.has(card.id)) { seen.add(card.id); refreshCardMeta(tx, card, info); }
     applyCardData(tx, scene, t, info);
   });
   const changed = tx.commit();
   if (changed) App.changed();
   return { ok: true, total: total, bound: targets.length, skipped: total - targets.length, changed: changed };
+};
+// 编辑共享角色卡：更新卡库里的原文 / 识别结果，并把新卡文同步到所有引用它的棋子
+// （名字、缩写、识别到的当前 / 最大值和死阈，规则与“按角色卡重设”相同）。全部改动合并在一条历史里。
+Actions.updateCard = function (cardId, text) {
+  const p = App.project(), card = p && p.cards && p.cards[cardId];
+  text = text === null || text === undefined ? '' : String(text);
+  if (!card) return { ok: false, reason: 'missing', changed: false, users: 0 };
+  if (!text.trim()) return { ok: false, reason: 'empty', changed: false, users: Schema.cardUseCount(p, cardId) };
+  const info = Schema.cardInfo(text), now = new Date().toISOString();
+  const users = Schema.cardUseCount(p, cardId);
+  const tx = History.tx('编辑角色卡');
+  const base = ['cards', cardId];
+  const sameText = card.text === text;
+  const sameMeta = card.name === info.name && card.maxHp === info.maxHp && card.maxMp === info.maxMp && card.maxSp === info.maxSp;
+  if (!sameText) tx.set(base.concat(['text']), text);
+  if (!sameMeta) {
+    tx.set(base.concat(['name']), info.name);
+    tx.set(base.concat(['maxHp']), info.maxHp);
+    tx.set(base.concat(['maxMp']), info.maxMp);
+    tx.set(base.concat(['maxSp']), info.maxSp);
+  }
+  if (!sameText || !sameMeta) tx.set(base.concat(['updatedAt']), now);
+  // 只有卡名或识别到的生命 / 法力 / 精神值发生变化时才重设引用它的棋子；
+  // 只改描述文字不会重置各棋子的当前状态和死阈。
+  if (!sameMeta) {
+    p.scenes.forEach(function (s) {
+      s.tokens.forEach(function (t) {
+        if (t.cardId === cardId) applyCardData(tx, s, t, info);
+      });
+    });
+  }
+  const changed = tx.commit();
+  if (changed) App.changed();
+  return { ok: true, changed: changed, cardId: cardId, name: info.name, users: users, synced: (!sameMeta ? users : 0), info: info };
 };
 
 // ---------- 棋子数据表顺序 ----------
@@ -4783,9 +4938,17 @@ Clipboard.snapshot = function (refs) {
   const tokens = tokenRefs.map(function (r) { return U.clone(App.findToken(r.id)); }).sort(function (a, b) { return a.base.z - b.base.z; });
   const shapes = shapeRefs.map(function (r) { return U.clone(App.findShape(r.id)); }).sort(function (a, b) { return a.z - b.z; });
   if (!tokens.length && !shapes.length) return null;
+  // 角色卡共享工程级卡库：剪贴板 token 只保存 cardId 引用；同时快照一份被引用的卡条目，
+  // 仅用于粘贴时卡库里的原卡已被撤销 / 不存在时的回退恢复，正常粘贴仍共享工程里现有的同一张卡。
+  const cards = {};
+  tokens.forEach(function (t) {
+    if (typeof t.cardId !== 'string' || !t.cardId || cards[t.cardId]) return;
+    const c = p.cards && p.cards[t.cardId];
+    if (c) cards[t.cardId] = U.clone(c);
+  });
   return {
     projectId: p.id, sourceSceneId: scene.id, sourceGridSize: scene.grid.size,
-    tokens: tokens, shapes: shapes, bounds: App.boundsOfItems(tokenRefs.concat(shapeRefs))
+    tokens: tokens, shapes: shapes, cards: cards, bounds: App.boundsOfItems(tokenRefs.concat(shapeRefs))
   };
 };
 
@@ -4817,6 +4980,7 @@ Clipboard.validate = function (snap) {
   }
   for (const t of snap.tokens) {
     if (t.base.assetId && !p.assets[t.base.assetId]) return '棋子“' + t.base.name + '”的图片素材已不存在，无法粘贴';
+    if (t.cardId && !(p.cards && p.cards[t.cardId]) && !(snap.cards && snap.cards[t.cardId])) return '棋子“' + t.base.name + '”绑定的角色卡已不存在，无法粘贴';
   }
   return '';
 };
@@ -4849,6 +5013,14 @@ Clipboard.paste = function () {
     shapeCopies.push(c); newRefs.push({ type: 'shape', id: c.id });
   });
   const tx = History.tx('粘贴所选对象');
+  // 复制之后原角色卡若已被撤销移除，用快照里的卡条目恢复；同一张卡在一次粘贴里只恢复一次
+  const restoredCards = {};
+  tokenCopies.forEach(function (c) {
+    if (typeof c.cardId !== 'string' || !c.cardId || (p.cards && p.cards[c.cardId]) || restoredCards[c.cardId]) return;
+    const card = snap.cards && snap.cards[c.cardId];
+    if (card) restoredCards[c.cardId] = U.clone(card);
+  });
+  Object.keys(restoredCards).forEach(function (cardId) { tx.set(['cards', cardId], restoredCards[cardId]); });
   tokenCopies.forEach(function (c) { tx.insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, c); });
   shapeCopies.forEach(function (c) { tx.insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, c); });
   if (!tx.commit()) return false;
@@ -5087,6 +5259,7 @@ App.refresh = function (flags) {
   if (flags.left !== false) UI.renderLeft();
   if (flags.right !== false) UI.renderRight();
   if (flags.table !== false) UI.renderTable();
+  if (UI.refreshCardLibrary) UI.refreshCardLibrary();   // 角色卡库弹窗开着时原地同步（新建 / 绑定 / 编辑 / 撤销等）
   UI.updateStatus();
 };
 // 数据已修改：刷新界面并安排自动保存
@@ -5164,7 +5337,7 @@ App.pruneAssets = function () {
 App.loadProjectById = async function (id) {
   const data = await Store.loadProject(id);
   if (!data) return null;
-  const project = Schema.deserialize(data);
+  const project = Schema.migrate(Schema.deserialize(data));
   const errs = Schema.validate(project);
   if (errs.length) throw new Error(errs[0]);
   return Schema.normalize(project);
@@ -5986,6 +6159,11 @@ UI.renderLeft = function () {
       : h('div', {class:'empty-note'}, '还没有棋子图片。导入后可重复创建带图片的棋子。')
   ));
 
+  const cardCount = p.cards ? Object.keys(p.cards).length : 0;
+  els.push(section('角色卡', [
+    btn('角色卡库（' + cardCount + '）', function () { UI.openCardLibrary(); }, {id:'btn-open-cards', cls:'small', title:'打开角色卡库：查看原文、使用情况和编辑共享角色卡', attrs:{'aria-haspopup':'dialog'}})
+  ]));
+
   const v = scene.view;
   els.push(section('显示', null, h('div', null,
     checkbox('网格', scene.grid.visible, function (val) { Actions.updateGrid({ visible: val }); }),
@@ -6212,11 +6390,12 @@ function renderTokenPanel(scene, t) {
   ));
 
   // 角色卡：未绑定时给入口，已绑定时显示卡名和识别到的生命值 / 法力值 / 精神值
-  const card = t.card;
+  const card = Schema.cardOfToken(App.project(), t);
   els.push(section('角色卡', null,
     card
       ? h('div', null,
           h('div', {class:'card-name', title: card.name}, card.name || '（没有名字）'),
+          h('div', {class:'muted small-text card-shared', title:'与使用同一张角色卡的其他棋子共享原文；可在左侧“角色卡库”里查看和编辑'}, '共享角色卡 · ' + Schema.cardUseCount(App.project(), card.id) + ' 枚棋子使用'),
           h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, UI.cardStatSummary(card)),
           row(btn('查看', function () { UI.openCardViewer(id); }, {cls:'small primary'}),
               btn('更换', function () { UI.openCardBind(id); }, {cls:'small'}),
@@ -6286,14 +6465,18 @@ UI.cardStatSummary = function (card) {
   return bits.length ? bits.join(' · ') : '没有从卡片识别到生命值、法力值或精神值';
 };
 // 角色卡：查看窗口（只读纯文本）
-UI.openCardViewer = function (tokenId) {
-  const t = App.findToken(tokenId);
-  if (!t || !t.card) return;
+UI.showCardText = function (title, text) {
   UI.modal({
-    title: t.card.name || '角色卡', width: '720px',
-    content: h('pre', {class:'card-text'}, t.card.text),
+    title: title || '角色卡', width: '720px',
+    content: h('pre', {class:'card-text'}, text),
     actions: [{label:'关闭', kind:'primary'}]
   });
+};
+UI.openCardViewer = function (tokenId) {
+  const t = App.findToken(tokenId);
+  const card = t && Schema.cardOfToken(App.project(), t);
+  if (!card) return;
+  UI.showCardText(card.name || '角色卡', card.text);
 };
 // 版本号及更新履历：版本号与履历正文由构建脚本从 src/version.txt、src/更新履历.txt 内置
 UI.appInfo = function () {
@@ -6348,6 +6531,134 @@ UI.openCardBind = function (tokenId) {
           if (r.maxSp !== null) got.push('最大精神值 ' + r.maxSp);
           UI.toast(got.length ? '已绑定角色卡，' + got.join('、') : '已绑定角色卡（未识别到生命值、法力值或精神值，相关数值未改动）', 'ok');
         }
+      }}
+    ]
+  });
+  refresh();
+};
+
+// ---------- 角色卡库弹窗 ----------
+// 工程级卡库 project.cards 的管理界面：按卡名筛选、查看全文和编辑共享角色卡。
+// 卡库条目只存一份原文；复制 / 粘贴棋子只复制 cardId 引用。编辑共享卡会同步引用它的棋子（一条可撤销历史）。
+UI._cardLib = null;
+UI.cardLibraryOpen = function () { return !!(UI._cardLib && UI._cardLib.root.isConnected); };
+UI.refreshCardLibrary = function () { if (UI.cardLibraryOpen()) UI._cardLib.refresh(); };
+UI.openCardLibrary = function () {
+  if (UI.cardLibraryOpen()) {
+    const input = $('card-filter');
+    if (input) input.focus();
+    return UI._cardLib.handle;
+  }
+  let query = '';
+  const filter = h('input', {type:'text', id:'card-filter', class:'card-filter', placeholder:'按名称筛选角色卡…', 'aria-label':'按名称筛选角色卡', autocomplete:'off'});
+  const count = h('span', {class:'muted small-text card-count', 'aria-live':'polite'});
+  const listBox = h('div', {class:'card-library-list-box'});
+  const root = h('div', {class:'card-library', id:'card-library'},
+    h('div', {class:'card-library-toolbar'}, filter),
+    count,
+    listBox
+  );
+  const allCards = function () {
+    const p = App.project();
+    if (!p || !p.cards) return [];
+    return Object.keys(p.cards).map(function (k) { return p.cards[k]; }).filter(Boolean);
+  };
+  const previewOf = function (text) {
+    const flat = String(text || '').replace(/\s+/g, ' ').trim();
+    return flat.length > 140 ? flat.slice(0, 140) + '…' : flat;
+  };
+  const refresh = function () {
+    if (!root.isConnected) return;
+    const p = App.project();
+    const all = allCards();
+    const q = query.trim().toLowerCase();
+    const shown = q ? all.filter(function (c) { return String(c.name || '').toLowerCase().indexOf(q) >= 0; }) : all;
+    count.textContent = q ? ('筛选：显示 ' + shown.length + ' / ' + all.length + ' 张角色卡') : ('共 ' + all.length + ' 张角色卡');
+    if (!all.length) {
+      listBox.replaceChildren(h('div', {class:'card-library-empty empty-note'}, '还没有角色卡。给棋子绑定角色卡后，原文会收进这里共享。'));
+      return;
+    }
+    if (!shown.length) {
+      listBox.replaceChildren(h('div', {class:'card-library-empty empty-note'}, '没有名称包含“' + query.trim() + '”的角色卡。'));
+      return;
+    }
+    listBox.replaceChildren(h('ul', {class:'list card-library-list'}, shown.map(function (c) {
+      const uses = Schema.cardUseCount(p, c.id);
+      const usage = Schema.cardUsage(p, c.id);
+      const lines = Math.max(1, String(c.text).replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').length);
+      const chars = Array.from(String(c.text)).length;
+      const bytes = new TextEncoder().encode(String(c.text)).length;
+      const sizeText = bytes >= 1024 ? (bytes / 1024).toFixed(1) + ' KB' : bytes + ' B';
+      const usageText = uses ? '使用 ' + uses + ' 枚棋子' : '未被使用';
+      return h('li', {class:'list-item card-row', 'data-card-id': c.id},
+        h('div', {class:'card-mark', 'aria-hidden':'true'}, Array.from(c.name || '卡')[0] || '卡'),
+        h('div', {class:'card-info'},
+          h('div', {class:'card-row-head'},
+            h('span', {class:'name card-row-name', title: c.name || '（没有名字）'}, c.name || '（没有名字）'),
+            h('span', {class:'card-row-usage' + (uses ? '' : ' unused'), title: usage.map(function (u) { return u.sceneName + '：' + u.count + ' 枚'; }).join('\n') || '没有棋子绑定这张卡'}, usageText)),
+          h('div', {class:'card-row-preview'}, previewOf(c.text)),
+          h('div', {class:'card-row-meta muted small-text'}, lines + ' 行 · ' + chars + ' 字符 · ' + sizeText)
+        ),
+        h('div', {class:'card-actions'},
+          btn('查看', function () { UI.showCardText(c.name || '角色卡', c.text); }, {cls:'small', title:'查看角色卡全文'}),
+          btn('编辑', function () { UI.openCardEditor(c.id); }, {cls:'small primary', title:'编辑共享角色卡原文（会影响所有引用它的棋子）'})
+        ));
+    })));
+  };
+  filter.addEventListener('input', function () { query = filter.value; refresh(); });
+  const handle = UI.modal({
+    title: '角色卡库', width: '760px', content: root,
+    actions: [{label:'关闭', kind:'primary'}],
+    onClose: function () { if (UI._cardLib && UI._cardLib.handle === handle) UI._cardLib = null; }
+  });
+  handle.box.classList.add('card-library-modal');
+  handle.box.setAttribute('data-modal', 'cards');
+  UI._cardLib = { handle: handle, root: root, refresh: refresh, getQuery: function () { return query; } };
+  refresh();
+  setTimeout(function () { if (filter.isConnected) filter.focus(); }, 0);
+  return handle;
+};
+// 编辑共享角色卡：实时识别提示 + 明确告知会影响多少枚棋子；保存后卡文与识别结果更新，
+// 卡名或数值变化时同步所有引用者（名字 / 缩写 / 对应当前和最大值 / 死阈），只改描述文字不会重置棋子当前状态。
+UI.openCardEditor = function (cardId) {
+  const p = App.project(), card = p && p.cards && p.cards[cardId];
+  if (!card) { UI.toast('角色卡不存在', 'warn'); return; }
+  const usage = Schema.cardUsage(p, cardId), users = Schema.cardUseCount(p, cardId);
+  const ta = h('textarea', {class:'card-bind-text card-edit-text', rows: 16, value: card.text, placeholder:'角色卡原文', oninput: refresh});
+  const hint = h('div', {class:'muted small-text', style:{marginTop:'8px'}});
+  const src = h('div', {class:'muted small-text'});
+  function refresh() {
+    const r = Schema.cardInfo(ta.value);
+    const found = [];
+    if (r.maxHp !== null) found.push('最大生命值 ' + r.maxHp);
+    if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
+    if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
+    hint.className = 'small-text' + (found.length ? '' : ' muted');
+    hint.textContent = (r.name ? '名字：' + r.name + '。' : '没有读到名字。') +
+      (found.length ? '识别到' + found.join('、') + '。保存后若卡名或数值有变化，会同步引用它的棋子。'
+        : '未识别到生命值、法力值或精神值：只更新卡文。');
+    const sources = [];
+    [r.line, r.mpLine, r.spLine].forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
+    src.textContent = sources.length ? '来源：' + sources.join(' / ') : '';
+  }
+  const warning = h('div', {class:'card-share-warning'},
+    users
+      ? '这是共享角色卡，当前被 ' + users + ' 枚棋子使用（' + usage.map(function (u) { return u.sceneName + '：' + u.count + ' 枚'; }).join('、') + '）。保存后所有引用它的棋子都会读到新原文；如果卡名或识别到的数值有变化，这些棋子的名字、对应数值和死阈会一起同步，修改可整体撤销。'
+      : '这张角色卡目前没有棋子使用。保存后只更新角色卡库。');
+  UI.modal({
+    title: '编辑角色卡', width: '720px',
+    content: h('div', null, warning, ta, hint, src),
+    actions: [
+      {label:'从文件读取', onClick: function () { $('file-card').click(); return false; }},
+      {label:'取消'},
+      {label:'保存', kind:'primary', onClick: function () {
+        if (!ta.value.trim()) { UI.toast('请先填写角色卡内容，或从文件读取', 'warn'); return false; }
+        const r = Actions.updateCard(cardId, ta.value);
+        if (!r || !r.ok) { UI.toast('保存失败：角色卡不存在或内容为空', 'error'); return false; }
+        if (!r.changed) { UI.toast('角色卡内容没有变化'); return; }
+        if (r.synced) UI.toast('已更新共享角色卡并同步 ' + r.synced + ' 枚棋子（可撤销）', 'ok');
+        else UI.toast('已更新共享角色卡“' + r.name + '”（可撤销）', 'ok');
+        UI.refreshCardLibrary();
       }}
     ]
   });
@@ -6629,7 +6940,7 @@ function renderTableRow(t, i, selected) {
     iconBtn('↓', '下移一位', function () { Actions.moveOrder(t.id, 1); })));
   // “操作”列：重设（重新读取该棋子绑定的角色卡并重设数据）在前，删除在后
   tr.appendChild(h('td', {class:'ops'},
-    iconBtn('重设', t.card ? '重新读取该棋子的角色卡并重设数据' : '该棋子未绑定角色卡', function () { UI.resetTokenByCard(t.id); }, 'reset'),
+    iconBtn('重设', t.cardId ? '重新读取该棋子的角色卡并重设数据' : '该棋子未绑定角色卡', function () { UI.resetTokenByCard(t.id); }, 'reset'),
     iconBtn('删除', '删除棋子', function () { Actions.deleteToken(t.id); }, 'danger')));
   return tr;
 }

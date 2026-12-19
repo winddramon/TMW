@@ -367,6 +367,11 @@ UI.renderLeft = function () {
       : h('div', {class:'empty-note'}, '还没有棋子图片。导入后可重复创建带图片的棋子。')
   ));
 
+  const cardCount = p.cards ? Object.keys(p.cards).length : 0;
+  els.push(section('角色卡', [
+    btn('角色卡库（' + cardCount + '）', function () { UI.openCardLibrary(); }, {id:'btn-open-cards', cls:'small', title:'打开角色卡库：查看原文、使用情况和编辑共享角色卡', attrs:{'aria-haspopup':'dialog'}})
+  ]));
+
   const v = scene.view;
   els.push(section('显示', null, h('div', null,
     checkbox('网格', scene.grid.visible, function (val) { Actions.updateGrid({ visible: val }); }),
@@ -593,11 +598,12 @@ function renderTokenPanel(scene, t) {
   ));
 
   // 角色卡：未绑定时给入口，已绑定时显示卡名和识别到的生命值 / 法力值 / 精神值
-  const card = t.card;
+  const card = Schema.cardOfToken(App.project(), t);
   els.push(section('角色卡', null,
     card
       ? h('div', null,
           h('div', {class:'card-name', title: card.name}, card.name || '（没有名字）'),
+          h('div', {class:'muted small-text card-shared', title:'与使用同一张角色卡的其他棋子共享原文；可在左侧“角色卡库”里查看和编辑'}, '共享角色卡 · ' + Schema.cardUseCount(App.project(), card.id) + ' 枚棋子使用'),
           h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, UI.cardStatSummary(card)),
           row(btn('查看', function () { UI.openCardViewer(id); }, {cls:'small primary'}),
               btn('更换', function () { UI.openCardBind(id); }, {cls:'small'}),
@@ -667,14 +673,18 @@ UI.cardStatSummary = function (card) {
   return bits.length ? bits.join(' · ') : '没有从卡片识别到生命值、法力值或精神值';
 };
 // 角色卡：查看窗口（只读纯文本）
-UI.openCardViewer = function (tokenId) {
-  const t = App.findToken(tokenId);
-  if (!t || !t.card) return;
+UI.showCardText = function (title, text) {
   UI.modal({
-    title: t.card.name || '角色卡', width: '720px',
-    content: h('pre', {class:'card-text'}, t.card.text),
+    title: title || '角色卡', width: '720px',
+    content: h('pre', {class:'card-text'}, text),
     actions: [{label:'关闭', kind:'primary'}]
   });
+};
+UI.openCardViewer = function (tokenId) {
+  const t = App.findToken(tokenId);
+  const card = t && Schema.cardOfToken(App.project(), t);
+  if (!card) return;
+  UI.showCardText(card.name || '角色卡', card.text);
 };
 // 版本号及更新履历：版本号与履历正文由构建脚本从 src/version.txt、src/更新履历.txt 内置
 UI.appInfo = function () {
@@ -729,6 +739,134 @@ UI.openCardBind = function (tokenId) {
           if (r.maxSp !== null) got.push('最大精神值 ' + r.maxSp);
           UI.toast(got.length ? '已绑定角色卡，' + got.join('、') : '已绑定角色卡（未识别到生命值、法力值或精神值，相关数值未改动）', 'ok');
         }
+      }}
+    ]
+  });
+  refresh();
+};
+
+// ---------- 角色卡库弹窗 ----------
+// 工程级卡库 project.cards 的管理界面：按卡名筛选、查看全文和编辑共享角色卡。
+// 卡库条目只存一份原文；复制 / 粘贴棋子只复制 cardId 引用。编辑共享卡会同步引用它的棋子（一条可撤销历史）。
+UI._cardLib = null;
+UI.cardLibraryOpen = function () { return !!(UI._cardLib && UI._cardLib.root.isConnected); };
+UI.refreshCardLibrary = function () { if (UI.cardLibraryOpen()) UI._cardLib.refresh(); };
+UI.openCardLibrary = function () {
+  if (UI.cardLibraryOpen()) {
+    const input = $('card-filter');
+    if (input) input.focus();
+    return UI._cardLib.handle;
+  }
+  let query = '';
+  const filter = h('input', {type:'text', id:'card-filter', class:'card-filter', placeholder:'按名称筛选角色卡…', 'aria-label':'按名称筛选角色卡', autocomplete:'off'});
+  const count = h('span', {class:'muted small-text card-count', 'aria-live':'polite'});
+  const listBox = h('div', {class:'card-library-list-box'});
+  const root = h('div', {class:'card-library', id:'card-library'},
+    h('div', {class:'card-library-toolbar'}, filter),
+    count,
+    listBox
+  );
+  const allCards = function () {
+    const p = App.project();
+    if (!p || !p.cards) return [];
+    return Object.keys(p.cards).map(function (k) { return p.cards[k]; }).filter(Boolean);
+  };
+  const previewOf = function (text) {
+    const flat = String(text || '').replace(/\s+/g, ' ').trim();
+    return flat.length > 140 ? flat.slice(0, 140) + '…' : flat;
+  };
+  const refresh = function () {
+    if (!root.isConnected) return;
+    const p = App.project();
+    const all = allCards();
+    const q = query.trim().toLowerCase();
+    const shown = q ? all.filter(function (c) { return String(c.name || '').toLowerCase().indexOf(q) >= 0; }) : all;
+    count.textContent = q ? ('筛选：显示 ' + shown.length + ' / ' + all.length + ' 张角色卡') : ('共 ' + all.length + ' 张角色卡');
+    if (!all.length) {
+      listBox.replaceChildren(h('div', {class:'card-library-empty empty-note'}, '还没有角色卡。给棋子绑定角色卡后，原文会收进这里共享。'));
+      return;
+    }
+    if (!shown.length) {
+      listBox.replaceChildren(h('div', {class:'card-library-empty empty-note'}, '没有名称包含“' + query.trim() + '”的角色卡。'));
+      return;
+    }
+    listBox.replaceChildren(h('ul', {class:'list card-library-list'}, shown.map(function (c) {
+      const uses = Schema.cardUseCount(p, c.id);
+      const usage = Schema.cardUsage(p, c.id);
+      const lines = Math.max(1, String(c.text).replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').length);
+      const chars = Array.from(String(c.text)).length;
+      const bytes = new TextEncoder().encode(String(c.text)).length;
+      const sizeText = bytes >= 1024 ? (bytes / 1024).toFixed(1) + ' KB' : bytes + ' B';
+      const usageText = uses ? '使用 ' + uses + ' 枚棋子' : '未被使用';
+      return h('li', {class:'list-item card-row', 'data-card-id': c.id},
+        h('div', {class:'card-mark', 'aria-hidden':'true'}, Array.from(c.name || '卡')[0] || '卡'),
+        h('div', {class:'card-info'},
+          h('div', {class:'card-row-head'},
+            h('span', {class:'name card-row-name', title: c.name || '（没有名字）'}, c.name || '（没有名字）'),
+            h('span', {class:'card-row-usage' + (uses ? '' : ' unused'), title: usage.map(function (u) { return u.sceneName + '：' + u.count + ' 枚'; }).join('\n') || '没有棋子绑定这张卡'}, usageText)),
+          h('div', {class:'card-row-preview'}, previewOf(c.text)),
+          h('div', {class:'card-row-meta muted small-text'}, lines + ' 行 · ' + chars + ' 字符 · ' + sizeText)
+        ),
+        h('div', {class:'card-actions'},
+          btn('查看', function () { UI.showCardText(c.name || '角色卡', c.text); }, {cls:'small', title:'查看角色卡全文'}),
+          btn('编辑', function () { UI.openCardEditor(c.id); }, {cls:'small primary', title:'编辑共享角色卡原文（会影响所有引用它的棋子）'})
+        ));
+    })));
+  };
+  filter.addEventListener('input', function () { query = filter.value; refresh(); });
+  const handle = UI.modal({
+    title: '角色卡库', width: '760px', content: root,
+    actions: [{label:'关闭', kind:'primary'}],
+    onClose: function () { if (UI._cardLib && UI._cardLib.handle === handle) UI._cardLib = null; }
+  });
+  handle.box.classList.add('card-library-modal');
+  handle.box.setAttribute('data-modal', 'cards');
+  UI._cardLib = { handle: handle, root: root, refresh: refresh, getQuery: function () { return query; } };
+  refresh();
+  setTimeout(function () { if (filter.isConnected) filter.focus(); }, 0);
+  return handle;
+};
+// 编辑共享角色卡：实时识别提示 + 明确告知会影响多少枚棋子；保存后卡文与识别结果更新，
+// 卡名或数值变化时同步所有引用者（名字 / 缩写 / 对应当前和最大值 / 死阈），只改描述文字不会重置棋子当前状态。
+UI.openCardEditor = function (cardId) {
+  const p = App.project(), card = p && p.cards && p.cards[cardId];
+  if (!card) { UI.toast('角色卡不存在', 'warn'); return; }
+  const usage = Schema.cardUsage(p, cardId), users = Schema.cardUseCount(p, cardId);
+  const ta = h('textarea', {class:'card-bind-text card-edit-text', rows: 16, value: card.text, placeholder:'角色卡原文', oninput: refresh});
+  const hint = h('div', {class:'muted small-text', style:{marginTop:'8px'}});
+  const src = h('div', {class:'muted small-text'});
+  function refresh() {
+    const r = Schema.cardInfo(ta.value);
+    const found = [];
+    if (r.maxHp !== null) found.push('最大生命值 ' + r.maxHp);
+    if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
+    if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
+    hint.className = 'small-text' + (found.length ? '' : ' muted');
+    hint.textContent = (r.name ? '名字：' + r.name + '。' : '没有读到名字。') +
+      (found.length ? '识别到' + found.join('、') + '。保存后若卡名或数值有变化，会同步引用它的棋子。'
+        : '未识别到生命值、法力值或精神值：只更新卡文。');
+    const sources = [];
+    [r.line, r.mpLine, r.spLine].forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
+    src.textContent = sources.length ? '来源：' + sources.join(' / ') : '';
+  }
+  const warning = h('div', {class:'card-share-warning'},
+    users
+      ? '这是共享角色卡，当前被 ' + users + ' 枚棋子使用（' + usage.map(function (u) { return u.sceneName + '：' + u.count + ' 枚'; }).join('、') + '）。保存后所有引用它的棋子都会读到新原文；如果卡名或识别到的数值有变化，这些棋子的名字、对应数值和死阈会一起同步，修改可整体撤销。'
+      : '这张角色卡目前没有棋子使用。保存后只更新角色卡库。');
+  UI.modal({
+    title: '编辑角色卡', width: '720px',
+    content: h('div', null, warning, ta, hint, src),
+    actions: [
+      {label:'从文件读取', onClick: function () { $('file-card').click(); return false; }},
+      {label:'取消'},
+      {label:'保存', kind:'primary', onClick: function () {
+        if (!ta.value.trim()) { UI.toast('请先填写角色卡内容，或从文件读取', 'warn'); return false; }
+        const r = Actions.updateCard(cardId, ta.value);
+        if (!r || !r.ok) { UI.toast('保存失败：角色卡不存在或内容为空', 'error'); return false; }
+        if (!r.changed) { UI.toast('角色卡内容没有变化'); return; }
+        if (r.synced) UI.toast('已更新共享角色卡并同步 ' + r.synced + ' 枚棋子（可撤销）', 'ok');
+        else UI.toast('已更新共享角色卡“' + r.name + '”（可撤销）', 'ok');
+        UI.refreshCardLibrary();
       }}
     ]
   });
@@ -1010,7 +1148,7 @@ function renderTableRow(t, i, selected) {
     iconBtn('↓', '下移一位', function () { Actions.moveOrder(t.id, 1); })));
   // “操作”列：重设（重新读取该棋子绑定的角色卡并重设数据）在前，删除在后
   tr.appendChild(h('td', {class:'ops'},
-    iconBtn('重设', t.card ? '重新读取该棋子的角色卡并重设数据' : '该棋子未绑定角色卡', function () { UI.resetTokenByCard(t.id); }, 'reset'),
+    iconBtn('重设', t.cardId ? '重新读取该棋子的角色卡并重设数据' : '该棋子未绑定角色卡', function () { UI.resetTokenByCard(t.id); }, 'reset'),
     iconBtn('删除', '删除棋子', function () { Actions.deleteToken(t.id); }, 'danger')));
   return tr;
 }

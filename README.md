@@ -9,6 +9,7 @@
 - **地图与场景**：导入 / 替换地图、调整网格和场景范围、多场景管理、缩放与平移。
 - **形状与地形**：内置形状、自定义形状和 90° 旋转；55 种像素纹理地形与纯色地形，含立体墙体、门窗、家具、陈设和地毯等；可锁定防止误拖动。
 - **棋子与角色卡**：纯色 / 图片棋子、吸附与层级；绑定纯文本角色卡，自动识别名字及最大 HP / MP / SP，支持血条、死阈和按角色卡重设。名字贴近棋子内上缘；血条与当前/最大值小字在下缘内侧，条比格子窄、左右和底部留有内缩，数字贴住条上沿。名字低于 50% 隐藏、数字低于 75% 隐藏，棋子内的名字缩写始终显示并自适应中间空档。
+- **角色卡库**：角色卡原文统一存在工程级共享卡库，复制 / 粘贴棋子只共享 `cardId` 引用，不再重复保存长卡文；左侧"角色卡"区的"角色卡库（N）"弹窗可按名称筛选、查看全文与使用数量、编辑共享卡（同步引用棋子，可撤销）。旧 v1 工程自动按原文合并重复卡并迁移为 v2。
 - **棋子图片素材库**：左侧"棋子与素材"只保留"纯色指示物""导入棋子图片"快捷按钮和"素材库（N）"入口；素材库弹窗集中展示每条素材的缩略图、名称、尺寸，可按名称筛选、创建棋子、改名或删除，素材再多也不撑高侧栏。
 - **棋子数据表与先攻**：数据表高度可上下拖动；直接编辑名称、先攻、生命 / 法力 / 精神的当前与最大值、状态备注；MP / MMP / SP / MSP 四列默认折叠，需要时点"展开 MP / SP 列"查看和编辑；按先攻排序、手动调整顺序、清空先攻值、导出先攻。
 - **框选与整组编辑**：选择工具下拖动空白处框选，类型复选框可分别控制是否框选棋子、形状、地形；支持整组移动、创建副本、复制、剪切与粘贴，并支持 Ctrl+Z / Ctrl+Y 撤销重做。
@@ -38,13 +39,13 @@ node build.mjs
 
 ### 测试
 
-验收测试使用 Playwright 驱动 Chromium。`tests/acceptance.js` 覆盖完整使用流程和既有功能（含数据表拖动调高、MP / MMP / SP / MSP 四列默认折叠与手动展开、带缩略图和名称筛选的素材库弹窗），`tests/selection.js` 覆盖框选、整组编辑、剪贴板、形状 / 地形锁定和截图裁剪，`tests/distance.js` 覆盖两种棋盘测距与距离图，`tests/token-text.js` 覆盖棋子内移文字布局、名字 / 数字两档阈值、缩写始终显示、血条内缩与截图同规则：
+验收测试使用 Playwright 驱动 Chromium。`tests/acceptance.js` 覆盖完整使用流程和既有功能（含数据表拖动调高、MP / MMP / SP / MSP 四列默认折叠与手动展开、带缩略图和名称筛选的素材库弹窗、共享角色卡库与旧版工程迁移），`tests/selection.js` 覆盖框选、整组编辑、剪贴板、形状 / 地形锁定和截图裁剪，`tests/distance.js` 覆盖两种棋盘测距与距离图，`tests/token-text.js` 覆盖棋子内移文字布局、名字 / 数字两档阈值、缩写始终显示、血条内缩与截图同规则：
 
 ```bash
 npm install
 npx playwright install chromium
 
-# 全量 753 项
+# 全量 785 项
 npm run test:all
 
 # 按 git 改动只跑相关套件（没有改动或无法判断时回退全量）
@@ -54,7 +55,7 @@ npm run test:changed
 npm run test:changed -- --render
 ```
 
-也可以单独运行某个套件：`npm run test:acceptance`、`npm run test:selection`、`npm run test:distance`、`npm run test:token-text`；`npm test` 等同 `npm run test:all`。测试通过操作真实页面覆盖主要功能，当前四个套件共 753 项断言（528 + 121 + 53 + 51）。
+也可以单独运行某个套件：`npm run test:acceptance`、`npm run test:selection`、`npm run test:distance`、`npm run test:token-text`；`npm test` 等同 `npm run test:all`。测试通过操作真实页面覆盖主要功能，当前四个套件共 785 项断言（560 + 121 + 53 + 51）。
 
 `npm run test:changed` 基于工作区相对 `HEAD` 的改动（含未跟踪文件）选择套件：例如只改 `07-fog.js` 只跑 `acceptance`，改 `tests/visual/` 只跑视觉快照，共享核心 / 构建 / 依赖改动回退全量。更细的映射与用法见 `tests/run-selective.mjs` 顶部注释；也可以用 `node tests/run-selective.mjs --changed --base <ref>` 比较某个提交，或 `--dry-run` 只查看执行计划。测试读取的是构建好的 `dist/`，若 `src/` 比 `dist/` 新，执行器会提示先运行 `npm run build`。运行产生的截图与临时文件都在 `tests/tmp/`（已被 git 忽略）。
 

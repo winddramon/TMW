@@ -113,9 +113,17 @@ Clipboard.snapshot = function (refs) {
   const tokens = tokenRefs.map(function (r) { return U.clone(App.findToken(r.id)); }).sort(function (a, b) { return a.base.z - b.base.z; });
   const shapes = shapeRefs.map(function (r) { return U.clone(App.findShape(r.id)); }).sort(function (a, b) { return a.z - b.z; });
   if (!tokens.length && !shapes.length) return null;
+  // 角色卡共享工程级卡库：剪贴板 token 只保存 cardId 引用；同时快照一份被引用的卡条目，
+  // 仅用于粘贴时卡库里的原卡已被撤销 / 不存在时的回退恢复，正常粘贴仍共享工程里现有的同一张卡。
+  const cards = {};
+  tokens.forEach(function (t) {
+    if (typeof t.cardId !== 'string' || !t.cardId || cards[t.cardId]) return;
+    const c = p.cards && p.cards[t.cardId];
+    if (c) cards[t.cardId] = U.clone(c);
+  });
   return {
     projectId: p.id, sourceSceneId: scene.id, sourceGridSize: scene.grid.size,
-    tokens: tokens, shapes: shapes, bounds: App.boundsOfItems(tokenRefs.concat(shapeRefs))
+    tokens: tokens, shapes: shapes, cards: cards, bounds: App.boundsOfItems(tokenRefs.concat(shapeRefs))
   };
 };
 
@@ -147,6 +155,7 @@ Clipboard.validate = function (snap) {
   }
   for (const t of snap.tokens) {
     if (t.base.assetId && !p.assets[t.base.assetId]) return '棋子“' + t.base.name + '”的图片素材已不存在，无法粘贴';
+    if (t.cardId && !(p.cards && p.cards[t.cardId]) && !(snap.cards && snap.cards[t.cardId])) return '棋子“' + t.base.name + '”绑定的角色卡已不存在，无法粘贴';
   }
   return '';
 };
@@ -179,6 +188,14 @@ Clipboard.paste = function () {
     shapeCopies.push(c); newRefs.push({ type: 'shape', id: c.id });
   });
   const tx = History.tx('粘贴所选对象');
+  // 复制之后原角色卡若已被撤销移除，用快照里的卡条目恢复；同一张卡在一次粘贴里只恢复一次
+  const restoredCards = {};
+  tokenCopies.forEach(function (c) {
+    if (typeof c.cardId !== 'string' || !c.cardId || (p.cards && p.cards[c.cardId]) || restoredCards[c.cardId]) return;
+    const card = snap.cards && snap.cards[c.cardId];
+    if (card) restoredCards[c.cardId] = U.clone(card);
+  });
+  Object.keys(restoredCards).forEach(function (cardId) { tx.set(['cards', cardId], restoredCards[cardId]); });
   tokenCopies.forEach(function (c) { tx.insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, c); });
   shapeCopies.forEach(function (c) { tx.insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, c); });
   if (!tx.commit()) return false;
