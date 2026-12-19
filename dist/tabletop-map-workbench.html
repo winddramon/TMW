@@ -129,8 +129,16 @@ textarea { resize: vertical; min-height: 46px; }
 #canvas-wrap { position: relative; flex: 1; min-height: 0; background: #0d0f14; overflow: hidden; }
 #map-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
-#bottom { display: flex; flex-direction: column; height: 34px; background: var(--panel); border-top: 1px solid var(--border); }
+#bottom { display: flex; flex-direction: column; flex: 0 0 auto; height: 34px; background: var(--panel); border-top: 1px solid var(--border); }
 #bottom.expanded { height: 232px; }
+/* 数据表上沿的拖动条：只在展开时出现，拖动改变 #bottom 的内联高度（范围由 UI.clampTableHeight 限制）。 */
+.bottom-resizer { display: none; position: relative; flex: 0 0 8px; cursor: ns-resize; touch-action: none; background: var(--panel-2); }
+#bottom.expanded .bottom-resizer { display: block; }
+.bottom-resizer::before { content: ""; position: absolute; left: 50%; top: 2px; width: 56px; height: 4px; margin-left: -28px; border-radius: 2px; background: #4d586b; }
+.bottom-resizer:hover::before, .bottom-resizer:focus-visible::before, .bottom-resizer.dragging::before { background: var(--accent); }
+.bottom-resizer:hover, .bottom-resizer.dragging { background: #263247; }
+.bottom-resizer:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+body.table-resizing, body.table-resizing * { cursor: ns-resize !important; }
 .bottom-head { display: flex; align-items: center; gap: 10px; padding: 4px 10px; min-height: 33px; flex-wrap: wrap; }
 .bottom-body { flex: 1; min-height: 0; overflow: auto; display: none; }
 #bottom.expanded .bottom-body { display: block; }
@@ -227,7 +235,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.1.2 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.1.3 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -240,6 +248,9 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
         <canvas id="map-canvas"></canvas>
       </div>
       <div id="bottom">
+        <div id="bottom-resizer" class="bottom-resizer" role="separator" aria-orientation="horizontal"
+             aria-label="拖动调整棋子数据表高度" aria-valuemin="104" aria-valuemax="700" aria-valuenow="232"
+             tabindex="0" title="上下拖动调整数据表高度（双击恢复默认）"></div>
         <div class="bottom-head" id="bottom-head"></div>
         <div class="bottom-body" id="bottom-body"></div>
       </div>
@@ -262,7 +273,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.1.2","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 血条以当前/最大值小字显示（如 17/44），数字低于 75% 隐藏。\n· 棋子文字内移：名字贴近棋子上缘内侧（低于 50% 隐藏）；血条在格子下缘内侧，宽度为格子宽的 84%（左右、底部各内缩 R×16%），三种外形同宽，相邻棋子不再首尾相接；数字改用字母基线贴住血条上沿。\n· 棋子内的名字缩写不受缩放阈值影响，始终显示并自适应中间空档；移除已无意义的“血条数字：上方 / 下方”选项。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.1.3","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 棋子数据表高度可上下拖动，方便查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需要时手动展开。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写始终显示；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -723,14 +734,16 @@ Schema.VERSION = 1;
 Schema.FIELDS = [
   // width 是扩展字段通用的像素宽度；tableWidth 是数据表里可伸缩的列宽（百分比）。
   // short 是数据表表头的缩写：右侧面板仍显示完整中文名称，表头用 HP / MHP、MP / MMP、SP / MSP 节省宽度。
+  // tableGroup: 'mana' 的四列在数据表里默认折叠，由第一行的“展开 MP / SP 列”按钮手动展开；
+  // 字段本身、右侧面板、角色卡识别、工程存储与导出都不受影响。
   { id: 'name', label: '名称', type: 'text', group: 'base', width: 150, tableWidth: '14.4%' },
   { id: 'initiative', label: '先攻值', type: 'number', group: 'data', width: 80, tableWidth: '6.8%' },
   { id: 'hpCurrent', label: '当前生命值', short: 'HP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
   { id: 'hpMax', label: '最大生命值', short: 'MHP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
+  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
+  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
+  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
+  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
   { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '14%' }
 ];
 // 先攻顺序（token.data.initiativeOrder）是程序内部的排序结果：由“按先攻值排序”和上下移按钮维护，
@@ -4842,6 +4855,7 @@ App.state = {
   project: null, index: [], selection: null, selected: [],
   ui: {
     fogMode: 'reveal', fogBrush: 3, tableExpanded: true,
+    tableHeight: 232, tableManaOpen: false,
     pendingShape: { templateId: 'tpl_builtin_square' }, shapeParams: {}, shapeRotation: {}, tokenImageTarget: null,
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off'
@@ -5362,7 +5376,7 @@ App.init = async function () {
   const canvas = document.getElementById('map-canvas');
   Render.init(canvas);
   bindCanvas(canvas);
-  window.addEventListener('resize', function () { Render.resize(); });
+  window.addEventListener('resize', function () { UI.applyTableHeight(); Render.resize(); });
   if (window.ResizeObserver) new ResizeObserver(function () { Render.resize(); }).observe(document.getElementById('canvas-wrap'));
 
   await Store.init();
@@ -5598,7 +5612,8 @@ function section(title, actions) {
 }
 function btn(label, onclick, opts) {
   opts = opts || {};
-  return h('button', {type:'button', id: opts.id, class:'btn' + (opts.cls ? ' ' + opts.cls : ''), title: opts.title, disabled: opts.disabled, 'aria-label': opts.ariaLabel, onclick: onclick}, label);
+  const attrs = Object.assign({type:'button', id: opts.id, class:'btn' + (opts.cls ? ' ' + opts.cls : ''), title: opts.title, disabled: opts.disabled, 'aria-label': opts.ariaLabel, onclick: onclick}, opts.attrs || {});
+  return h('button', attrs, label);
 }
 function iconBtn(label, title, onclick, cls) {
   return h('button', {type:'button', class:'icon-btn' + (cls ? ' ' + cls : ''), title: title, onclick: onclick}, label);
@@ -5680,6 +5695,7 @@ UI.init = function () {
   }, true);
   window.addEventListener('blur', function () { UI.hideMenu(); UI.closeShapeMenu(); });
   window.addEventListener('resize', function () { if (UI.shapeMenu.open) UI.renderShapeMenu(); });
+  UI.initTableResizer();
 };
 
 UI.renderToolbar = function () {
@@ -6354,24 +6370,138 @@ function renderShapePanel(scene, s) {
 }
 
 // ---------- 底部：棋子数据表 ----------
+// 展开高度可以拖动调整，范围限制在“表头 + 一行数据”与“舞台高度减去最小画布高度”之间。
+// 高度与法力 / 精神列的展开状态都属于页面会话内的界面状态：不写入工程、历史、剪贴板或导出文件。
+UI.TABLE_DEFAULT_HEIGHT = 232;
+UI.TABLE_MIN_HEIGHT = 104;
+UI.TABLE_MIN_CANVAS_HEIGHT = 140;
+UI.TABLE_KEY_STEP = 24;
+UI.tableMaxHeight = function () {
+  const bottom = $('bottom'), stage = bottom && bottom.parentElement;
+  const stageH = stage ? stage.clientHeight : 0;
+  if (!stageH) return 720;
+  return Math.max(UI.TABLE_MIN_HEIGHT, Math.floor(stageH - UI.TABLE_MIN_CANVAS_HEIGHT));
+};
+UI.tableMinHeight = function () {
+  const bottom = $('bottom'), head = $('bottom-head');
+  let min = UI.TABLE_MIN_HEIGHT;
+  // 表头按钮在窄窗口会换行：无论如何都给表头和至少一行数据留出空间
+  if (head && head.offsetHeight) {
+    const resizerH = bottom && bottom.classList.contains('expanded') ? 8 : 0;
+    min = Math.max(min, Math.ceil(head.offsetHeight + resizerH + 62));
+  }
+  return min;
+};
+UI.clampTableHeight = function (h) {
+  h = Number(h);
+  if (!isFinite(h)) h = UI.TABLE_DEFAULT_HEIGHT;
+  const min = UI.tableMinHeight(), max = Math.max(min, UI.tableMaxHeight());
+  return Math.round(Math.min(max, Math.max(min, h)));
+};
+UI.applyTableHeight = function () {
+  const bottom = $('bottom'), res = $('bottom-resizer');
+  if (!bottom) return;
+  const expanded = bottom.classList.contains('expanded');
+  if (expanded) {
+    App.state.ui.tableHeight = UI.clampTableHeight(App.state.ui.tableHeight);
+    bottom.style.height = App.state.ui.tableHeight + 'px';
+  } else {
+    bottom.style.removeProperty('height');
+  }
+  if (res) {
+    const min = UI.tableMinHeight(), max = UI.tableMaxHeight();
+    const now = expanded ? App.state.ui.tableHeight : Math.min(max, Math.max(min, UI.TABLE_DEFAULT_HEIGHT));
+    res.setAttribute('aria-valuemin', String(min));
+    res.setAttribute('aria-valuemax', String(max));
+    res.setAttribute('aria-valuenow', String(now));
+  }
+};
+UI.setTableHeight = function (h, opts) {
+  App.state.ui.tableHeight = UI.clampTableHeight(h);
+  UI.applyTableHeight();
+  if (!opts || opts.resize !== false) Render.resize();
+  return App.state.ui.tableHeight;
+};
+// 数据表中当前可见的列：MP / MMP / SP / MSP 默认折叠，其余字段（含扩展字段）照常显示
+UI.tableFields = function () {
+  return Schema.FIELDS.filter(function (f) {
+    return !f.tableGroup || (f.tableGroup === 'mana' && !!App.state.ui.tableManaOpen);
+  });
+};
+UI.toggleManaColumns = function (open) {
+  const ui = App.state.ui;
+  const next = typeof open === 'boolean' ? open : !ui.tableManaOpen;
+  ui.tableManaOpen = next;
+  if (next && !ui.tableExpanded) ui.tableExpanded = true;   // 表格已收起时点开法力 / 精神列，顺带把数据表展开
+  UI.renderTable();
+  Render.resize();
+  return next;
+};
+// 数据表上沿的拖动条：支持鼠标 / 触控拖动、方向键微调（↑ ↓），双击或 Home 恢复默认高度
+UI.initTableResizer = function () {
+  const res = $('bottom-resizer'), bottom = $('bottom');
+  if (!res || !bottom || res._tmwBound) return;
+  res._tmwBound = true;
+  let drag = null;
+  res.addEventListener('pointerdown', function (ev) {
+    if ((ev.button !== undefined && ev.button !== 0) || !bottom.classList.contains('expanded')) return;
+    ev.preventDefault();
+    drag = { id: ev.pointerId, y: ev.clientY, h: bottom.getBoundingClientRect().height };
+    try { res.setPointerCapture(ev.pointerId); } catch (err) {}
+    res.classList.add('dragging');
+    document.body.classList.add('table-resizing');
+  });
+  res.addEventListener('pointermove', function (ev) {
+    if (!drag || ev.pointerId !== drag.id) return;
+    ev.preventDefault();
+    UI.setTableHeight(drag.h + (drag.y - ev.clientY));   // 向上拖变高，向下拖变矮
+  });
+  const finish = function (ev) {
+    if (!drag || (ev && ev.pointerId !== undefined && ev.pointerId !== drag.id)) return;
+    const id = drag.id;
+    drag = null;
+    res.classList.remove('dragging');
+    document.body.classList.remove('table-resizing');
+    try { if (res.hasPointerCapture && res.hasPointerCapture(id)) res.releasePointerCapture(id); } catch (err) {}
+  };
+  res.addEventListener('pointerup', finish);
+  res.addEventListener('pointercancel', finish);
+  res.addEventListener('lostpointercapture', function () { if (drag) finish(null); });
+  res.addEventListener('dblclick', function () { UI.setTableHeight(UI.TABLE_DEFAULT_HEIGHT); });
+  res.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown' && ev.key !== 'Home') return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.key === 'Home') UI.setTableHeight(UI.TABLE_DEFAULT_HEIGHT);
+    else UI.setTableHeight((App.state.ui.tableHeight || UI.TABLE_DEFAULT_HEIGHT) + (ev.key === 'ArrowUp' ? UI.TABLE_KEY_STEP : -UI.TABLE_KEY_STEP));
+  });
+};
 UI.renderTable = function () {
   const bottom = $('bottom'), head = $('bottom-head'), body = $('bottom-body');
   const scene = App.scene();
   const rows = scene ? Actions.sortedTokens(scene) : [];
   const expanded = App.state.ui.tableExpanded;
+  const manaOpen = !!App.state.ui.tableManaOpen;
   bottom.classList.toggle('expanded', expanded);
   head.replaceChildren(
     btn(expanded ? '▼ 收起棋子数据表' : '▲ 展开棋子数据表', function () { App.state.ui.tableExpanded = !App.state.ui.tableExpanded; UI.renderTable(); Render.resize(); }, {cls:'small'}),
     h('span', {class:'muted'}, '当前场景 ' + rows.length + ' 枚棋子'),
+    btn(manaOpen ? '▲ 收起 MP / SP 列' : '▼ 展开 MP / SP 列', function () { UI.toggleManaColumns(); }, {
+      id:'btn-toggle-mana', cls:'small',
+      title: manaOpen ? '折叠 MP、MMP、SP、MSP 四列（折叠后数据仍保留）' : '展开 MP、MMP、SP、MSP 四列，查看和编辑当前 / 最大法力值与当前 / 最大精神值',
+      attrs:{'aria-expanded': manaOpen ? 'true' : 'false', 'aria-controls':'bottom-body'}
+    }),
     btn('按先攻值排序', function () { Actions.sortByInitiative(); }, {cls:'small', disabled: rows.length < 2}),
     btn('清空先攻值', function () { Actions.clearInitiatives(); }, {id:'btn-clear-initiative', cls:'small', disabled: rows.length === 0, title:'清空当前场景所有棋子的先攻值（可撤销）'}),
     btn('导出先攻', function () { UI.exportInitiative(); }, {id:'btn-export-init', cls:'small', disabled: rows.length === 0, title:'把当前场景的棋子名称和先攻值复制到剪贴板（不含其他数值）'}),
     btn('按角色卡全部重设', function () { UI.resetAllTokensByCard(); }, {id:'btn-reset-all-cards', cls:'small', disabled: rows.length === 0, title:'重新读取当前场景所有已绑定棋子的角色卡，重设名字、生命值、法力值、精神值和死阈（可撤销）'})
   );
+  UI.applyTableHeight();
   if (!expanded) { body.replaceChildren(); return; }
+  const fields = UI.tableFields();
   const thead = h('thead', null, h('tr', null,
     h('th', {style:{width:'4.2%'}}, '#'),
-    Schema.FIELDS.map(function (f) {
+    fields.map(function (f) {
       // 内置数值列用 short 缩写成 HP / MHP、MP / MMP、SP / MSP 节省表头宽度，悬浮时显示完整名称
       return h('th', {style:{width:f.tableWidth || ((f.width || 120) + 'px')}, title:f.short ? f.label : null, 'data-field':f.id}, f.short || f.label);
     }),
@@ -6392,7 +6522,7 @@ function renderTableRow(t, i, selected) {
     if (!s || s.type !== 'token' || s.id !== t.id) App.select('token', t.id, {source:'table'});
   });
   tr.appendChild(h('td', {class:'idx', title:'点击选中并在地图中定位'}, String(i + 1)));
-  Schema.FIELDS.forEach(function (f) {
+  UI.tableFields().forEach(function (f) {
     const v = Schema.getField(t, f.id);
     const input = f.type === 'number'
       ? h('input', {type:'number', step:'any', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label})

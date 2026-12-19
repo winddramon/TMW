@@ -123,8 +123,16 @@ textarea { resize: vertical; min-height: 46px; }
 #canvas-wrap { position: relative; flex: 1; min-height: 0; background: #0d0f14; overflow: hidden; }
 #map-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
-#bottom { display: flex; flex-direction: column; height: 34px; background: var(--panel); border-top: 1px solid var(--border); }
+#bottom { display: flex; flex-direction: column; flex: 0 0 auto; height: 34px; background: var(--panel); border-top: 1px solid var(--border); }
 #bottom.expanded { height: 232px; }
+/* 数据表上沿的拖动条：只在展开时出现，拖动改变 #bottom 的内联高度（范围由 UI.clampTableHeight 限制）。 */
+.bottom-resizer { display: none; position: relative; flex: 0 0 8px; cursor: ns-resize; touch-action: none; background: var(--panel-2); }
+#bottom.expanded .bottom-resizer { display: block; }
+.bottom-resizer::before { content: ""; position: absolute; left: 50%; top: 2px; width: 56px; height: 4px; margin-left: -28px; border-radius: 2px; background: #4d586b; }
+.bottom-resizer:hover::before, .bottom-resizer:focus-visible::before, .bottom-resizer.dragging::before { background: var(--accent); }
+.bottom-resizer:hover, .bottom-resizer.dragging { background: #263247; }
+.bottom-resizer:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+body.table-resizing, body.table-resizing * { cursor: ns-resize !important; }
 .bottom-head { display: flex; align-items: center; gap: 10px; padding: 4px 10px; min-height: 33px; flex-wrap: wrap; }
 .bottom-body { flex: 1; min-height: 0; overflow: auto; display: none; }
 #bottom.expanded .bottom-body { display: block; }

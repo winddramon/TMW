@@ -10,7 +10,8 @@ function section(title, actions) {
 }
 function btn(label, onclick, opts) {
   opts = opts || {};
-  return h('button', {type:'button', id: opts.id, class:'btn' + (opts.cls ? ' ' + opts.cls : ''), title: opts.title, disabled: opts.disabled, 'aria-label': opts.ariaLabel, onclick: onclick}, label);
+  const attrs = Object.assign({type:'button', id: opts.id, class:'btn' + (opts.cls ? ' ' + opts.cls : ''), title: opts.title, disabled: opts.disabled, 'aria-label': opts.ariaLabel, onclick: onclick}, opts.attrs || {});
+  return h('button', attrs, label);
 }
 function iconBtn(label, title, onclick, cls) {
   return h('button', {type:'button', class:'icon-btn' + (cls ? ' ' + cls : ''), title: title, onclick: onclick}, label);
@@ -92,6 +93,7 @@ UI.init = function () {
   }, true);
   window.addEventListener('blur', function () { UI.hideMenu(); UI.closeShapeMenu(); });
   window.addEventListener('resize', function () { if (UI.shapeMenu.open) UI.renderShapeMenu(); });
+  UI.initTableResizer();
 };
 
 UI.renderToolbar = function () {
@@ -766,24 +768,138 @@ function renderShapePanel(scene, s) {
 }
 
 // ---------- 底部：棋子数据表 ----------
+// 展开高度可以拖动调整，范围限制在“表头 + 一行数据”与“舞台高度减去最小画布高度”之间。
+// 高度与法力 / 精神列的展开状态都属于页面会话内的界面状态：不写入工程、历史、剪贴板或导出文件。
+UI.TABLE_DEFAULT_HEIGHT = 232;
+UI.TABLE_MIN_HEIGHT = 104;
+UI.TABLE_MIN_CANVAS_HEIGHT = 140;
+UI.TABLE_KEY_STEP = 24;
+UI.tableMaxHeight = function () {
+  const bottom = $('bottom'), stage = bottom && bottom.parentElement;
+  const stageH = stage ? stage.clientHeight : 0;
+  if (!stageH) return 720;
+  return Math.max(UI.TABLE_MIN_HEIGHT, Math.floor(stageH - UI.TABLE_MIN_CANVAS_HEIGHT));
+};
+UI.tableMinHeight = function () {
+  const bottom = $('bottom'), head = $('bottom-head');
+  let min = UI.TABLE_MIN_HEIGHT;
+  // 表头按钮在窄窗口会换行：无论如何都给表头和至少一行数据留出空间
+  if (head && head.offsetHeight) {
+    const resizerH = bottom && bottom.classList.contains('expanded') ? 8 : 0;
+    min = Math.max(min, Math.ceil(head.offsetHeight + resizerH + 62));
+  }
+  return min;
+};
+UI.clampTableHeight = function (h) {
+  h = Number(h);
+  if (!isFinite(h)) h = UI.TABLE_DEFAULT_HEIGHT;
+  const min = UI.tableMinHeight(), max = Math.max(min, UI.tableMaxHeight());
+  return Math.round(Math.min(max, Math.max(min, h)));
+};
+UI.applyTableHeight = function () {
+  const bottom = $('bottom'), res = $('bottom-resizer');
+  if (!bottom) return;
+  const expanded = bottom.classList.contains('expanded');
+  if (expanded) {
+    App.state.ui.tableHeight = UI.clampTableHeight(App.state.ui.tableHeight);
+    bottom.style.height = App.state.ui.tableHeight + 'px';
+  } else {
+    bottom.style.removeProperty('height');
+  }
+  if (res) {
+    const min = UI.tableMinHeight(), max = UI.tableMaxHeight();
+    const now = expanded ? App.state.ui.tableHeight : Math.min(max, Math.max(min, UI.TABLE_DEFAULT_HEIGHT));
+    res.setAttribute('aria-valuemin', String(min));
+    res.setAttribute('aria-valuemax', String(max));
+    res.setAttribute('aria-valuenow', String(now));
+  }
+};
+UI.setTableHeight = function (h, opts) {
+  App.state.ui.tableHeight = UI.clampTableHeight(h);
+  UI.applyTableHeight();
+  if (!opts || opts.resize !== false) Render.resize();
+  return App.state.ui.tableHeight;
+};
+// 数据表中当前可见的列：MP / MMP / SP / MSP 默认折叠，其余字段（含扩展字段）照常显示
+UI.tableFields = function () {
+  return Schema.FIELDS.filter(function (f) {
+    return !f.tableGroup || (f.tableGroup === 'mana' && !!App.state.ui.tableManaOpen);
+  });
+};
+UI.toggleManaColumns = function (open) {
+  const ui = App.state.ui;
+  const next = typeof open === 'boolean' ? open : !ui.tableManaOpen;
+  ui.tableManaOpen = next;
+  if (next && !ui.tableExpanded) ui.tableExpanded = true;   // 表格已收起时点开法力 / 精神列，顺带把数据表展开
+  UI.renderTable();
+  Render.resize();
+  return next;
+};
+// 数据表上沿的拖动条：支持鼠标 / 触控拖动、方向键微调（↑ ↓），双击或 Home 恢复默认高度
+UI.initTableResizer = function () {
+  const res = $('bottom-resizer'), bottom = $('bottom');
+  if (!res || !bottom || res._tmwBound) return;
+  res._tmwBound = true;
+  let drag = null;
+  res.addEventListener('pointerdown', function (ev) {
+    if ((ev.button !== undefined && ev.button !== 0) || !bottom.classList.contains('expanded')) return;
+    ev.preventDefault();
+    drag = { id: ev.pointerId, y: ev.clientY, h: bottom.getBoundingClientRect().height };
+    try { res.setPointerCapture(ev.pointerId); } catch (err) {}
+    res.classList.add('dragging');
+    document.body.classList.add('table-resizing');
+  });
+  res.addEventListener('pointermove', function (ev) {
+    if (!drag || ev.pointerId !== drag.id) return;
+    ev.preventDefault();
+    UI.setTableHeight(drag.h + (drag.y - ev.clientY));   // 向上拖变高，向下拖变矮
+  });
+  const finish = function (ev) {
+    if (!drag || (ev && ev.pointerId !== undefined && ev.pointerId !== drag.id)) return;
+    const id = drag.id;
+    drag = null;
+    res.classList.remove('dragging');
+    document.body.classList.remove('table-resizing');
+    try { if (res.hasPointerCapture && res.hasPointerCapture(id)) res.releasePointerCapture(id); } catch (err) {}
+  };
+  res.addEventListener('pointerup', finish);
+  res.addEventListener('pointercancel', finish);
+  res.addEventListener('lostpointercapture', function () { if (drag) finish(null); });
+  res.addEventListener('dblclick', function () { UI.setTableHeight(UI.TABLE_DEFAULT_HEIGHT); });
+  res.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown' && ev.key !== 'Home') return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.key === 'Home') UI.setTableHeight(UI.TABLE_DEFAULT_HEIGHT);
+    else UI.setTableHeight((App.state.ui.tableHeight || UI.TABLE_DEFAULT_HEIGHT) + (ev.key === 'ArrowUp' ? UI.TABLE_KEY_STEP : -UI.TABLE_KEY_STEP));
+  });
+};
 UI.renderTable = function () {
   const bottom = $('bottom'), head = $('bottom-head'), body = $('bottom-body');
   const scene = App.scene();
   const rows = scene ? Actions.sortedTokens(scene) : [];
   const expanded = App.state.ui.tableExpanded;
+  const manaOpen = !!App.state.ui.tableManaOpen;
   bottom.classList.toggle('expanded', expanded);
   head.replaceChildren(
     btn(expanded ? '▼ 收起棋子数据表' : '▲ 展开棋子数据表', function () { App.state.ui.tableExpanded = !App.state.ui.tableExpanded; UI.renderTable(); Render.resize(); }, {cls:'small'}),
     h('span', {class:'muted'}, '当前场景 ' + rows.length + ' 枚棋子'),
+    btn(manaOpen ? '▲ 收起 MP / SP 列' : '▼ 展开 MP / SP 列', function () { UI.toggleManaColumns(); }, {
+      id:'btn-toggle-mana', cls:'small',
+      title: manaOpen ? '折叠 MP、MMP、SP、MSP 四列（折叠后数据仍保留）' : '展开 MP、MMP、SP、MSP 四列，查看和编辑当前 / 最大法力值与当前 / 最大精神值',
+      attrs:{'aria-expanded': manaOpen ? 'true' : 'false', 'aria-controls':'bottom-body'}
+    }),
     btn('按先攻值排序', function () { Actions.sortByInitiative(); }, {cls:'small', disabled: rows.length < 2}),
     btn('清空先攻值', function () { Actions.clearInitiatives(); }, {id:'btn-clear-initiative', cls:'small', disabled: rows.length === 0, title:'清空当前场景所有棋子的先攻值（可撤销）'}),
     btn('导出先攻', function () { UI.exportInitiative(); }, {id:'btn-export-init', cls:'small', disabled: rows.length === 0, title:'把当前场景的棋子名称和先攻值复制到剪贴板（不含其他数值）'}),
     btn('按角色卡全部重设', function () { UI.resetAllTokensByCard(); }, {id:'btn-reset-all-cards', cls:'small', disabled: rows.length === 0, title:'重新读取当前场景所有已绑定棋子的角色卡，重设名字、生命值、法力值、精神值和死阈（可撤销）'})
   );
+  UI.applyTableHeight();
   if (!expanded) { body.replaceChildren(); return; }
+  const fields = UI.tableFields();
   const thead = h('thead', null, h('tr', null,
     h('th', {style:{width:'4.2%'}}, '#'),
-    Schema.FIELDS.map(function (f) {
+    fields.map(function (f) {
       // 内置数值列用 short 缩写成 HP / MHP、MP / MMP、SP / MSP 节省表头宽度，悬浮时显示完整名称
       return h('th', {style:{width:f.tableWidth || ((f.width || 120) + 'px')}, title:f.short ? f.label : null, 'data-field':f.id}, f.short || f.label);
     }),
@@ -804,7 +920,7 @@ function renderTableRow(t, i, selected) {
     if (!s || s.type !== 'token' || s.id !== t.id) App.select('token', t.id, {source:'table'});
   });
   tr.appendChild(h('td', {class:'idx', title:'点击选中并在地图中定位'}, String(i + 1)));
-  Schema.FIELDS.forEach(function (f) {
+  UI.tableFields().forEach(function (f) {
     const v = Schema.getField(t, f.id);
     const input = f.type === 'number'
       ? h('input', {type:'number', step:'any', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label})

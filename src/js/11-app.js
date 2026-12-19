@@ -3,6 +3,7 @@ App.state = {
   project: null, index: [], selection: null, selected: [],
   ui: {
     fogMode: 'reveal', fogBrush: 3, tableExpanded: true,
+    tableHeight: 232, tableManaOpen: false,
     pendingShape: { templateId: 'tpl_builtin_square' }, shapeParams: {}, shapeRotation: {}, tokenImageTarget: null,
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off'
@@ -523,7 +524,7 @@ App.init = async function () {
   const canvas = document.getElementById('map-canvas');
   Render.init(canvas);
   bindCanvas(canvas);
-  window.addEventListener('resize', function () { Render.resize(); });
+  window.addEventListener('resize', function () { UI.applyTableHeight(); Render.resize(); });
   if (window.ResizeObserver) new ResizeObserver(function () { Render.resize(); }).observe(document.getElementById('canvas-wrap'));
 
   await Store.init();

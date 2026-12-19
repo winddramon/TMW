@@ -11,14 +11,16 @@ Schema.VERSION = 1;
 Schema.FIELDS = [
   // width 是扩展字段通用的像素宽度；tableWidth 是数据表里可伸缩的列宽（百分比）。
   // short 是数据表表头的缩写：右侧面板仍显示完整中文名称，表头用 HP / MHP、MP / MMP、SP / MSP 节省宽度。
+  // tableGroup: 'mana' 的四列在数据表里默认折叠，由第一行的“展开 MP / SP 列”按钮手动展开；
+  // 字段本身、右侧面板、角色卡识别、工程存储与导出都不受影响。
   { id: 'name', label: '名称', type: 'text', group: 'base', width: 150, tableWidth: '14.4%' },
   { id: 'initiative', label: '先攻值', type: 'number', group: 'data', width: 80, tableWidth: '6.8%' },
   { id: 'hpCurrent', label: '当前生命值', short: 'HP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
   { id: 'hpMax', label: '最大生命值', short: 'MHP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
+  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
+  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
+  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
+  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
   { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '14%' }
 ];
 // 先攻顺序（token.data.initiativeOrder）是程序内部的排序结果：由“按先攻值排序”和上下移按钮维护，

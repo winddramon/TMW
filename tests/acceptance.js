@@ -243,7 +243,9 @@ let browser = null;
   check(st.tokens.length === 3, '添加了 3 枚纯色棋子');
   check((await page.locator('#bottom-body tbody tr').count()) === 3, '数据表同步出现 3 行');
   const tableHeads = await page.locator('#bottom-body thead th').allTextContents();
-  check(tableHeads.join('|') === '#|名称|先攻值|HP|MHP|MP|MMP|SP|MSP|状态/备注|排序|操作', '数据表不再显示“先攻顺序”列，生命 / 法力 / 精神值列用 HP / MHP、MP / MMP、SP / MSP 缩写表头，并有独立的排序列：' + tableHeads.join('、'));
+  check(tableHeads.join('|') === '#|名称|先攻值|HP|MHP|状态/备注|排序|操作', '数据表默认折叠 MP / MMP / SP / MSP 四列，其余列（HP / MHP 缩写）与排序、操作列照常显示：' + tableHeads.join('、'));
+  check((await page.locator('#bottom-body thead th[data-field="mpCurrent"], #bottom-body thead th[data-field="mpMax"], #bottom-body thead th[data-field="spCurrent"], #bottom-body thead th[data-field="spMax"]').count()) === 0,
+    '默认折叠时数据表不渲染 MP、MMP、SP、MSP 四列（需要时手动展开）');
   check((await ev(() => __tmw.Schema.FIELDS.some(f => f.id === 'initiativeOrder'))) === false, '“先攻顺序”不再登记为可编辑字段');
   const names = ['兽人 A', '哥布林', '法师'];
   const init = [15, 12, 18], hp = [[7, 10], [6, 6], [12, 12]];
@@ -486,9 +488,9 @@ let browser = null;
   check(!!st.map && st.assets === 2, '地图与棋子图片已恢复');
   const tableAfter = await tableDump();
   check(tableAfter.length === 5 && tableAfter.join(' ; ') === tableBefore.join(' ; '), '棋子数据表内容与刷新前一致：' + tableAfter.join(' ; '));
-  check(tableAfter[0] === '兽人 A|15|3|10|||||' && tableAfter[1] === '法师|18|12|12|||||' && tableAfter[2] === '哥布林|12|6|6|||||'
-    && tableAfter[3] === 'token||||||||' && tableAfter[4] === '棋子 5||||||||' && st.tokens[0].data.status === '',
-    '名称、先攻值、生命值和状态均已恢复，内部先攻顺序决定的表格行顺序保持不变');
+  check(tableAfter[0] === '兽人 A|15|3|10|' && tableAfter[1] === '法师|18|12|12|' && tableAfter[2] === '哥布林|12|6|6|'
+    && tableAfter[3] === 'token||||' && tableAfter[4] === '棋子 5||||' && st.tokens[0].data.status === '',
+    '名称、先攻值、生命值和状态均已恢复，内部先攻顺序决定的表格行顺序保持不变；刷新后法力 / 精神四列也回到默认折叠状态');
   check((await fogSnap()) === f1 && st.fog.enabled, '迷雾状态已恢复');
   check(st.undo === 0, '刷新后不保留撤销历史');
   await shot('14-after-reload.png');
@@ -1785,12 +1787,12 @@ let browser = null;
   // ---------------------------------------------------------------
   step('附加', '清空先攻值、表头提示删除与排序/操作分列');
   const round3Heads = await page.locator('#bottom-body thead th').allTextContents();
-  check(round3Heads.join('|') === '#|名称|先攻值|HP|MHP|MP|MMP|SP|MSP|状态/备注|排序|操作', '数据表列依次为字段、排序、操作：' + round3Heads.join('、'));
+  check(round3Heads.join('|') === '#|名称|先攻值|HP|MHP|状态/备注|排序|操作', '默认折叠法力 / 精神四列时，数据表列依次为字段、排序、操作：' + round3Heads.join('、'));
   const round3HeadText = await page.locator('#bottom-head').innerText();
   check(!round3HeadText.includes('点击行可在地图上选中棋子') && !round3HeadText.includes('手动调整'), '数据表第一行不再显示“点击可在地图上选择棋子……”等说明文案');
   const round3HeadButtons = await page.locator('#bottom-head button').allTextContents();
-  check(round3HeadButtons.some(t => t.includes('收起棋子数据表')) && round3HeadButtons.includes('按先攻值排序') && round3HeadButtons.includes('清空先攻值') && round3HeadButtons.includes('导出先攻'),
-    '数据表第一行包含按先攻值排序、清空先攻值、导出先攻按钮：' + round3HeadButtons.map(t => t.trim()).join(' / '));
+  check(round3HeadButtons.some(t => t.includes('收起棋子数据表')) && round3HeadButtons.some(t => t.includes('展开 MP / SP 列')) && round3HeadButtons.includes('按先攻值排序') && round3HeadButtons.includes('清空先攻值') && round3HeadButtons.includes('导出先攻'),
+    '数据表第一行包含展开 MP / SP 列、按先攻值排序、清空先攻值、导出先攻按钮：' + round3HeadButtons.map(t => t.trim()).join(' / '));
   const round3SortBtns = await row(exportIds[0]).locator('td.sort button').allTextContents();
   const round3OpsBtns = await row(exportIds[0]).locator('td.ops button').allTextContents();
   check(round3SortBtns.join(',') === '↑,↓' && round3OpsBtns.join(',') === '重设,删除', '↑ ↓ 单独放在“排序”列，“操作”列依次是“重设”“删除”：排序[' + round3SortBtns.join(' ') + '] 操作[' + round3OpsBtns.join(' ') + ']');
@@ -1878,7 +1880,7 @@ let browser = null;
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.1.2' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(expectedVersion === '1.1.3' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));
@@ -1891,9 +1893,12 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.1') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
+  check(historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
     && expectedChangelog.length < 1100 && expectedChangelog.indexOf('【本次') < 0,
-    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），包含版本号、主要功能和关键修复要点');
+    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，并包含 1.1.3 的拖动高度与列折叠');
+  const history112 = historyText.slice(historyText.indexOf('版本 1.1.2'), historyText.indexOf('版本 1.1.1'));
+  check(history112.length > 0 && history112.length < 300 && history112.includes('血条') && history112.includes('缩写') && !history112.includes('字母基线') && !history112.includes('R×16%'),
+    '1.1.2 的更新履历简化成一条摘要（' + history112.trim().length + ' 字符），只保留文字内移、血条和显隐阈值的要点');
   await page.keyboard.press('Escape');
   await frames();
   check((await page.locator('#modal-root .modal').count()) === 0, 'Esc 关闭更新履历弹窗');
@@ -1917,6 +1922,27 @@ let browser = null;
   check(st.tokens.length === 5 && st.tokens.every(t => t.data.mpCurrent === null && t.data.mpMax === null && t.data.spCurrent === null && t.data.spMax === null),
     '新棋子的当前 / 最大法力值和当前 / 最大精神值默认为空（null）');
   const manaIds = st.tokens.map(t => t.id);
+  const manaFolded = await ev(() => {
+    const body = document.getElementById('bottom-body'), b = document.getElementById('btn-toggle-mana');
+    return {
+      heads: Array.from(body.querySelectorAll('thead th')).map(t => t.textContent),
+      manaLabels: ['mpCurrent', 'mpMax', 'spCurrent', 'spMax'].map(f => body.querySelector('thead th[data-field="' + f + '"]') ? 1 : 0),
+      inputs: body.querySelectorAll('input[data-field="mpCurrent"], input[data-field="mpMax"], input[data-field="spCurrent"], input[data-field="spMax"]').length,
+      btn: b ? b.textContent : '', expanded: b ? b.getAttribute('aria-expanded') : '', rows: body.querySelectorAll('tbody tr[data-id]').length
+    };
+  });
+  check(manaFolded.heads.join('|') === '#|名称|先攻值|HP|MHP|状态/备注|排序|操作' && manaFolded.manaLabels.every(x => x === 0) && manaFolded.inputs === 0,
+    '数据表平时折叠 MP / MMP / SP / MSP 四列：默认只显示其余 8 列，四列的表头和输入框都不渲染，也不占列宽');
+  check(manaFolded.btn.includes('展开 MP / SP 列') && manaFolded.expanded === 'false' && manaFolded.rows === 5,
+    '数据表第一行提供“展开 MP / SP 列”按钮（aria-expanded=false），5 行棋子仍照常显示');
+  await page.locator('#btn-toggle-mana').click();
+  await frames();
+  const manaToggleOpen = await ev(() => {
+    const b = document.getElementById('btn-toggle-mana'), body = document.getElementById('bottom-body');
+    return { text: b.textContent, expanded: b.getAttribute('aria-expanded'), heads: Array.from(body.querySelectorAll('thead th')).map(t => t.textContent), rows: body.querySelectorAll('tbody tr[data-id]').length };
+  });
+  check(manaToggleOpen.expanded === 'true' && manaToggleOpen.text.includes('收起 MP / SP 列') && manaToggleOpen.heads.join('|') === '#|名称|先攻值|HP|MHP|MP|MMP|SP|MSP|状态/备注|排序|操作' && manaToggleOpen.rows === 5,
+    '点击“展开 MP / SP 列”后按原顺序显示 MP、MMP、SP、MSP 四列，按钮切换为“收起 MP / SP 列”：' + manaToggleOpen.heads.join('、'));
   const manaHeads = await page.locator('#bottom-body thead th').evaluateAll(ths => ths.map(t => ({ text: t.textContent, title: t.getAttribute('title') })));
   check(manaHeads.map(h => h.text).join('|') === '#|名称|先攻值|HP|MHP|MP|MMP|SP|MSP|状态/备注|排序|操作',
     '数据表在生命值后依次新增 MP、MMP、SP、MSP 四列，原有列的输入顺序不变：' + manaHeads.map(h => h.text).join('、'));
@@ -2291,6 +2317,126 @@ let browser = null;
   const scrollPickAdjacent = await scrollMetrics();
   check(scrollVisible(scrollPickAdjacent, 5) && scrollPickAdjacent.scrollTop === scrollBeforeAdjacent,
     '选中的相邻行本来就在表头下方完整可见时，不进行多余滚动（scrollTop 保持 ' + scrollBeforeAdjacent + '）');
+
+  // ---------------------------------------------------------------
+  step('附加', '数据表高度拖动与 MP / SP 四列折叠');
+  if ((await page.locator('#btn-toggle-mana').getAttribute('aria-expanded')) !== 'true') { await page.locator('#btn-toggle-mana').click(); await frames(); }
+  const foldState = () => ev(() => {
+    const A = __tmw, body = document.getElementById('bottom-body'), b = document.getElementById('btn-toggle-mana');
+    return {
+      rows: body.querySelectorAll('tbody tr[data-id]').length,
+      heads: Array.from(body.querySelectorAll('thead th')).map(t => t.textContent),
+      manaLabels: ['mpCurrent', 'mpMax', 'spCurrent', 'spMax'].map(f => !!body.querySelector('thead th[data-field="' + f + '"]')),
+      manaInputs: body.querySelectorAll('input[data-field="mpCurrent"], input[data-field="mpMax"], input[data-field="spCurrent"], input[data-field="spMax"]').length,
+      btn: b ? b.textContent : '', expanded: b ? b.getAttribute('aria-expanded') : '',
+      history: A.History.undoStack.length, redo: A.History.redoStack.length, selected: A.state.selection && A.state.selection.id,
+      data: A.scene().tokens.map(t => [t.data.hpCurrent, t.data.hpMax, t.data.mpCurrent, t.data.mpMax, t.data.spCurrent, t.data.spMax])
+    };
+  });
+  const foldBefore = await foldState();
+  check(foldBefore.expanded === 'true' && foldBefore.manaInputs === foldBefore.rows * 4 && foldBefore.data[0][2] === 2 && foldBefore.data[0][4] === 9,
+    '测试准备：法力 / 精神列处于展开状态，30 行 × 4 个输入框都在，首行保留角色卡数值 MP 2/2、SP 9/9');
+  await page.locator('#btn-toggle-mana').click();
+  await frames();
+  const foldClosed = await foldState();
+  check(foldClosed.heads.join('|') === '#|名称|先攻值|HP|MHP|状态/备注|排序|操作' && foldClosed.manaLabels.every(x => !x) && foldClosed.manaInputs === 0 && foldClosed.btn.includes('展开 MP / SP 列') && foldClosed.expanded === 'false',
+    '再点一次按钮把 MP / MMP / SP / MSP 四列重新折叠：四列表头和输入框都从数据表移除，只显示其余 8 列');
+  check(JSON.stringify(foldClosed.data) === JSON.stringify(foldBefore.data) && foldClosed.history === foldBefore.history && foldClosed.selected === foldBefore.selected,
+    '折叠只影响数据表显示，不改法力 / 精神值数据、选中行，也不新增撤销历史');
+  await page.locator('#btn-toggle-mana').click();
+  await frames();
+  const foldOpen = await foldState();
+  const foldManaInput = await row(scrollIds[0]).locator('input[data-field="mpCurrent"]').inputValue();
+  check(foldOpen.heads.join('|') === '#|名称|先攻值|HP|MHP|MP|MMP|SP|MSP|状态/备注|排序|操作' && foldOpen.manaInputs === foldOpen.rows * 4 && foldOpen.btn.includes('收起 MP / SP 列') && foldOpen.expanded === 'true'
+    && foldManaInput === '2' && JSON.stringify(foldOpen.data) === JSON.stringify(foldBefore.data) && foldOpen.history === foldBefore.history,
+    '重新展开后四列回到原位置、每行恢复四个输入框，折叠前已有的 MP 2 仍显示在输入框里（数据没有丢失）');
+
+  const tableGeom = () => ev(() => {
+    const A = __tmw, b = document.getElementById('bottom'), body = document.getElementById('bottom-body'), wrap = document.getElementById('canvas-wrap'), res = document.getElementById('bottom-resizer'), head = document.getElementById('bottom-head');
+    const br = body.getBoundingClientRect();
+    const rows = Array.from(body.querySelectorAll('tbody tr[data-id]'));
+    return {
+      expanded: b.classList.contains('expanded'), bottomH: b.getBoundingClientRect().height, bodyH: body.clientHeight,
+      wrapH: wrap.clientHeight, renderH: A.Render.height, canvasH: A.Render.canvas.height / A.Render.dpr,
+      resH: res.getBoundingClientRect().height, resDisplay: getComputedStyle(res).display,
+      dragging: document.body.classList.contains('table-resizing') || res.classList.contains('dragging'),
+      headH: head.getBoundingClientRect().height, stateH: A.state.ui.tableHeight, min: A.UI.tableMinHeight(), max: A.UI.tableMaxHeight(),
+      ariaNow: Number(res.getAttribute('aria-valuenow')), ariaMax: Number(res.getAttribute('aria-valuemax')),
+      visibleRows: rows.filter(tr => { const r = tr.getBoundingClientRect(); return r.top >= br.top && r.bottom <= br.bottom + 0.5; }).length,
+      history: A.History.undoStack.length, redo: A.History.redoStack.length, selected: A.state.selection && A.state.selection.id
+    };
+  });
+  const dragResizerTo = async (targetY) => {
+    const rb = await page.locator('#bottom-resizer').boundingBox();
+    const x = rb.x + rb.width / 2, y = rb.y + rb.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(x, y + (targetY - y) * i / 10);
+    await page.mouse.up();
+    await frames();
+  };
+  await ev(() => { document.getElementById('bottom-body').scrollTop = 0; });
+  const geom0 = await tableGeom();
+  check(geom0.expanded && Math.abs(geom0.bottomH - 232) < 1.5 && geom0.resDisplay === 'block' && geom0.resH > 0 && geom0.canvasH === geom0.wrapH && geom0.renderH === geom0.wrapH,
+    '数据表展开时默认高 232px，上沿显示横向拖动条，画布实际高度与数据表占用的高度衔接：' + JSON.stringify({ bottom: geom0.bottomH, canvas: geom0.wrapH, resizer: geom0.resH }));
+  let rb0 = await page.locator('#bottom-resizer').boundingBox();
+  await dragResizerTo(rb0.y + rb0.height / 2 - 140);
+  const geomUp = await tableGeom();
+  check(Math.abs(geomUp.bottomH - (geom0.bottomH + 140)) < 1.5 && Math.abs(geomUp.stateH - geomUp.bottomH) < 1.5 && Math.abs(geomUp.bodyH - (geom0.bodyH + 140)) < 1.5,
+    '向上拖动拖动条 140px：数据表从 ' + Math.round(geom0.bottomH) + 'px 增高到 ' + Math.round(geomUp.bottomH) + 'px，表格滚动区同步增高');
+  check(Math.abs(geomUp.wrapH - (geom0.wrapH - 140)) < 1.5 && geomUp.renderH === geomUp.wrapH && geomUp.canvasH === geomUp.wrapH && geomUp.visibleRows > geom0.visibleRows,
+    '数据表变高时画布同步变矮 140px 并立即重算渲染尺寸，同时完整显示的棋子行从 ' + geom0.visibleRows + ' 行增加到 ' + geomUp.visibleRows + ' 行');
+  check(geomUp.history === geom0.history && geomUp.redo === geom0.redo && geomUp.selected === geom0.selected && !geomUp.dragging && geomUp.ariaNow === Math.round(geomUp.bottomH) && geomUp.ariaMax === geomUp.max,
+    '拖动只调整界面高度：不写入撤销 / 重做历史，不改变选中状态，松手后退出拖动状态并更新拖动条的无障碍数值');
+  await dragResizerTo(885);
+  const geomMin = await tableGeom();
+  check(Math.abs(geomMin.bottomH - geomMin.min) < 1.5 && geomMin.bottomH >= 100 && geomMin.visibleRows >= 1 && geomMin.renderH === geomMin.wrapH && geomMin.wrapH > geomUp.wrapH,
+    '向下拖过底限时高度被限制在最小值 ' + Math.round(geomMin.min) + 'px：仍保留表头和至少一行数据，画布不会被挤出，渲染尺寸同步');
+  await dragResizerTo(2);
+  const geomMax = await tableGeom();
+  check(Math.abs(geomMax.bottomH - geomMax.max) < 1.5 && geomMax.stateH === geomMax.max && Math.abs(geomMax.wrapH - 140) < 1.5 && geomMax.renderH === geomMax.wrapH && geomMax.visibleRows > geomUp.visibleRows,
+    '向上拖到顶时高度被限制在最大值 ' + Math.round(geomMax.max) + 'px：画布保留最小 140px 高度，数据表可完整看到 ' + geomMax.visibleRows + ' 行棋子');
+  await page.locator('#bottom-head button').first().click();
+  await frames();
+  const geomCollapsed = await tableGeom();
+  check(!geomCollapsed.expanded && Math.abs(geomCollapsed.bottomH - 34) < 1.5 && geomCollapsed.resDisplay === 'none' && geomCollapsed.stateH === geomMax.stateH && geomCollapsed.renderH === geomCollapsed.wrapH && geomCollapsed.wrapH > geomMax.wrapH,
+    '收起数据表后恢复为一行按钮的 34px 高度，拖动条隐藏，画布变高，同时保留拖动后的高度记录');
+  await page.locator('#bottom-head button').first().click();
+  await frames();
+  const geomRestored = await tableGeom();
+  check(geomRestored.expanded && Math.abs(geomRestored.bottomH - geomMax.bottomH) < 1.5 && geomRestored.resDisplay === 'block' && geomRestored.renderH === geomRestored.wrapH && geomRestored.visibleRows === geomMax.visibleRows,
+    '重新展开数据表时沿用收起前的拖动高度 ' + Math.round(geomRestored.bottomH) + 'px，不需要重新拖动');
+  const rbReset = await page.locator('#bottom-resizer').boundingBox();
+  await page.mouse.dblclick(rbReset.x + rbReset.width / 2, rbReset.y + rbReset.height / 2);
+  await frames();
+  const geomReset = await tableGeom();
+  check(Math.abs(geomReset.bottomH - 232) < 1.5 && geomReset.stateH === 232 && geomReset.renderH === geomReset.wrapH && geomReset.visibleRows === geom0.visibleRows,
+    '双击拖动条恢复默认高度 232px，画布与渲染尺寸再次同步');
+  await page.locator('#bottom-resizer').focus();
+  await page.keyboard.press('ArrowUp');
+  await frames();
+  const geomKey = await tableGeom();
+  await page.keyboard.press('Home');
+  await frames();
+  const geomHome = await tableGeom();
+  check(Math.abs(geomKey.bottomH - (232 + 24)) < 1.5 && Math.abs(geomHome.bottomH - 232) < 1.5 && geomHome.renderH === geomHome.wrapH,
+    '拖动条支持键盘微调：聚焦后按 ↑ 增高 24px，按 Home 恢复默认高度');
+  const finalDragState = await ev(() => {
+    const A = __tmw;
+    return { history: A.History.undoStack.length, redo: A.History.redoStack.length, selected: A.state.selection && A.state.selection.id,
+      data: A.scene().tokens.map(t => [t.data.hpCurrent, t.data.hpMax, t.data.mpCurrent, t.data.mpMax, t.data.spCurrent, t.data.spMax]),
+      manaOpen: A.state.ui.tableManaOpen, tableH: A.state.ui.tableHeight, expanded: A.state.ui.tableExpanded };
+  });
+  const finalDiff = [];
+  if (finalDragState.history !== foldBefore.history) finalDiff.push('history ' + foldBefore.history + '→' + finalDragState.history);
+  if (finalDragState.redo !== foldBefore.redo) finalDiff.push('redo ' + foldBefore.redo + '→' + finalDragState.redo);
+  if (finalDragState.selected !== foldBefore.selected) finalDiff.push('selected ' + foldBefore.selected + '→' + finalDragState.selected);
+  if (JSON.stringify(finalDragState.data) !== JSON.stringify(foldBefore.data)) finalDiff.push('data changed');
+  if (finalDragState.manaOpen !== true) finalDiff.push('manaOpen=' + finalDragState.manaOpen);
+  if (finalDragState.expanded !== true) finalDiff.push('expanded=' + finalDragState.expanded);
+  if (finalDragState.tableH !== 232) finalDiff.push('tableH=' + finalDragState.tableH);
+  check(finalDiff.length === 0,
+    '拖动高度、键盘调整与展开 / 收起都是纯界面状态：不改棋子数据、选中、撤销 / 重做历史，法力 / 精神列的展开状态也保持' + (finalDiff.length ? '（' + finalDiff.join('，') + '）' : ''));
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');
