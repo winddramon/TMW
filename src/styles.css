@@ -95,6 +95,23 @@ textarea { resize: vertical; min-height: 46px; }
 .tpl-params .field { flex: 1; }
 .empty-note { color: var(--muted); font-size: 12px; padding: 4px 0; }
 
+/* 素材库弹窗：侧栏只保留快捷按钮和入口，素材缩略图 / 筛选 / 管理都在这里。 */
+.asset-library { display: flex; flex-direction: column; gap: 10px; }
+.asset-toolbar { display: flex; align-items: center; gap: 8px; }
+.asset-toolbar .asset-filter { flex: 1; min-width: 0; }
+.asset-count { align-self: flex-start; }
+.asset-list-box { max-height: min(56vh, 520px); overflow-y: auto; padding-right: 2px; }
+.asset-list { gap: 6px; }
+.asset-list .asset-row { align-items: center; gap: 10px; padding: 7px 9px; }
+.asset-thumb { flex: 0 0 54px; width: 54px; height: 54px; object-fit: contain; padding: 2px; background: #0d0f14; border: 1px solid var(--border); border-radius: 5px; }
+.asset-row .asset-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.asset-row .asset-info .name { flex: none; font-weight: 600; color: var(--text); cursor: default; }
+.asset-row .asset-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.asset-row .asset-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.asset-row .asset-delete { color: #ffb4ae; }
+.asset-row .asset-delete:hover:not(:disabled) { background: #5a2320; border-color: #7d322d; color: #ffd7d4; }
+.asset-row .asset-empty, .asset-list-box > .asset-empty { padding: 22px 8px; text-align: center; line-height: 1.7; }
+
 /* 形状库：一级菜单 + 弹出式二级菜单 */
 .shape-menu { display: flex; flex-direction: column; gap: 4px; }
 .shape-menu-btn { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; background: var(--panel-2); border: 1px solid transparent; border-radius: 5px; }

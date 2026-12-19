@@ -503,7 +503,7 @@ Actions.importTokenAsset = async function (file) {
   catch (err) { UI.toast('图片导入失败：' + err.message, 'error'); return null; }
   History.tx('导入棋子图片').set(['assets', asset.id], asset).commit();
   App.changed();
-  UI.toast('已导入棋子图片“' + asset.name + '”，点击“创建棋子”即可使用', 'ok');
+  UI.toast('已导入棋子图片“' + asset.name + '”，在“素材库”里即可创建棋子', 'ok');
   return asset;
 };
 Actions.setTokenImage = async function (tokenId, file) {

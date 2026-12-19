@@ -89,6 +89,18 @@ let browser = null;
   };
   const row = (id) => page.locator('#bottom-body tr[data-id="' + id + '"]');
   const rowOrder = () => ev(() => Array.from(document.querySelectorAll('#bottom-body tr[data-id]')).map(tr => tr.getAttribute('data-id')));
+  // 素材库弹窗：侧栏只保留快捷按钮和入口，素材行（缩略图、创建棋子、改名、删除）都在 #asset-library 里
+  const assetLib = () => page.locator('#modal-root .asset-library-modal');
+  const openAssetLib = async () => {
+    if (!(await assetLib().count())) { await page.locator('#btn-open-assets').click(); await assetLib().waitFor({ state: 'visible' }); }
+  };
+  const closeAssetLib = async () => {
+    if (await assetLib().count()) {
+      await assetLib().locator('.modal-foot button:text-is("关闭")').click();
+      await page.waitForFunction(() => !document.querySelector('#modal-root .asset-library-modal'));
+    }
+  };
+  const assetRow = (id) => page.locator('#asset-library .asset-row[data-asset-id="' + id + '"]');
   const shot = (name) => page.screenshot({ path: path.join(SHOTS, name) });
   // 等待两帧，让画布完成重绘后再读取像素
   const frames = () => ev(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -262,9 +274,11 @@ let browser = null;
   check(st.tokens.map(t => t.data.hpCurrent + '/' + t.data.hpMax).join(',') === '7/10,6/6,12/12', '生命值已设置');
   await page.setInputFiles('#file-token', path.join(ASSETS, 'token.png'));
   await page.waitForFunction(() => Object.values(__tmw.state.project.assets).some(a => a.kind === 'token'), null, { timeout: 5000 });
-  await btn('#left', '创建棋子').click();
+  await openAssetLib();
+  await page.locator('#asset-library .asset-row').first().locator('button:text-is("创建棋子")').click();
   st = await state();
   check(st.tokens.length === 4 && !!st.tokens[3].assetId, '导入棋子图片并创建了带图片的棋子');
+  await closeAssetLib();
   await shot('06-tokens.png');
 
   // ---------------------------------------------------------------
@@ -1574,26 +1588,41 @@ let browser = null;
   await page.setInputFiles('#file-token', path.join(ASSETS, 'token.png'));
   await page.waitForFunction(() => Object.values(__tmw.state.project.assets).some(a => a.kind === 'token'));
   const assetId = await ev(() => Object.keys(__tmw.project().assets).find(k => __tmw.project().assets[k].kind === 'token'));
-  const assetItem = () => page.locator('#left .list-item[data-asset-id="' + assetId + '"]');
+  const assetItem = () => assetRow(assetId);
+  const assetSection = page.locator('#left .section:has(#btn-open-assets)');
+  check((await page.locator('#left #btn-open-assets').innerText()) === '素材库（1）' && (await assetSection.locator('.list').count()) === 0 && (await page.locator('#left [data-asset-id]').count()) === 0
+    && (await assetSection.innerText()).includes('纯色指示物') && (await assetSection.innerText()).includes('导入棋子图片'),
+    '棋子图片导入后侧栏只显示“素材库（1）”入口和“纯色指示物”“导入棋子图片”快捷按钮，不再把素材行铺在侧栏里');
+  await openAssetLib();
   check((await assetItem().count()) === 1 && (await assetItem().locator('.name').getAttribute('title')) === 'token（128×128 像素）' && (await assetItem().locator('button:text-is("创建棋子")').count()) === 1,
-    '棋子图片导入后出现在“棋子与素材”列表，尺寸显示在名称的悬浮提示中');
+    '棋子图片导入后出现在“素材库”弹窗的素材列表里，尺寸显示在名称的悬浮提示中');
   check((await assetItem().locator('button:text-is("删除")').count()) === 1 && (await assetItem().locator('button:text-is("删除")').getAttribute('title')) === '删除素材（可撤销）', '每条棋子图片素材旁有“删除”按钮');
+  await page.waitForFunction(id => { const img = document.querySelector('#asset-library .asset-row[data-asset-id="' + id + '"] img.asset-thumb'); return !!img && img.complete && img.naturalWidth > 0; }, assetId);
+  const assetThumb = await assetItem().locator('img.asset-thumb').evaluate(img => ({ complete: img.complete, nw: img.naturalWidth, nh: img.naturalHeight, src: img.src.slice(0, 22), w: img.getBoundingClientRect().width, h: img.getBoundingClientRect().height }));
+  check(assetThumb.complete && assetThumb.nw === 128 && assetThumb.nh === 128 && assetThumb.src === 'data:image/png;base64,' && assetThumb.w >= 48 && assetThumb.h >= 48,
+    '素材库为每条素材显示真实图片缩略图（128×128，实际显示 ' + Math.round(assetThumb.w) + '×' + Math.round(assetThumb.h) + 'px）');
   await assetItem().locator('button:text-is("创建棋子")').click();
   await assetItem().locator('button:text-is("创建棋子")').click();
   st = await state();
   check(st.sceneName === '场景 1' && st.tokens.length === 2 && st.tokens.every(t => t.assetId === assetId), '用同一张素材创建了 2 枚图片棋子');
+  check((await assetItem().count()) === 1 && (await assetLib().count()) === 1, '点击“创建棋子”后素材库弹窗保持打开，可连续创建多枚图片棋子');
+  await closeAssetLib();
   await btn('#left', '新建').click();
   st = await state();
   check(st.sceneName === '场景 2' && st.tokens.length === 0, '新建场景 2');
+  await openAssetLib();
   await assetItem().locator('button:text-is("创建棋子")').click();
   st = await state();
   check(st.tokens.length === 1 && st.tokens[0].assetId === assetId, '素材列表在所有场景通用：在场景 2 再创建 1 枚图片棋子');
+  await closeAssetLib();
   await page.locator('#left .list-item:has(span.name:text-is("场景 1")) span.name').click();
   st = await state();
   check(st.sceneName === '场景 1' && st.tokens.length === 2, '切回场景 1');
   const beforeDelete = await assetSnap();
+  await openAssetLib();
   await assetItem().locator('button:text-is("删除")').click();
-  const assetModal = page.locator('#modal-root .modal');
+  // 素材库本身也是一个模态框；删除确认 / 改名输入是叠在它上面的最上层模态框
+  const assetModal = page.locator('#modal-root .modal:not(.asset-library-modal)').last();
   await assetModal.waitFor({ state: 'visible' });
   check((await assetModal.locator('.modal-head > span').innerText()) === '删除素材', '删除素材前弹出确认框');
   const assetMsg = await assetModal.locator('.confirm-text').innerText();
@@ -1603,19 +1632,24 @@ let browser = null;
   await frames();
   let as = await assetSnap();
   check(as.ids.includes(assetId) && as.scenes.every(s => s.tokens.every(t => t.assetId === assetId)), '取消删除后素材与全部图片棋子保持原样');
+  check((await assetLib().count()) === 1 && (await assetItem().count()) === 1, '取消删除只收起确认框，素材库弹窗与素材行保持打开');
   await assetItem().locator('button:text-is("删除")').click();
-  const assetModal2 = page.locator('#modal-root .modal');
+  const assetModal2 = page.locator('#modal-root .modal:not(.asset-library-modal)').last();
   await assetModal2.waitFor({ state: 'visible' });
   await assetModal2.locator('.modal-foot button:text-is("删除")').click();
   await page.waitForFunction(id => !__tmw.project().assets[id], assetId);
+  await page.waitForFunction(() => !document.querySelector('#asset-library .asset-row'));
   await frames();
   as = await assetSnap();
   check(as.ids.length === 0 && as.scenes.every(s => s.tokens.every(t => t.assetId === null)), '确认删除后素材从工程中移除，两个场景中的 3 枚棋子都移除了图片引用');
   check(as.scenes[0].tokens.length === 2 && as.scenes[1].tokens.length === 1
     && ['name', 'abbr', 'color', 'border'].every(k => as.scenes.every((s, si) => s.tokens.every((t, ti) => t[k] === beforeDelete.scenes[si].tokens[ti][k]))),
     '删除素材不删除棋子：名称、缩写、填充色和边缘色都保留，棋子恢复为纯色显示');
-  check((await assetItem().count()) === 0 && /还没有棋子图片/.test(await page.locator('#left .section:has(.section-title > span:text-is("棋子与素材")) .empty-note').innerText()), '删除后素材列表清空并显示空状态提示');
+  check((await assetItem().count()) === 0 && /还没有棋子图片素材/.test(await page.locator('#asset-library .asset-empty').innerText())
+    && (await page.locator('#left #btn-open-assets').innerText()) === '素材库（0）' && /还没有棋子图片/.test(await assetSection.locator('.empty-note').innerText()),
+    '删除后素材库弹窗显示空状态，侧栏入口同步变为“素材库（0）”并显示空提示');
   check((await ev(() => __tmw.History.undoLabel())) === '删除素材', '删除素材记为一步可撤销的编辑历史');
+  await closeAssetLib();
   await row(as.scenes[0].tokens[0].id).locator('td.idx').click();
   check((await page.locator('#right').innerText()).includes('纯色指示物（未设置图片）'), '删除素材后棋子的属性面板显示为未设置图片的纯色棋子');
   await page.click('#btn-undo');
@@ -1624,8 +1658,14 @@ let browser = null;
   check(as.ids.length === 1 && as.ids.includes(assetId) && as.scenes.every((s, si) => s.tokens.every((t, ti) => t.assetId === assetId && t.name === beforeDelete.scenes[si].tokens[ti].name)), '撤销“删除素材”后素材恢复，两个场景的 3 枚棋子都重新挂回原图片');
   const restoredAsset = await ev((id) => { const a = __tmw.project().assets[id]; return a ? { name: a.name, w: a.w, h: a.h, mime: a.mime, head: a.dataUrl.slice(0, 22) } : null; }, assetId);
   check(restoredAsset && restoredAsset.name === 'token' && restoredAsset.w === 128 && restoredAsset.h === 128 && restoredAsset.mime === 'image/png' && restoredAsset.head === 'data:image/png;base64,', '撤销后素材的名称、尺寸、类型和图片数据完整恢复');
+  check((await page.locator('#left #btn-open-assets').innerText()) === '素材库（1）', '撤销“删除素材”后侧栏素材库入口的数量恢复为 1');
+  await openAssetLib();
   check((await assetItem().count()) === 1 && (await assetItem().locator('button:text-is("创建棋子")').count()) === 1 && (await assetItem().locator('button:text-is("删除")').count()) === 1, '撤销后素材列表恢复“创建棋子”和“删除”按钮');
+  await page.waitForFunction(id => { const img = document.querySelector('#asset-library .asset-row[data-asset-id="' + id + '"] img.asset-thumb'); return !!img && img.complete && img.naturalWidth === 128; }, assetId);
+  const restoredThumb = await assetItem().locator('img.asset-thumb').evaluate(img => ({ complete: img.complete, nw: img.naturalWidth, nh: img.naturalHeight }));
+  check(restoredThumb.complete && restoredThumb.nw === 128 && restoredThumb.nh === 128, '撤销后素材库重新显示恢复素材的缩略图');
   check((await page.locator('#right').innerText()).includes('图片：token'), '撤销后仍选中的棋子恢复图片显示');
+  await closeAssetLib();
   await page.click('#btn-redo');
   await frames();
   as = await assetSnap();
@@ -1639,18 +1679,24 @@ let browser = null;
   await page.setInputFiles('#file-token', path.join(ASSETS, 'token.png'));
   await page.waitForFunction(() => Object.values(__tmw.state.project.assets).some(a => a.kind === 'token'));
   const unusedId = await ev(() => Object.keys(__tmw.project().assets).find(k => __tmw.project().assets[k].kind === 'token'));
-  const unusedItem = () => page.locator('#left .list-item[data-asset-id="' + unusedId + '"]');
+  const unusedItem = () => assetRow(unusedId);
+  await openAssetLib();
   await unusedItem().locator('button:text-is("删除")').click();
-  const assetModal3 = page.locator('#modal-root .modal');
+  const assetModal3 = page.locator('#modal-root .modal:not(.asset-library-modal)').last();
   await assetModal3.waitFor({ state: 'visible' });
   const unusedMsg = await assetModal3.locator('.confirm-text').innerText();
   check(unusedMsg.includes('确定删除素材“token”') && !unusedMsg.includes('正在被'), '未使用的素材删除时只提示确认，不提示棋子受影响');
   await assetModal3.locator('.modal-foot button:text-is("删除")').click();
   await page.waitForFunction(id => !__tmw.project().assets[id], unusedId);
+  await page.waitForFunction(() => !document.querySelector('#asset-library .asset-row'));
   check((await ev(() => Object.keys(__tmw.project().assets).filter(k => __tmw.project().assets[k].kind === 'token').length)) === 0, '未使用的素材确认后从工程中删除');
+  check((await assetLib().count()) === 1 && /还没有棋子图片素材/.test(await page.locator('#asset-library .asset-empty').innerText()) && (await page.locator('#left #btn-open-assets').innerText()) === '素材库（0）',
+    '删除未使用素材后弹窗原地显示空状态，侧栏入口数量同步为 0');
+  await closeAssetLib();
   await page.click('#btn-undo');
   await frames();
   check(!!(await ev(id => __tmw.project().assets[id], unusedId)), '未使用素材的删除同样可以撤销');
+  check((await page.locator('#left #btn-open-assets').innerText()) === '素材库（1）', '撤销未使用素材的删除后侧栏入口数量恢复为 1');
 
   // ---------------------------------------------------------------
   step('附加', '素材改名、导出先攻、整场截图与剪贴板');
@@ -1663,31 +1709,36 @@ let browser = null;
   await page.setInputFiles('#file-token', path.join(ASSETS, 'token.png'));
   await page.waitForFunction(() => Object.values(__tmw.state.project.assets).some(a => a.kind === 'token'));
   const renameAssetId = await ev(() => Object.keys(__tmw.project().assets).find(k => __tmw.project().assets[k].kind === 'token'));
-  const renameItem = () => page.locator('#left .list-item[data-asset-id="' + renameAssetId + '"]');
+  const renameItem = () => assetRow(renameAssetId);
+  await openAssetLib();
   const renameText = await renameItem().innerText();
   check((await renameItem().locator('button:text-is("改名")').count()) === 1 && (await renameItem().locator('button:text-is("创建棋子")').count()) === 1 && (await renameItem().locator('button:text-is("删除")').count()) === 1,
-    '每条素材旁都有“改名”“创建棋子”“删除”三个按钮');
-  check(renameText.includes('改名') && !renameText.includes('128×128') && (await renameItem().locator('.name').getAttribute('title')) === 'token（128×128 像素）',
-    '素材尺寸不再占列表空间，改为名称悬浮提示：' + await renameItem().locator('.name').getAttribute('title'));
+    '素材库弹出界面里每条素材旁都有“创建棋子”“改名”“删除”三个按钮');
+  check(renameText.includes('改名') && renameText.includes('128×128 像素') && (await renameItem().locator('.name').getAttribute('title')) === 'token（128×128 像素）',
+    '弹窗空间更大：素材尺寸显示为缩略图旁的可见小字，同时保留名称悬浮提示：' + await renameItem().locator('.name').getAttribute('title'));
   await renameItem().locator('button:text-is("改名")').click();
-  const renameModal = page.locator('#modal-root .modal');
+  const renameModal = page.locator('#modal-root .modal:not(.asset-library-modal)').last();
   await renameModal.waitFor({ state: 'visible' });
   check((await renameModal.locator('.modal-head > span').innerText()) === '重命名素材' && (await renameModal.locator('input[type=text]').inputValue()) === 'token', '点击“改名”弹出重命名对话框并带出原名称');
   await renameModal.locator('input[type=text]').fill('兽人图腾');
   await renameModal.locator('.modal-foot button:text-is("确定")').click();
   await page.waitForFunction(id => __tmw.project().assets[id].name === '兽人图腾', renameAssetId);
+  await page.waitForFunction(id => { const n = document.querySelector('#asset-library .asset-row[data-asset-id="' + id + '"] .name'); return !!n && n.textContent === '兽人图腾'; }, renameAssetId);
   check((await renameItem().locator('.name').innerText()) === '兽人图腾' && (await renameItem().locator('.name').getAttribute('title')) === '兽人图腾（128×128 像素）' && (await ev(() => __tmw.History.undoLabel())) === '重命名素材',
-    '素材已改名，悬浮提示同步更新，并记为一步“重命名素材”历史');
+    '素材已改名，改名对话框关闭后素材库弹窗保持打开并原地刷新名称与悬浮提示，记为一步“重命名素材”历史');
   await renameItem().locator('button:text-is("创建棋子")').click();
   st = await state();
   check(st.tokens.length === 1 && st.tokens[0].name === '兽人图腾' && st.tokens[0].assetId === renameAssetId, '改名后再创建棋子使用新的素材名称');
   await renameItem().locator('button:text-is("改名")').click();
-  await page.waitForSelector('#modal-root .modal');
-  await page.locator('#modal-root .modal input[type=text]').fill('旧版图腾');
-  await page.locator('#modal-root .modal-foot button:text-is("确定")').click();
+  const renameModal2 = page.locator('#modal-root .modal:not(.asset-library-modal)').last();
+  await renameModal2.waitFor({ state: 'visible' });
+  await renameModal2.locator('input[type=text]').fill('旧版图腾');
+  await renameModal2.locator('.modal-foot button:text-is("确定")').click();
   await page.waitForFunction(id => __tmw.project().assets[id].name === '旧版图腾', renameAssetId);
+  await page.waitForFunction(id => { const n = document.querySelector('#asset-library .asset-row[data-asset-id="' + id + '"] .name'); return !!n && n.textContent === '旧版图腾'; }, renameAssetId);
   st = await state();
   check(st.tokens[0].name === '兽人图腾', '再次改名只改素材库名称，已创建棋子的名称保持不变：' + st.tokens[0].name);
+  await closeAssetLib();
   await page.click('#btn-undo');
   await frames();
   check((await ev(id => __tmw.project().assets[id].name, renameAssetId)) === '兽人图腾' && (await state()).tokens[0].name === '兽人图腾', '撤销改名后素材名称恢复，棋子名称不受影响');
@@ -1893,9 +1944,9 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
+  check(historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
     && expectedChangelog.length < 1100 && expectedChangelog.indexOf('【本次') < 0,
-    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，并包含 1.1.3 的拖动高度与列折叠');
+    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，并包含 1.1.3 的拖动高度、列折叠与素材库弹窗');
   const history112 = historyText.slice(historyText.indexOf('版本 1.1.2'), historyText.indexOf('版本 1.1.1'));
   check(history112.length > 0 && history112.length < 300 && history112.includes('血条') && history112.includes('缩写') && !history112.includes('字母基线') && !history112.includes('R×16%'),
     '1.1.2 的更新履历简化成一条摘要（' + history112.trim().length + ' 字符），只保留文字内移、血条和显隐阈值的要点');
@@ -2437,6 +2488,87 @@ let browser = null;
   if (finalDragState.tableH !== 232) finalDiff.push('tableH=' + finalDragState.tableH);
   check(finalDiff.length === 0,
     '拖动高度、键盘调整与展开 / 收起都是纯界面状态：不改棋子数据、选中、撤销 / 重做历史，法力 / 精神列的展开状态也保持' + (finalDiff.length ? '（' + finalDiff.join('，') + '）' : ''));
+
+  // ---------------------------------------------------------------
+  step('附加', '素材库弹窗：缩略图、名称筛选、大量素材滚动与弹窗内导入');
+  const libPrevProj = (await state()).projId;
+  await btn('#left', '新建工程').click();
+  await page.waitForFunction(id => __tmw.state.project.id !== id, libPrevProj, { timeout: 8000 });
+  await page.waitForTimeout(150);
+  const libSection = page.locator('#left .section:has(#btn-open-assets)');
+  const emptySectionH = await libSection.evaluate(el => el.getBoundingClientRect().height);
+  check((await page.locator('#left #btn-open-assets').innerText()) === '素材库（0）' && /还没有棋子图片/.test(await libSection.locator('.empty-note').innerText())
+    && (await libSection.locator('button:text-is("纯色指示物")').count()) === 1 && (await libSection.locator('button:text-is("导入棋子图片")').count()) === 1,
+    '新工程的“棋子与素材”只占固定的一小块：标题旁是“素材库（0）”入口，下方两个快捷按钮始终可用');
+  await openAssetLib();
+  check((await page.locator('#asset-library .asset-row').count()) === 0 && /还没有棋子图片素材/.test(await page.locator('#asset-library .asset-empty').innerText())
+    && (await page.locator('#asset-library #btn-asset-import').count()) === 1,
+    '没有素材时打开素材库显示空状态和“导入图片”按钮');
+  await page.setInputFiles('#file-token', path.join(ASSETS, 'token.png'));
+  await page.waitForFunction(() => document.querySelectorAll('#asset-library .asset-row').length === 1);
+  check((await assetLib().count()) === 1 && (await page.locator('#asset-library .asset-row').count()) === 1 && (await page.locator('#left #btn-open-assets').innerText()) === '素材库（1）',
+    '素材库弹窗开着时导入图片，弹窗不关闭并原地出现新素材，侧栏入口数量同步变为“素材库（1）”');
+  // 再导入 9 张同样的图片（共 10 张素材），用来验证大量素材时弹窗内部滚动而侧栏不增长
+  for (let i = 2; i <= 10; i++) {
+    await page.setInputFiles('#file-token', path.join(ASSETS, 'token.png'));
+    await page.waitForFunction(n => document.querySelectorAll('#asset-library .asset-row').length === n, i, { timeout: 5000 });
+  }
+  const libIds = await ev(() => Object.keys(__tmw.project().assets).filter(k => __tmw.project().assets[k].kind === 'token'));
+  const libNames = ['兽人图腾', 'Goblin 头像', '法师肖像', '精灵射手', '矮人战士', '石像鬼', '骷髅兵', '宝箱怪', '巨龙', '史莱姆'];
+  await ev(names => {
+    const A = __tmw, p = A.project();
+    const ids = Object.keys(p.assets).filter(k => p.assets[k].kind === 'token');
+    ids.forEach((id, i) => A.actions.renameAsset(id, names[i]));
+    A.UI.refreshAssetLibrary();
+  }, libNames);
+  await page.waitForFunction(() => document.querySelector('#asset-library .asset-row .name') && document.querySelector('#asset-library .asset-row .name').textContent === '兽人图腾');
+  const libAfterMany = await ev(() => {
+    const lib = document.getElementById('asset-library'), box = lib.querySelector('.asset-list-box'), rows = Array.from(lib.querySelectorAll('.asset-row'));
+    return {
+      rows: rows.length, names: rows.map(r => r.querySelector('.name').textContent),
+      allThumbs: rows.every(r => { const img = r.querySelector('img.asset-thumb'); return !!img && img.complete && img.naturalWidth === 128 && img.naturalHeight === 128 && img.getBoundingClientRect().width >= 48; }),
+      overflowY: getComputedStyle(box).overflowY, scrollH: box.scrollHeight, clientH: box.clientHeight,
+      count: lib.querySelector('.asset-count').textContent,
+      sectionH: document.querySelector('#left .section:has(#btn-open-assets)').getBoundingClientRect().height,
+      sectionLists: document.querySelectorAll('#left .section:has(#btn-open-assets) .list').length,
+      leftScroll: document.getElementById('left').scrollHeight, leftClient: document.getElementById('left').clientHeight
+    };
+  });
+  check(libAfterMany.rows === 10 && libAfterMany.allThumbs && libAfterMany.count === '共 10 个素材',
+    '10 条素材全部带可用的真实缩略图，弹窗计数显示“共 10 个素材”');
+  check(libAfterMany.overflowY === 'auto' && libAfterMany.scrollH > libAfterMany.clientH + 50 && libAfterMany.clientH <= 521,
+    '素材很多时在弹窗的素材列表内部滚动（内容高 ' + Math.round(libAfterMany.scrollH) + 'px，可视高 ' + Math.round(libAfterMany.clientH) + 'px），不撑高弹窗');
+  check(libAfterMany.sectionLists === 0 && libAfterMany.sectionH <= emptySectionH + 1 && libAfterMany.sectionH < 100,
+    '侧栏“棋子与素材”不随素材数量增长：10 条素材时栏目高 ' + Math.round(libAfterMany.sectionH) + 'px（空素材时 ' + Math.round(emptySectionH) + 'px），侧栏里没有任何素材行');
+  // 名称筛选：中文、英文大小写不敏感、无匹配、清空恢复
+  const libFilter = page.locator('#asset-filter');
+  await libFilter.fill('兽人');
+  let libFiltered = await ev(() => ({ names: Array.from(document.querySelectorAll('#asset-library .asset-row .name')).map(n => n.textContent), count: document.querySelector('#asset-library .asset-count').textContent, focused: document.activeElement && document.activeElement.id }));
+  check(libFiltered.names.join('|') === '兽人图腾' && libFiltered.count === '筛选：显示 1 / 10 个素材' && libFiltered.focused === 'asset-filter',
+    '按名称筛选：输入“兽人”只显示“兽人图腾”，计数变为“显示 1 / 10 个素材”，筛选框保持焦点');
+  await libFilter.fill('GOBLIN');
+  libFiltered = await ev(() => Array.from(document.querySelectorAll('#asset-library .asset-row .name')).map(n => n.textContent));
+  check(libFiltered.join('|') === 'Goblin 头像', '名称筛选不区分英文大小写：输入 GOBLIN 匹配“Goblin 头像”');
+  await libFilter.fill('不存在的素材');
+  libFiltered = await ev(() => ({ rows: document.querySelectorAll('#asset-library .asset-row').length, empty: document.querySelector('#asset-library .asset-empty').textContent, count: document.querySelector('#asset-library .asset-count').textContent }));
+  check(libFiltered.rows === 0 && libFiltered.empty.includes('不存在的素材') && libFiltered.count === '筛选：显示 0 / 10 个素材',
+    '筛选没有匹配项时显示明确的无匹配提示与 0 / 10 计数');
+  await libFilter.fill('');
+  check((await page.locator('#asset-library .asset-row').count()) === 10, '清空筛选框后 10 条素材全部恢复显示');
+  // 筛选状态下直接创建棋子
+  await libFilter.fill('兽人');
+  await page.locator('#asset-library .asset-row button:text-is("创建棋子")').click();
+  st = await state();
+  const libToken = st.tokens[0];
+  const libTargetId = await ev(name => Object.keys(__tmw.project().assets).find(k => __tmw.project().assets[k].name === name), '兽人图腾');
+  check(st.tokens.length === 1 && libToken.name === '兽人图腾' && libToken.assetId === libTargetId && (await assetLib().count()) === 1 && (await page.locator('#asset-library .asset-row').count()) === 1,
+    '在筛选结果里点“创建棋子”会用对应素材在当前场景创建图片棋子，筛选条件与弹窗保持不变');
+  await page.screenshot({ path: path.join(SHOTS, '17-asset-library.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#asset-library'));
+  await frames();
+  check((await assetLib().count()) === 0 && (await page.locator('#left #btn-open-assets').innerText()) === '素材库（10）' && (await state()).tokens.length === 1,
+    'Esc 关闭素材库弹窗后回到侧栏，入口仍显示“素材库（10）”，刚创建的棋子保留');
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

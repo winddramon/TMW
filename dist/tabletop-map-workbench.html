@@ -101,6 +101,23 @@ textarea { resize: vertical; min-height: 46px; }
 .tpl-params .field { flex: 1; }
 .empty-note { color: var(--muted); font-size: 12px; padding: 4px 0; }
 
+/* 素材库弹窗：侧栏只保留快捷按钮和入口，素材缩略图 / 筛选 / 管理都在这里。 */
+.asset-library { display: flex; flex-direction: column; gap: 10px; }
+.asset-toolbar { display: flex; align-items: center; gap: 8px; }
+.asset-toolbar .asset-filter { flex: 1; min-width: 0; }
+.asset-count { align-self: flex-start; }
+.asset-list-box { max-height: min(56vh, 520px); overflow-y: auto; padding-right: 2px; }
+.asset-list { gap: 6px; }
+.asset-list .asset-row { align-items: center; gap: 10px; padding: 7px 9px; }
+.asset-thumb { flex: 0 0 54px; width: 54px; height: 54px; object-fit: contain; padding: 2px; background: #0d0f14; border: 1px solid var(--border); border-radius: 5px; }
+.asset-row .asset-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.asset-row .asset-info .name { flex: none; font-weight: 600; color: var(--text); cursor: default; }
+.asset-row .asset-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.asset-row .asset-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.asset-row .asset-delete { color: #ffb4ae; }
+.asset-row .asset-delete:hover:not(:disabled) { background: #5a2320; border-color: #7d322d; color: #ffd7d4; }
+.asset-row .asset-empty, .asset-list-box > .asset-empty { padding: 22px 8px; text-align: center; line-height: 1.7; }
+
 /* 形状库：一级菜单 + 弹出式二级菜单 */
 .shape-menu { display: flex; flex-direction: column; gap: 4px; }
 .shape-menu-btn { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; background: var(--panel-2); border: 1px solid transparent; border-radius: 5px; }
@@ -273,7 +290,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.1.3","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 棋子数据表高度可上下拖动，方便查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需要时手动展开。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写始终显示；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.1.3","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 棋子数据表高度可上下拖动，方便查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需要时手动展开。\n· “棋子与素材”改为素材库弹窗：侧栏保留快捷按钮与素材数量，弹窗内可看缩略图、按名称筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写始终显示；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -4327,7 +4344,7 @@ Actions.importTokenAsset = async function (file) {
   catch (err) { UI.toast('图片导入失败：' + err.message, 'error'); return null; }
   History.tx('导入棋子图片').set(['assets', asset.id], asset).commit();
   App.changed();
-  UI.toast('已导入棋子图片“' + asset.name + '”，点击“创建棋子”即可使用', 'ok');
+  UI.toast('已导入棋子图片“' + asset.name + '”，在“素材库”里即可创建棋子', 'ok');
   return asset;
 };
 Actions.setTokenImage = async function (tokenId, file) {
@@ -5670,7 +5687,10 @@ UI.init = function () {
   $('btn-screenshot').addEventListener('click', function () { UI.copyScreenshot(); });
   $('btn-version').addEventListener('click', function () { UI.openChangelog(); });
   $('file-map').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.setMap(f); });
-  $('file-token').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.importTokenAsset(f); });
+  $('file-token').addEventListener('change', function (ev) {
+    const f = ev.target.files[0]; ev.target.value = '';
+    if (f) Actions.importTokenAsset(f).then(function (asset) { if (asset) UI.refreshAssetLibrary(); });
+  });
   $('file-token-image').addEventListener('change', function (ev) {
     const f = ev.target.files[0]; ev.target.value = '';
     const id = App.state.ui.tokenImageTarget; App.state.ui.tokenImageTarget = null;
@@ -5955,16 +5975,14 @@ UI.renderLeft = function () {
       shapeMenuBtn('terrain', '地形', Textures.defs.length))));
 
   const tokenAssets = Object.keys(p.assets).map(function (k) { return p.assets[k]; }).filter(function (a) { return a.kind === 'token'; });
-  els.push(section('棋子与素材', null,
+  // 素材库不直接铺在侧栏里：侧栏只保留高频快捷按钮与“素材库（N）”入口，
+  // 图片素材的缩略图、筛选、创建棋子、改名、删除都在弹出式素材库中完成。
+  els.push(section('棋子与素材', [
+    btn('素材库（' + tokenAssets.length + '）', function () { UI.openAssetLibrary(); }, {id:'btn-open-assets', cls:'small', title:'打开素材库：查看缩略图、创建棋子、改名或删除', attrs:{'aria-haspopup':'dialog'}})
+  ],
     row(btn('纯色指示物', function () { Actions.addPlainToken(); }, {cls:'primary'}), btn('导入棋子图片', function () { $('file-token').click(); })),
     tokenAssets.length
-      ? h('ul', {class:'list'}, tokenAssets.map(function (a) {
-        return h('li', {class:'list-item', 'data-asset-id': a.id},
-          h('span', {class:'name', title: a.name + '（' + a.w + '×' + a.h + ' 像素）'}, a.name),
-          btn('改名', function () { UI.renameAsset(a.id); }, {cls:'small', title:'重命名素材'}),
-          btn('创建棋子', function () { Actions.addImageToken(a.id); }, {cls:'small'}),
-          iconBtn('删除', '删除素材（可撤销）', function () { Actions.deleteAsset(a.id); }, 'danger'));
-      }))
+      ? null
       : h('div', {class:'empty-note'}, '还没有棋子图片。导入后可重复创建带图片的棋子。')
   ));
 
@@ -5981,6 +5999,77 @@ UI.renderLeft = function () {
 
   root.replaceChildren.apply(root, els);
   UI.renderShapeMenu();
+};
+
+// ---------- 素材库弹窗 ----------
+// 当前工程的所有棋子图片素材（kind === 'token'）集中在这里：缩略图、名称 / 尺寸、按名称筛选。
+// 每条素材可创建棋子、改名、删除，全部复用 Actions，数据、历史和撤销规则不变；
+// 改名 / 删除 / 导入后原地刷新弹窗列表，不关闭弹窗。素材库只是界面，不写工程。
+UI._assetLib = null;
+UI.assetLibraryOpen = function () { return !!(UI._assetLib && UI._assetLib.root.isConnected); };
+UI.refreshAssetLibrary = function () { if (UI.assetLibraryOpen()) UI._assetLib.refresh(); };
+UI.openAssetLibrary = function () {
+  if (UI.assetLibraryOpen()) {
+    const input = $('asset-filter');
+    if (input) input.focus();
+    return UI._assetLib.handle;
+  }
+  let query = '';
+  const tokenAssets = function () {
+    const p = App.project();
+    if (!p) return [];
+    return Object.keys(p.assets).map(function (k) { return p.assets[k]; }).filter(function (a) { return a && a.kind === 'token'; });
+  };
+  const filter = h('input', {type:'text', id:'asset-filter', class:'asset-filter', placeholder:'按名称筛选素材…', 'aria-label':'按名称筛选素材', autocomplete:'off'});
+  const count = h('span', {class:'muted small-text asset-count', 'aria-live':'polite'});
+  const listBox = h('div', {class:'asset-list-box'});
+  const root = h('div', {class:'asset-library', id:'asset-library'},
+    h('div', {class:'asset-toolbar'},
+      filter,
+      btn('导入图片', function () { $('file-token').click(); }, {id:'btn-asset-import', cls:'small', title:'导入一张新的棋子图片素材'})
+    ),
+    count,
+    listBox
+  );
+  const refresh = function () {
+    if (!root.isConnected) return;
+    const all = tokenAssets();
+    const q = query.trim().toLowerCase();
+    const shown = q ? all.filter(function (a) { return String(a.name || '').toLowerCase().indexOf(q) >= 0; }) : all;
+    count.textContent = q ? ('筛选：显示 ' + shown.length + ' / ' + all.length + ' 个素材') : ('共 ' + all.length + ' 个素材');
+    if (!all.length) {
+      listBox.replaceChildren(h('div', {class:'asset-empty empty-note'}, '还没有棋子图片素材。点上方“导入图片”添加一张，导入后可以反复创建棋子。'));
+      return;
+    }
+    if (!shown.length) {
+      listBox.replaceChildren(h('div', {class:'asset-empty empty-note'}, '没有名称包含“' + query.trim() + '”的素材。'));
+      return;
+    }
+    listBox.replaceChildren(h('ul', {class:'list asset-list'}, shown.map(function (a) {
+      return h('li', {class:'list-item asset-row', 'data-asset-id': a.id},
+        h('img', {class:'asset-thumb', src: a.dataUrl, alt: a.name + ' 的缩略图', draggable:'false'}),
+        h('div', {class:'asset-info'},
+          h('div', {class:'name', title: a.name + '（' + a.w + '×' + a.h + ' 像素）'}, a.name),
+          h('div', {class:'asset-meta'}, a.w + '×' + a.h + ' 像素')),
+        h('div', {class:'asset-actions'},
+          btn('创建棋子', function () { Actions.addImageToken(a.id); }, {cls:'small primary', title:'在当前场景用这张素材创建一枚图片棋子'}),
+          btn('改名', function () { UI.renameAsset(a.id); }, {cls:'small', title:'重命名素材'}),
+          btn('删除', function () { Actions.deleteAsset(a.id).then(function () { UI.refreshAssetLibrary(); }); }, {cls:'small asset-delete', title:'删除素材（可撤销）'})
+        ));
+    })));
+  };
+  filter.addEventListener('input', function () { query = filter.value; refresh(); });
+  const handle = UI.modal({
+    title: '素材库', width: '640px', content: root,
+    actions: [{label:'关闭', kind:'primary'}],
+    onClose: function () { if (UI._assetLib && UI._assetLib.handle === handle) UI._assetLib = null; }
+  });
+  handle.box.classList.add('asset-library-modal');
+  handle.box.setAttribute('data-modal', 'assets');
+  UI._assetLib = { handle: handle, root: root, refresh: refresh, getQuery: function () { return query; } };
+  refresh();
+  setTimeout(function () { if (filter.isConnected) filter.focus(); }, 0);
+  return handle;
 };
 
 // ---------- 右侧面板：选中对象属性 / 场景设置 ----------
@@ -6598,9 +6687,12 @@ UI.exportInitiative = async function () {
 };
 UI.renameAsset = function (assetId) {
   const asset = App.project() && App.project().assets[assetId];
-  if (!asset || asset.kind !== 'token') return;
-  UI.prompt('素材名称', asset.name, {title:'重命名素材'}).then(function (name) {
-    if (name !== null) Actions.renameAsset(assetId, name);
+  if (!asset || asset.kind !== 'token') return Promise.resolve(false);
+  return UI.prompt('素材名称', asset.name, {title:'重命名素材'}).then(function (name) {
+    if (name === null) return false;
+    const changed = Actions.renameAsset(assetId, name);
+    UI.refreshAssetLibrary();
+    return changed;
   });
 };
 UI.copyPngToClipboard = async function (blob) {

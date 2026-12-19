@@ -68,7 +68,10 @@ UI.init = function () {
   $('btn-screenshot').addEventListener('click', function () { UI.copyScreenshot(); });
   $('btn-version').addEventListener('click', function () { UI.openChangelog(); });
   $('file-map').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.setMap(f); });
-  $('file-token').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.importTokenAsset(f); });
+  $('file-token').addEventListener('change', function (ev) {
+    const f = ev.target.files[0]; ev.target.value = '';
+    if (f) Actions.importTokenAsset(f).then(function (asset) { if (asset) UI.refreshAssetLibrary(); });
+  });
   $('file-token-image').addEventListener('change', function (ev) {
     const f = ev.target.files[0]; ev.target.value = '';
     const id = App.state.ui.tokenImageTarget; App.state.ui.tokenImageTarget = null;
@@ -353,16 +356,14 @@ UI.renderLeft = function () {
       shapeMenuBtn('terrain', '地形', Textures.defs.length))));
 
   const tokenAssets = Object.keys(p.assets).map(function (k) { return p.assets[k]; }).filter(function (a) { return a.kind === 'token'; });
-  els.push(section('棋子与素材', null,
+  // 素材库不直接铺在侧栏里：侧栏只保留高频快捷按钮与“素材库（N）”入口，
+  // 图片素材的缩略图、筛选、创建棋子、改名、删除都在弹出式素材库中完成。
+  els.push(section('棋子与素材', [
+    btn('素材库（' + tokenAssets.length + '）', function () { UI.openAssetLibrary(); }, {id:'btn-open-assets', cls:'small', title:'打开素材库：查看缩略图、创建棋子、改名或删除', attrs:{'aria-haspopup':'dialog'}})
+  ],
     row(btn('纯色指示物', function () { Actions.addPlainToken(); }, {cls:'primary'}), btn('导入棋子图片', function () { $('file-token').click(); })),
     tokenAssets.length
-      ? h('ul', {class:'list'}, tokenAssets.map(function (a) {
-        return h('li', {class:'list-item', 'data-asset-id': a.id},
-          h('span', {class:'name', title: a.name + '（' + a.w + '×' + a.h + ' 像素）'}, a.name),
-          btn('改名', function () { UI.renameAsset(a.id); }, {cls:'small', title:'重命名素材'}),
-          btn('创建棋子', function () { Actions.addImageToken(a.id); }, {cls:'small'}),
-          iconBtn('删除', '删除素材（可撤销）', function () { Actions.deleteAsset(a.id); }, 'danger'));
-      }))
+      ? null
       : h('div', {class:'empty-note'}, '还没有棋子图片。导入后可重复创建带图片的棋子。')
   ));
 
@@ -379,6 +380,77 @@ UI.renderLeft = function () {
 
   root.replaceChildren.apply(root, els);
   UI.renderShapeMenu();
+};
+
+// ---------- 素材库弹窗 ----------
+// 当前工程的所有棋子图片素材（kind === 'token'）集中在这里：缩略图、名称 / 尺寸、按名称筛选。
+// 每条素材可创建棋子、改名、删除，全部复用 Actions，数据、历史和撤销规则不变；
+// 改名 / 删除 / 导入后原地刷新弹窗列表，不关闭弹窗。素材库只是界面，不写工程。
+UI._assetLib = null;
+UI.assetLibraryOpen = function () { return !!(UI._assetLib && UI._assetLib.root.isConnected); };
+UI.refreshAssetLibrary = function () { if (UI.assetLibraryOpen()) UI._assetLib.refresh(); };
+UI.openAssetLibrary = function () {
+  if (UI.assetLibraryOpen()) {
+    const input = $('asset-filter');
+    if (input) input.focus();
+    return UI._assetLib.handle;
+  }
+  let query = '';
+  const tokenAssets = function () {
+    const p = App.project();
+    if (!p) return [];
+    return Object.keys(p.assets).map(function (k) { return p.assets[k]; }).filter(function (a) { return a && a.kind === 'token'; });
+  };
+  const filter = h('input', {type:'text', id:'asset-filter', class:'asset-filter', placeholder:'按名称筛选素材…', 'aria-label':'按名称筛选素材', autocomplete:'off'});
+  const count = h('span', {class:'muted small-text asset-count', 'aria-live':'polite'});
+  const listBox = h('div', {class:'asset-list-box'});
+  const root = h('div', {class:'asset-library', id:'asset-library'},
+    h('div', {class:'asset-toolbar'},
+      filter,
+      btn('导入图片', function () { $('file-token').click(); }, {id:'btn-asset-import', cls:'small', title:'导入一张新的棋子图片素材'})
+    ),
+    count,
+    listBox
+  );
+  const refresh = function () {
+    if (!root.isConnected) return;
+    const all = tokenAssets();
+    const q = query.trim().toLowerCase();
+    const shown = q ? all.filter(function (a) { return String(a.name || '').toLowerCase().indexOf(q) >= 0; }) : all;
+    count.textContent = q ? ('筛选：显示 ' + shown.length + ' / ' + all.length + ' 个素材') : ('共 ' + all.length + ' 个素材');
+    if (!all.length) {
+      listBox.replaceChildren(h('div', {class:'asset-empty empty-note'}, '还没有棋子图片素材。点上方“导入图片”添加一张，导入后可以反复创建棋子。'));
+      return;
+    }
+    if (!shown.length) {
+      listBox.replaceChildren(h('div', {class:'asset-empty empty-note'}, '没有名称包含“' + query.trim() + '”的素材。'));
+      return;
+    }
+    listBox.replaceChildren(h('ul', {class:'list asset-list'}, shown.map(function (a) {
+      return h('li', {class:'list-item asset-row', 'data-asset-id': a.id},
+        h('img', {class:'asset-thumb', src: a.dataUrl, alt: a.name + ' 的缩略图', draggable:'false'}),
+        h('div', {class:'asset-info'},
+          h('div', {class:'name', title: a.name + '（' + a.w + '×' + a.h + ' 像素）'}, a.name),
+          h('div', {class:'asset-meta'}, a.w + '×' + a.h + ' 像素')),
+        h('div', {class:'asset-actions'},
+          btn('创建棋子', function () { Actions.addImageToken(a.id); }, {cls:'small primary', title:'在当前场景用这张素材创建一枚图片棋子'}),
+          btn('改名', function () { UI.renameAsset(a.id); }, {cls:'small', title:'重命名素材'}),
+          btn('删除', function () { Actions.deleteAsset(a.id).then(function () { UI.refreshAssetLibrary(); }); }, {cls:'small asset-delete', title:'删除素材（可撤销）'})
+        ));
+    })));
+  };
+  filter.addEventListener('input', function () { query = filter.value; refresh(); });
+  const handle = UI.modal({
+    title: '素材库', width: '640px', content: root,
+    actions: [{label:'关闭', kind:'primary'}],
+    onClose: function () { if (UI._assetLib && UI._assetLib.handle === handle) UI._assetLib = null; }
+  });
+  handle.box.classList.add('asset-library-modal');
+  handle.box.setAttribute('data-modal', 'assets');
+  UI._assetLib = { handle: handle, root: root, refresh: refresh, getQuery: function () { return query; } };
+  refresh();
+  setTimeout(function () { if (filter.isConnected) filter.focus(); }, 0);
+  return handle;
 };
 
 // ---------- 右侧面板：选中对象属性 / 场景设置 ----------
@@ -996,9 +1068,12 @@ UI.exportInitiative = async function () {
 };
 UI.renameAsset = function (assetId) {
   const asset = App.project() && App.project().assets[assetId];
-  if (!asset || asset.kind !== 'token') return;
-  UI.prompt('素材名称', asset.name, {title:'重命名素材'}).then(function (name) {
-    if (name !== null) Actions.renameAsset(assetId, name);
+  if (!asset || asset.kind !== 'token') return Promise.resolve(false);
+  return UI.prompt('素材名称', asset.name, {title:'重命名素材'}).then(function (name) {
+    if (name === null) return false;
+    const changed = Actions.renameAsset(assetId, name);
+    UI.refreshAssetLibrary();
+    return changed;
   });
 };
 UI.copyPngToClipboard = async function (blob) {
