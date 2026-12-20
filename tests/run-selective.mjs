@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 条件验收执行器：按 git 改动（或显式 --files）选择要跑的套件。
 //
-//   node tests/run-selective.mjs --all                 全量 985 项（六个默认套件）
+//   node tests/run-selective.mjs --all                 全量 999 项（六个默认套件）
 //   node tests/run-selective.mjs --changed             按工作区相对 HEAD 的改动选择套件
 //   node tests/run-selective.mjs --changed --base HEAD~1   按相对某个提交的改动选择
 //   node tests/run-selective.mjs --changed --render    同时生成可选视觉快照（tests/tmp/visual/）
@@ -22,13 +22,13 @@ const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(TESTS_DIR);
 
 const SUITES = {
-  acceptance: { file: 'tests/acceptance.js', label: '验收主流程与附加验收（560 项）' },
+  acceptance: { file: 'tests/acceptance.js', label: '验收主流程与附加验收（574 项）' },
   selection: { file: 'tests/selection.js', label: '框选 / 多选 / 剪贴板 / 锁定 / 快捷键 / 截图裁剪（121 项）' },
   distance: { file: 'tests/distance.js', label: '测距指标与距离图（53 项）' },
   'token-text': { file: 'tests/token-text.js', label: '棋子内移文字 / 血条 / 阈值 / 截图（51 项）' },
   hit: { file: 'tests/hit.js', label: '命中判定 / HIT! · MISS / 回避 / 角色卡最终数值（98 项）' },
   damage: { file: 'tests/damage.js', label: '伤害判定 / -N · ZERO / 九项抗性与全抗读取（102 项）' },
-  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 985 项）' },
+  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 999 项）' },
 };
 const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit', 'damage'];
 const ALL = ORDER.slice();
@@ -76,7 +76,7 @@ function usage() {
   return [
     '用法：node tests/run-selective.mjs <--all | --changed> [选项]',
     '',
-    '  --all                 运行六个默认套件（985 项）',
+    '  --all                 运行六个默认套件（999 项）',
     '  --changed             按 git 改动选择套件；默认比较工作区与 HEAD（含未跟踪文件）',
     '  --base <ref>          与 --changed 搭配，比较工作区相对 <ref> 的改动',
     '  --files <a,b,...>     不查 git，直接按给定改动文件列表选择（隐含 --changed）',

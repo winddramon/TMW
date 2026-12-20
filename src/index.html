@@ -16,8 +16,7 @@
       <button type="button" class="tool-btn" data-tool="shape">形状</button>
       <button type="button" class="tool-btn" data-tool="terrain">地形</button>
       <button type="button" class="tool-btn" data-tool="fog">迷雾</button>
-      <button type="button" class="tool-btn" data-tool="measure">测量</button>
-      <button type="button" class="tool-btn" data-tool="ping">指示</button>
+      <button type="button" class="tool-btn tool-menu-btn" data-menu="indicate" aria-haspopup="menu" aria-expanded="false" aria-controls="tool-submenu" title="指示工具：测量 / 位置指示">指示</button>
       <button type="button" class="tool-btn" data-tool="hit">命中</button>
       <button type="button" class="tool-btn" data-tool="damage">伤害</button>
     </div>
@@ -69,6 +68,7 @@
 <div id="modal-root"></div>
 <div id="menu-root"></div>
 <div id="submenu-root"></div>
+<div id="tool-menu-root"></div>
 <div id="toast-root"></div>
 <input type="file" id="file-map" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-token" accept="image/png,image/jpeg,image/webp" hidden>

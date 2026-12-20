@@ -33,6 +33,10 @@ button { cursor: pointer; }
 .btn.small { padding: 3px 7px; font-size: 12px; }
 .btn.active { background: var(--accent); border-color: var(--accent); color: #06101f; font-weight: 600; }
 .tool-btn.active { background: var(--accent); border-color: var(--accent); color: #06101f; font-weight: 600; }
+.tool-menu-btn { display: inline-flex; align-items: center; gap: 5px; }
+.tool-menu-btn::after { content: ""; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; opacity: .75; }
+.tool-menu-btn[aria-expanded="true"]::after { transform: rotate(180deg); }
+.tool-menu-btn[aria-expanded="true"]:not(.active) { border-color: var(--accent); background: #253650; }
 .zoom-label { min-width: 48px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .save-status { min-width: 110px; text-align: center; font-size: 12px; color: var(--muted); padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; white-space: nowrap; }
@@ -152,6 +156,14 @@ textarea { resize: vertical; min-height: 46px; }
 .shape-submenu .tpl-head { gap: 4px; }
 .shape-submenu .icon-btn { padding: 1px 4px; }
 .shape-submenu .tpl-item:last-child { margin-bottom: 0; }
+
+/* 顶栏工具子菜单：“指示”下的“测量 / 指示”等工具项。 */
+.tool-submenu { position: fixed; z-index: 1050; min-width: 132px; padding: 4px; display: flex; flex-direction: column; gap: 2px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.tool-subitem { display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: left; white-space: nowrap; padding: 6px 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); }
+.tool-subitem:hover:not(:disabled):not(.active) { background: var(--panel-3); }
+.tool-subitem.active { background: var(--accent); border-color: var(--accent); color: #06101f; font-weight: 600; }
+.tool-subitem.active::after { content: "✓"; margin-left: 12px; font-size: 12px; }
+.tool-subitem:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 
 /* 纹理色板：地形库和地形面板 */
 .tex-group { margin: 8px 0 4px; font-size: 12px; color: var(--muted); }

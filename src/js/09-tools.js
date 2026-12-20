@@ -2,8 +2,14 @@
 // 新增工具只需调用 Tools.register({...})，不需要改动画布事件分发和渲染层。
 const Tools = App.Tools = { defs: {}, currentId: 'select', state: {} };
 
+// 顶栏工具子菜单：入口按钮显示菜单名；组内工具（带 menu 字段）不各自占一个顶栏按钮，只在下拉子菜单里选择。
+Tools.menus = {
+  indicate: { label: '指示', tools: ['measure', 'ping'] }
+};
+
 Tools.register = function (def) {
   Tools.defs[def.id] = def;
+  if (def.menu) return;   // 收进子菜单的工具由子菜单渲染入口
   // 内置工具的按钮写在页面里；扩展工具在登记时自动补一个工具栏按钮
   const box = document.getElementById('tool-buttons');
   if (box && def.label && !box.querySelector('.tool-btn[data-tool="' + def.id + '"]')) {
@@ -308,7 +314,7 @@ Tools.measureText = function (m, g) {
 };
 
 Tools.register({
-  id: 'measure', label: '测量', cursor: 'crosshair', layer: 'aux',
+  id: 'measure', label: '测量', cursor: 'crosshair', layer: 'aux', menu: 'indicate',
   hint: '按住拖动测直线距离，并按起点、终点所在格子显示直角距离与棋盘距离；测量线只是临时显示。',
   enter: function () { Tools.state = { m: null }; },
   exit: function () { Tools.state = {}; Render.requestDraw(); },
@@ -342,7 +348,7 @@ Tools.register({
 });
 
 Tools.register({
-  id: 'ping', label: '指示', cursor: 'crosshair',
+  id: 'ping', label: '指示', cursor: 'crosshair', menu: 'indicate',
   hint: '点击地图添加短暂的位置高亮，方便直播时指示目标。',
   down: function (p) { App.addPing(p.mx, p.my); }
 });

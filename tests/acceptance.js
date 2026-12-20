@@ -74,7 +74,15 @@ let browser = null;
     await page.mouse.up();
   };
   const fogCell = (cx, cy) => ev(([cx, cy]) => { const fg = __tmw.scene().fog; return fg.cells[cy * fg.cols + cx]; }, [cx, cy]);
-  const tool = (id) => page.click('#tool-buttons .tool-btn[data-tool="' + id + '"]');
+  // “测量 / 指示”收在顶栏“指示”子菜单里：先点入口展开，再点菜单项；其它工具仍是顶栏独立按钮。
+  const tool = async (id) => {
+    if (id === 'measure' || id === 'ping') {
+      await page.click('#tool-buttons .tool-menu-btn[data-menu="indicate"]');
+      await page.click('#tool-menu-root .tool-submenu .tool-subitem[data-tool="' + id + '"]');
+    } else {
+      await page.click('#tool-buttons .tool-btn[data-tool="' + id + '"]');
+    }
+  };
   const curTool = () => ev(() => __tmw.Tools.currentId);
   // 形状库：一级按钮在左侧面板，点击后弹出二级菜单；tplItem 定位二级菜单里的某个形状
   const shapeMenuBtn = (group) => page.locator('#left .shape-menu-btn[data-group="' + group + '"]');
@@ -421,19 +429,59 @@ let browser = null;
 
   // ---------------------------------------------------------------
   step(12, '测量一段地图距离');
+  // 1.2.1：“测量”和“指示”合并到顶栏“指示”子菜单
+  const indicateBtn = page.locator('#tool-buttons .tool-menu-btn[data-menu="indicate"]');
+  const topToolInfo = await ev(() => ({
+    labels: Array.from(document.querySelectorAll('#tool-buttons .tool-btn')).map(b => b.innerText.trim()),
+    menuCount: document.querySelectorAll('#tool-buttons .tool-menu-btn').length,
+    menu: (() => { const b = document.querySelector('#tool-buttons .tool-menu-btn'); return b && { id: b.dataset.menu, haspopup: b.getAttribute('aria-haspopup'), expanded: b.getAttribute('aria-expanded') }; })(),
+    direct: ['measure', 'ping'].map(id => document.querySelectorAll('#tool-buttons .tool-btn[data-tool="' + id + '"]').length),
+    submenus: document.querySelectorAll('.tool-submenu').length
+  }));
+  check(topToolInfo.labels.join('|') === '选择|移动|形状|地形|迷雾|指示|命中|伤害' && topToolInfo.menuCount === 1 && topToolInfo.menu.id === 'indicate' && topToolInfo.menu.haspopup === 'menu' && topToolInfo.menu.expanded === 'false',
+    '顶栏工具为选择、移动、形状、地形、迷雾、指示、命中、伤害；“指示”是一个带下拉菜单的入口：' + topToolInfo.labels.join('、'));
+  check(topToolInfo.direct.join(',') === '0,0' && topToolInfo.submenus === 0, '“测量”和“指示”不再各自占用顶栏按钮，子菜单默认收起');
+  await indicateBtn.click();
+  const indicateOpen = await ev(() => {
+    const m = document.querySelector('#tool-menu-root .tool-submenu'), b = document.querySelector('#tool-buttons .tool-menu-btn');
+    const r = m && m.getBoundingClientRect(), br = b.getBoundingClientRect();
+    return { box: !!m, role: m && m.getAttribute('role'), label: m && m.getAttribute('aria-label'),
+      items: m ? Array.from(m.querySelectorAll('.tool-subitem')).map(x => ({ id: x.dataset.tool, text: x.innerText.trim(), role: x.getAttribute('role'), active: x.classList.contains('active') })) : [],
+      expanded: b.getAttribute('aria-expanded'), below: !!r && r.top >= br.bottom - 0.5,
+      inView: !!r && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight };
+  });
+  check(indicateOpen.box && indicateOpen.role === 'menu' && indicateOpen.items.map(x => x.id).join('|') === 'measure|ping' && indicateOpen.items.map(x => x.text).join('|') === '测量|指示' && indicateOpen.items.every(x => x.role === 'menuitem' && !x.active),
+    '点击“指示”展开子菜单，其中依次提供“测量”和“指示”两个工具项');
+  check(indicateOpen.expanded === 'true' && indicateOpen.below && indicateOpen.inView, '子菜单默认展开在“指示”入口正下方并完整落在窗口内');
+  await page.keyboard.press('Escape');
+  const indicateEsc = await ev(() => ({ count: document.querySelectorAll('.tool-submenu').length, expanded: document.querySelector('#tool-buttons .tool-menu-btn').getAttribute('aria-expanded'), tool: __tmw.Tools.currentId }));
+  check(indicateEsc.count === 0 && indicateEsc.expanded === 'false' && indicateEsc.tool === 'select', '按 Esc 只收起工具子菜单，不改变当前工具');
+  await indicateBtn.click();
+  await page.click('#statusbar');
+  check((await ev(() => document.querySelectorAll('.tool-submenu').length)) === 0 && (await indicateBtn.getAttribute('aria-expanded')) === 'false', '点击菜单以外区域收起工具子菜单');
   undo0 = (await state()).undo;
   await tool('measure');
+  const afterPickMeasure = await ev(() => ({ tool: __tmw.Tools.currentId, menu: document.querySelectorAll('.tool-submenu').length, active: document.querySelector('#tool-buttons .tool-menu-btn').classList.contains('active'), status: document.getElementById('status-tool').innerText, buttons: Array.from(document.querySelectorAll('#tool-options button')).map(b => b.innerText) }));
+  check(afterPickMeasure.tool === 'measure' && afterPickMeasure.menu === 0 && afterPickMeasure.active && afterPickMeasure.status === '工具：测量' && afterPickMeasure.buttons.includes('清除测量线') && afterPickMeasure.buttons.includes('退出测量工具'),
+    '从子菜单选择“测量”后进入测距工具：菜单收起、入口高亮、第二行仍是测量工具说明与选项');
   await dragMap(64, 64, 256, 256);
   let m = await ev(() => __tmw.Tools.state.m);
   check(m && Math.abs(m.x1 - m.x0 - 192) < 0.01 && Math.abs(m.y1 - m.y0 - 192) < 0.01, '测量线从 (64,64) 到 (256,256)');
   check((await state()).undo === undo0, '测量不修改场景数据、不进入历史');
   await shot('12-measure.png');
-  await tool('measure');
-  check(await curTool() === 'select' && (await ev(() => __tmw.Tools.state.m)) === undefined, '通过工具栏按钮退出测量工具');
+  await indicateBtn.click();
+  const indicateActiveSub = await ev(() => Array.from(document.querySelectorAll('#tool-menu-root .tool-subitem')).map(x => ({ id: x.dataset.tool, active: x.classList.contains('active'), current: x.getAttribute('aria-current') })));
+  check(indicateActiveSub[0].active && indicateActiveSub[0].current === 'true' && !indicateActiveSub[1].active, '重新展开子菜单时，当前子工具“测量”显示为激活状态');
+  await page.click('#tool-menu-root .tool-subitem[data-tool="measure"]');
+  check(await curTool() === 'select' && (await ev(() => __tmw.Tools.state.m)) === undefined, '再次选择当前子工具“测量”退出测距，返回选择工具');
+  check((await indicateBtn.getAttribute('aria-expanded')) === 'false' && !(await ev(() => document.querySelector('#tool-buttons .tool-menu-btn').classList.contains('active'))), '退出子工具后菜单收起，入口不再高亮');
   await tool('ping');
+  const afterPickPing = await ev(() => ({ tool: __tmw.Tools.currentId, status: document.getElementById('status-tool').innerText, buttons: Array.from(document.querySelectorAll('#tool-options button')).map(b => b.innerText), active: document.querySelector('#tool-buttons .tool-menu-btn').classList.contains('active') }));
+  check(afterPickPing.tool === 'ping' && afterPickPing.status === '工具：指示' && afterPickPing.buttons.includes('退出指示工具') && afterPickPing.active, '从同一子菜单选择“指示”后进入位置指示工具，入口同样高亮');
   await clickMap(640, 480);
   check((await ev(() => __tmw.pings.length)) === 1, '位置指示已添加');
   await tool('ping');
+  check(await curTool() === 'select', '再次选择当前子工具“指示”返回选择工具');
   await page.waitForTimeout(2500);
   check((await ev(() => __tmw.pings.length)) === 0, '位置指示约 2 秒后自动消失');
 
@@ -1948,7 +1996,7 @@ let browser = null;
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.2.0' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(expectedVersion === '1.2.1' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));
@@ -1961,9 +2009,9 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.2.0') && historyText.includes('命中') && historyText.includes('HIT! / MISS') && historyText.includes('回避') && historyText.includes('“伤害”工具') && historyText.includes('ZERO') && historyText.includes('“抗性”组') && historyText.includes('全抗') && historyText.includes('版本 1.1.4') && historyText.includes('共享卡库') && historyText.includes('角色卡库') && historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
-    && expectedChangelog.length < 1550 && expectedChangelog.indexOf('【本次') < 0,
-    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，包含 1.2.0 的命中、伤害判定、抗性、回避与数值表达式说明');
+  check(historyText.includes('版本 1.2.1') && historyText.includes('子菜单') && historyText.includes('黑色描边') && historyText.includes('版本 1.2.0') && historyText.includes('命中') && historyText.includes('HIT! / MISS') && historyText.includes('回避') && historyText.includes('“伤害”工具') && historyText.includes('ZERO') && historyText.includes('“抗性”组') && historyText.includes('全抗') && historyText.includes('版本 1.1.4') && historyText.includes('共享卡库') && historyText.includes('角色卡库') && historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
+    && expectedChangelog.length < 1700 && expectedChangelog.indexOf('【本次') < 0,
+    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，包含 1.2.1 的指示子菜单与去除棋子黑边，以及 1.2.0 的命中、伤害判定、抗性、回避与数值表达式说明');
   const history114 = historyText.slice(historyText.indexOf('版本 1.1.4'), historyText.indexOf('版本 1.1.3'));
   check(history114.length > 0 && history114.length < 260 && history114.includes('共享卡库') && history114.includes('角色卡库'), '1.1.4 的更新履历保持简略（' + history114.trim().length + ' 字符），只写共享卡库与角色卡库弹窗的要点');
   const history112 = historyText.slice(historyText.indexOf('版本 1.1.2'), historyText.indexOf('版本 1.1.1'));
@@ -2873,6 +2921,35 @@ let browser = null;
   check(migratedReload.name === '旧版重复角色卡迁移' && migratedReload.version === 2 && migratedReload.cards === 2 && migratedReload.legacyLeft === false && migratedReload.bound === 4
     && (await page.locator('#left #btn-open-cards').innerText()) === '角色卡库（2）',
     '迁移后的 v2 工程刷新仍保持 2 张共享卡与 4 个有效引用，不会重复迁移或回退为旧结构');
+
+  // ---------------------------------------------------------------
+  // 1.2.1：棋子边缘只描设置的边缘颜色，内外都不再衬黑边
+  const outlinePrev = await ev(() => __tmw.state.project.id);
+  await btn('#left', '新建工程').click();
+  await page.waitForFunction(id => __tmw.state.project.id !== id, outlinePrev, { timeout: 8000 });
+  await frames();
+  const outlineProbe = await ev(() => {
+    const A = __tmw, a = A.actions, s = A.scene();
+    const t = a.addToken({ name: '', abbr: '', x: 320, y: 320, color: '#123456', shape: 'square' });
+    a.updateToken(t.id, 'base', { borderColor: '#00ff00', shape: 'square', abbr: '' }, '设置边缘颜色');
+    A.select(null);
+    s.grid.visible = false; s.fog.enabled = false; s.view.labels = false; s.view.bars = false;
+    const R = A.Render;
+    R.cam.scale = 1; R.cam.tx = 0; R.cam.ty = 0;
+    R.draw();
+    const d = R.dpr, q = R.toScreen(t.base.x, t.base.y);
+    const px = (dx, dy) => { const p = R.ctx.getImageData(Math.round(q.x * d) + dx, Math.round(q.y * d) + dy, 1, 1).data; return [p[0], p[1], p[2], p[3]]; };
+    return { dpr: d, radius: A.tokenRadius(s, t) * R.cam.scale,
+      bg: px(-40, 0), fill: px(-28, 0),
+      border: [px(-33, 0), px(-32, 0), px(31, 0), px(32, 0)],
+      inner: [px(-30, 0), px(-29, 0), px(28, 0), px(29, 0)],
+      outer: [px(-36, 0), px(-35, 0), px(34, 0), px(35, 0), px(36, 0)] };
+  });
+  const pureGreen = (p) => p[0] === 0 && p[1] === 255 && p[2] === 0 && p[3] === 255;
+  check(outlineProbe.bg.join(',') === '32,36,46,255' && outlineProbe.fill.join(',') === '18,52,86,255' && outlineProbe.border.every(pureGreen),
+    '方形棋子仍按设置的边缘颜色描边：1×1 棋子在 100% 缩放下左右描边都是纯绿色');
+  check(outlineProbe.outer.every(p => p.join(',') === outlineProbe.bg.join(',')), '边缘色外侧不再有半透明黑色衬边：紧贴描边的外侧像素与场景背景完全一致');
+  check(outlineProbe.inner.every(p => p.join(',') === outlineProbe.fill.join(',')), '边缘色内侧也不再有黑色描边：描边内侧立即是棋子填充色，左右对称');
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

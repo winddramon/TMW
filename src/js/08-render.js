@@ -613,9 +613,8 @@ function drawTokenBody(scene, t) {
       }
     }
   }
+  // 只描设置的边缘颜色；不再先描一圈更宽的半透明黑边，避免边缘色内外各露出一层黑边。
   tokenPath(ctx, b.x, b.y, r, b.shape);
-  ctx.lineWidth = Math.max(1.5 * px, r * 0.07) + 2 * px;
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.stroke();
   ctx.lineWidth = Math.max(1.5 * px, r * 0.07);
   ctx.strokeStyle = b.borderColor || (drew ? '#ffffff' : U.shade(b.color, -0.35)); ctx.stroke();
   if (App.isDead(t)) {

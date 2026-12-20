@@ -32,7 +32,15 @@ let browser = null;
     for (let i = 1; i <= steps; i++) await page.mouse.move(a.x + (b.x - a.x) * i / steps, a.y + (b.y - a.y) * i / steps);
     await page.mouse.up(); await frames();
   };
-  const tool = id => page.click('#tool-buttons .tool-btn[data-tool="' + id + '"]');
+  // “测量 / 指示”收在顶栏“指示”子菜单里：先点入口展开，再点菜单项。
+  const tool = async id => {
+    if (id === 'measure' || id === 'ping') {
+      await page.click('#tool-buttons .tool-menu-btn[data-menu="indicate"]');
+      await page.click('#tool-menu-root .tool-submenu .tool-subitem[data-tool="' + id + '"]');
+    } else {
+      await page.click('#tool-buttons .tool-btn[data-tool="' + id + '"]');
+    }
+  };
   const mode = value => page.locator('#tool-options input[data-distance-map="' + value + '"]');
   const state = () => ev(() => ({
     selected: __tmw.state.selected.map(r => r.type + ':' + r.id), mode: __tmw.state.ui.distanceMap,

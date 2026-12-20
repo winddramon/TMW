@@ -140,7 +140,7 @@ Keys.registerDefaults = function () {
     allowInInput: true, allowInModal: true,
     run: function () {
       if (UI.topModal()) { UI.topModal().close(); return; }
-      if (UI.menuOpen()) { UI.hideMenu(); UI.closeShapeMenu(); return; }
+      if (UI.menuOpen()) { UI.hideMenu(); UI.closeShapeMenu(); UI.closeToolMenu(); return; }
       const tool = Tools.current();
       if (tool && tool.cancel && toolBusy()) tool.cancel();
       if (Tools.currentId !== 'select') Tools.set('select');

@@ -53,9 +53,13 @@ function selectInput(value, options, onchange) {
 // ---------- 初始化与工具栏 ----------
 UI.init = function () {
   $('tool-buttons').addEventListener('click', function (ev) {   // 事件委托：后登记的工具按钮同样生效
+    const m = ev.target.closest('.tool-menu-btn');
+    if (m) { UI.toggleToolMenu(m.getAttribute('data-menu')); return; }
     const b = ev.target.closest('.tool-btn');
     if (!b) return;
     const id = b.getAttribute('data-tool');
+    if (!id) return;
+    UI.closeToolMenu();
     Tools.set(Tools.currentId === id ? 'select' : id);   // 再次点击当前工具即退出
   });
   $('btn-undo').addEventListener('click', function () { App.undo(); });
@@ -91,20 +95,31 @@ UI.init = function () {
   });
   document.addEventListener('pointerdown', function (ev) {
     const t = ev.target, inSide = t.closest && (t.closest('.shape-submenu') || t.closest('.shape-menu-btn'));
+    const inToolMenu = t.closest && (t.closest('.tool-submenu') || t.closest('.tool-menu-btn'));
     if (!(t.closest && t.closest('.ctx-menu'))) UI.hideMenu();
     if (UI.shapeMenu.open && !inSide) UI.closeShapeMenu();   // 点到二级菜单和它的一级按钮之外时收起
+    if (UI.toolMenu.open && !inToolMenu) UI.closeToolMenu();   // 点到工具子菜单和它的入口之外时收起
   }, true);
-  window.addEventListener('blur', function () { UI.hideMenu(); UI.closeShapeMenu(); });
-  window.addEventListener('resize', function () { if (UI.shapeMenu.open) UI.renderShapeMenu(); });
+  window.addEventListener('blur', function () { UI.hideMenu(); UI.closeShapeMenu(); UI.closeToolMenu(); });
+  window.addEventListener('resize', function () { if (UI.shapeMenu.open) UI.renderShapeMenu(); if (UI.toolMenu.open) UI.renderToolMenu(); });
   UI.initTableResizer();
 };
 
 UI.renderToolbar = function () {
-  document.querySelectorAll('#tool-buttons .tool-btn').forEach(function (b) {
+  document.querySelectorAll('#tool-buttons .tool-btn[data-tool]').forEach(function (b) {
     const on = b.getAttribute('data-tool') === Tools.currentId;
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
+  // 工具子菜单入口：组内任一工具激活时高亮入口，菜单展开状态另由 aria-expanded 表示
+  document.querySelectorAll('#tool-buttons .tool-menu-btn').forEach(function (b) {
+    const g = Tools.menus[b.getAttribute('data-menu')];
+    const on = !!(g && g.tools.indexOf(Tools.currentId) >= 0);
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  UI.syncToolMenuButtons();
+  if (UI.toolMenu.open) UI.renderToolMenu();
   const u = $('btn-undo'), r = $('btn-redo');
   u.disabled = !History.canUndo();
   r.disabled = !History.canRedo();
@@ -205,6 +220,55 @@ UI.renderToolOptions = function (force) {
   box.replaceChildren.apply(box, kids);
 };
 
+// ---------- 顶栏工具子菜单：如“指示”入口展开后可选“测量 / 指示” ----------
+UI.toolMenu = { open: null };   // open: 菜单 ID（'indicate'）或 null
+
+UI.syncToolMenuButtons = function () {
+  document.querySelectorAll('#tool-buttons .tool-menu-btn').forEach(function (b) {
+    const on = UI.toolMenu.open === b.getAttribute('data-menu');
+    b.setAttribute('aria-expanded', on ? 'true' : 'false');
+  });
+};
+UI.toggleToolMenu = function (menuId) {
+  if (!Tools.menus[menuId]) return;
+  if (UI.toolMenu.open === menuId) { UI.closeToolMenu(); return; }
+  UI.closeShapeMenu();
+  UI.hideMenu();
+  UI.toolMenu.open = menuId;
+  UI.renderToolMenu();
+};
+UI.renderToolMenu = function () {
+  const root = $('tool-menu-root'), id = UI.toolMenu.open, group = id && Tools.menus[id];
+  const anchor = id && document.querySelector('#tool-buttons .tool-menu-btn[data-menu="' + id + '"]');
+  if (!group || !anchor) { UI.toolMenu.open = null; root.replaceChildren(); UI.syncToolMenuButtons(); return; }
+  const box = h('div', {class:'tool-submenu', id:'tool-submenu', role:'menu', 'aria-label': group.label},
+    group.tools.map(function (toolId) {
+      const def = Tools.defs[toolId];
+      if (!def) return null;
+      const on = Tools.currentId === toolId;
+      return h('button', {type:'button', class:'tool-subitem' + (on ? ' active' : ''), role:'menuitem', 'data-tool': toolId,
+        'aria-current': on ? 'true' : null, title: def.hint || '',
+        onclick: function () {
+          UI.closeToolMenu();
+          Tools.set(Tools.currentId === toolId ? 'select' : toolId);   // 再次选择当前子工具即回到选择工具
+        }}, def.label);
+    }));
+  root.replaceChildren(box);
+  // 定位在入口按钮正下方并保持完整可见；下方放不下时翻到按钮上方。
+  const r = anchor.getBoundingClientRect(), w = box.offsetWidth, hgt = box.offsetHeight;
+  let top = r.bottom + 4;
+  if (top + hgt > window.innerHeight - 6) top = Math.max(6, r.top - hgt - 4);
+  box.style.left = Math.max(6, Math.min(r.left, window.innerWidth - w - 6)) + 'px';
+  box.style.top = top + 'px';
+  UI.syncToolMenuButtons();
+};
+UI.closeToolMenu = function () {
+  if (!UI.toolMenu.open) return;
+  UI.toolMenu.open = null;
+  $('tool-menu-root').replaceChildren();
+  UI.syncToolMenuButtons();
+};
+
 UI.judgeHit = function (square) {
   const r = Actions.judgeHit(App.state.ui.hitValue, square);
   if (!r.ok) {
@@ -298,6 +362,7 @@ function shapeMenuBtn(group, label, count) {
   return h('button', {type:'button', class:'shape-menu-btn' + (open ? ' active' : ''), 'data-group': group,
     'aria-haspopup': 'true', 'aria-expanded': open ? 'true' : 'false',
     onclick: function () {
+      UI.closeToolMenu();
       UI.shapeMenu.open = open ? null : group;
       UI.renderShapeMenu();
       UI.syncShapeMenuButtons();
@@ -1491,7 +1556,7 @@ UI.modal = function (o) {
   UI.modals.push(handle);
   return handle;
 };
-UI.menuOpen = function () { return !!$('menu-root').firstChild || !!$('submenu-root').firstChild; };
+UI.menuOpen = function () { return !!$('menu-root').firstChild || !!$('submenu-root').firstChild || !!$('tool-menu-root').firstChild; };
 
 // 快捷键说明：内容直接取自登记项，新增快捷键后自动出现
 UI.openKeysHelp = function () {

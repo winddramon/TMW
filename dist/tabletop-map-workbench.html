@@ -39,6 +39,10 @@ button { cursor: pointer; }
 .btn.small { padding: 3px 7px; font-size: 12px; }
 .btn.active { background: var(--accent); border-color: var(--accent); color: #06101f; font-weight: 600; }
 .tool-btn.active { background: var(--accent); border-color: var(--accent); color: #06101f; font-weight: 600; }
+.tool-menu-btn { display: inline-flex; align-items: center; gap: 5px; }
+.tool-menu-btn::after { content: ""; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; opacity: .75; }
+.tool-menu-btn[aria-expanded="true"]::after { transform: rotate(180deg); }
+.tool-menu-btn[aria-expanded="true"]:not(.active) { border-color: var(--accent); background: #253650; }
 .zoom-label { min-width: 48px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .save-status { min-width: 110px; text-align: center; font-size: 12px; color: var(--muted); padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; white-space: nowrap; }
@@ -159,6 +163,14 @@ textarea { resize: vertical; min-height: 46px; }
 .shape-submenu .icon-btn { padding: 1px 4px; }
 .shape-submenu .tpl-item:last-child { margin-bottom: 0; }
 
+/* 顶栏工具子菜单：“指示”下的“测量 / 指示”等工具项。 */
+.tool-submenu { position: fixed; z-index: 1050; min-width: 132px; padding: 4px; display: flex; flex-direction: column; gap: 2px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.tool-subitem { display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: left; white-space: nowrap; padding: 6px 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); }
+.tool-subitem:hover:not(:disabled):not(.active) { background: var(--panel-3); }
+.tool-subitem.active { background: var(--accent); border-color: var(--accent); color: #06101f; font-weight: 600; }
+.tool-subitem.active::after { content: "✓"; margin-left: 12px; font-size: 12px; }
+.tool-subitem:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+
 /* 纹理色板：地形库和地形面板 */
 .tex-group { margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
 .tex-group:first-child { margin-top: 0; }
@@ -263,8 +275,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" class="tool-btn" data-tool="shape">形状</button>
       <button type="button" class="tool-btn" data-tool="terrain">地形</button>
       <button type="button" class="tool-btn" data-tool="fog">迷雾</button>
-      <button type="button" class="tool-btn" data-tool="measure">测量</button>
-      <button type="button" class="tool-btn" data-tool="ping">指示</button>
+      <button type="button" class="tool-btn tool-menu-btn" data-menu="indicate" aria-haspopup="menu" aria-expanded="false" aria-controls="tool-submenu" title="指示工具：测量 / 位置指示">指示</button>
       <button type="button" class="tool-btn" data-tool="hit">命中</button>
       <button type="button" class="tool-btn" data-tool="damage">伤害</button>
     </div>
@@ -284,7 +295,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.2.0 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.2.1 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -316,13 +327,14 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <div id="modal-root"></div>
 <div id="menu-root"></div>
 <div id="submenu-root"></div>
+<div id="tool-menu-root"></div>
 <div id="toast-root"></div>
 <input type="file" id="file-map" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-token" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.2.0","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的最终结果，选择 1～5 格居中方形范围；左键点击为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 棋子数据表新增“回避”列，可手动修改，绑定或重设角色卡时自动读取；HP / MP / SP 与回避的算式会计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值，选择单 / 双伤害类型与 1～5 格范围；左键点击按抗性标出 -N / ZERO（双属性取较小值，完全免伤为 ZERO），不改数值，可手动处理扣血或只清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定或重设角色卡时读取护甲、抗性与全抗（计入全部九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程自动合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑共享卡并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 棋子数据表高度可上下拖动，方便查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需要时手动展开。\n· “棋子与素材”改为素材库弹窗：侧栏保留快捷按钮与素材数量，弹窗内可看缩略图、按名称筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写始终显示；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.2.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击“指示”展开，可选“测量”或“指示”；再次选择当前子工具回到选择工具。\n· 去除棋子边缘颜色内外的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的最终结果，选择 1～5 格居中方形范围；左键点击为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 棋子数据表新增“回避”列，可手动修改，绑定或重设角色卡时自动读取；HP / MP / SP 与回避的算式会计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值，选择单 / 双伤害类型与 1～5 格范围；左键点击按抗性标出 -N / ZERO（双属性取较小值，完全免伤为 ZERO），不改数值，可手动处理扣血或只清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定或重设角色卡时读取护甲、抗性与全抗（计入全部九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程自动合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑共享卡并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 棋子数据表高度可上下拖动，方便查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需要时手动展开。\n· “棋子与素材”改为素材库弹窗：侧栏保留快捷按钮与素材数量，弹窗内可看缩略图、按名称筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写始终显示；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -3483,9 +3495,8 @@ function drawTokenBody(scene, t) {
       }
     }
   }
+  // 只描设置的边缘颜色；不再先描一圈更宽的半透明黑边，避免边缘色内外各露出一层黑边。
   tokenPath(ctx, b.x, b.y, r, b.shape);
-  ctx.lineWidth = Math.max(1.5 * px, r * 0.07) + 2 * px;
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.stroke();
   ctx.lineWidth = Math.max(1.5 * px, r * 0.07);
   ctx.strokeStyle = b.borderColor || (drew ? '#ffffff' : U.shade(b.color, -0.35)); ctx.stroke();
   if (App.isDead(t)) {
@@ -3944,8 +3955,14 @@ Render.drawLabel = function (text, x, y, borderColor) {
 // 新增工具只需调用 Tools.register({...})，不需要改动画布事件分发和渲染层。
 const Tools = App.Tools = { defs: {}, currentId: 'select', state: {} };
 
+// 顶栏工具子菜单：入口按钮显示菜单名；组内工具（带 menu 字段）不各自占一个顶栏按钮，只在下拉子菜单里选择。
+Tools.menus = {
+  indicate: { label: '指示', tools: ['measure', 'ping'] }
+};
+
 Tools.register = function (def) {
   Tools.defs[def.id] = def;
+  if (def.menu) return;   // 收进子菜单的工具由子菜单渲染入口
   // 内置工具的按钮写在页面里；扩展工具在登记时自动补一个工具栏按钮
   const box = document.getElementById('tool-buttons');
   if (box && def.label && !box.querySelector('.tool-btn[data-tool="' + def.id + '"]')) {
@@ -4250,7 +4267,7 @@ Tools.measureText = function (m, g) {
 };
 
 Tools.register({
-  id: 'measure', label: '测量', cursor: 'crosshair', layer: 'aux',
+  id: 'measure', label: '测量', cursor: 'crosshair', layer: 'aux', menu: 'indicate',
   hint: '按住拖动测直线距离，并按起点、终点所在格子显示直角距离与棋盘距离；测量线只是临时显示。',
   enter: function () { Tools.state = { m: null }; },
   exit: function () { Tools.state = {}; Render.requestDraw(); },
@@ -4284,7 +4301,7 @@ Tools.register({
 });
 
 Tools.register({
-  id: 'ping', label: '指示', cursor: 'crosshair',
+  id: 'ping', label: '指示', cursor: 'crosshair', menu: 'indicate',
   hint: '点击地图添加短暂的位置高亮，方便直播时指示目标。',
   down: function (p) { App.addPing(p.mx, p.my); }
 });
@@ -6296,7 +6313,7 @@ Keys.registerDefaults = function () {
     allowInInput: true, allowInModal: true,
     run: function () {
       if (UI.topModal()) { UI.topModal().close(); return; }
-      if (UI.menuOpen()) { UI.hideMenu(); UI.closeShapeMenu(); return; }
+      if (UI.menuOpen()) { UI.hideMenu(); UI.closeShapeMenu(); UI.closeToolMenu(); return; }
       const tool = Tools.current();
       if (tool && tool.cancel && toolBusy()) tool.cancel();
       if (Tools.currentId !== 'select') Tools.set('select');
@@ -6403,9 +6420,13 @@ function selectInput(value, options, onchange) {
 // ---------- 初始化与工具栏 ----------
 UI.init = function () {
   $('tool-buttons').addEventListener('click', function (ev) {   // 事件委托：后登记的工具按钮同样生效
+    const m = ev.target.closest('.tool-menu-btn');
+    if (m) { UI.toggleToolMenu(m.getAttribute('data-menu')); return; }
     const b = ev.target.closest('.tool-btn');
     if (!b) return;
     const id = b.getAttribute('data-tool');
+    if (!id) return;
+    UI.closeToolMenu();
     Tools.set(Tools.currentId === id ? 'select' : id);   // 再次点击当前工具即退出
   });
   $('btn-undo').addEventListener('click', function () { App.undo(); });
@@ -6441,20 +6462,31 @@ UI.init = function () {
   });
   document.addEventListener('pointerdown', function (ev) {
     const t = ev.target, inSide = t.closest && (t.closest('.shape-submenu') || t.closest('.shape-menu-btn'));
+    const inToolMenu = t.closest && (t.closest('.tool-submenu') || t.closest('.tool-menu-btn'));
     if (!(t.closest && t.closest('.ctx-menu'))) UI.hideMenu();
     if (UI.shapeMenu.open && !inSide) UI.closeShapeMenu();   // 点到二级菜单和它的一级按钮之外时收起
+    if (UI.toolMenu.open && !inToolMenu) UI.closeToolMenu();   // 点到工具子菜单和它的入口之外时收起
   }, true);
-  window.addEventListener('blur', function () { UI.hideMenu(); UI.closeShapeMenu(); });
-  window.addEventListener('resize', function () { if (UI.shapeMenu.open) UI.renderShapeMenu(); });
+  window.addEventListener('blur', function () { UI.hideMenu(); UI.closeShapeMenu(); UI.closeToolMenu(); });
+  window.addEventListener('resize', function () { if (UI.shapeMenu.open) UI.renderShapeMenu(); if (UI.toolMenu.open) UI.renderToolMenu(); });
   UI.initTableResizer();
 };
 
 UI.renderToolbar = function () {
-  document.querySelectorAll('#tool-buttons .tool-btn').forEach(function (b) {
+  document.querySelectorAll('#tool-buttons .tool-btn[data-tool]').forEach(function (b) {
     const on = b.getAttribute('data-tool') === Tools.currentId;
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
+  // 工具子菜单入口：组内任一工具激活时高亮入口，菜单展开状态另由 aria-expanded 表示
+  document.querySelectorAll('#tool-buttons .tool-menu-btn').forEach(function (b) {
+    const g = Tools.menus[b.getAttribute('data-menu')];
+    const on = !!(g && g.tools.indexOf(Tools.currentId) >= 0);
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  UI.syncToolMenuButtons();
+  if (UI.toolMenu.open) UI.renderToolMenu();
   const u = $('btn-undo'), r = $('btn-redo');
   u.disabled = !History.canUndo();
   r.disabled = !History.canRedo();
@@ -6555,6 +6587,55 @@ UI.renderToolOptions = function (force) {
   box.replaceChildren.apply(box, kids);
 };
 
+// ---------- 顶栏工具子菜单：如“指示”入口展开后可选“测量 / 指示” ----------
+UI.toolMenu = { open: null };   // open: 菜单 ID（'indicate'）或 null
+
+UI.syncToolMenuButtons = function () {
+  document.querySelectorAll('#tool-buttons .tool-menu-btn').forEach(function (b) {
+    const on = UI.toolMenu.open === b.getAttribute('data-menu');
+    b.setAttribute('aria-expanded', on ? 'true' : 'false');
+  });
+};
+UI.toggleToolMenu = function (menuId) {
+  if (!Tools.menus[menuId]) return;
+  if (UI.toolMenu.open === menuId) { UI.closeToolMenu(); return; }
+  UI.closeShapeMenu();
+  UI.hideMenu();
+  UI.toolMenu.open = menuId;
+  UI.renderToolMenu();
+};
+UI.renderToolMenu = function () {
+  const root = $('tool-menu-root'), id = UI.toolMenu.open, group = id && Tools.menus[id];
+  const anchor = id && document.querySelector('#tool-buttons .tool-menu-btn[data-menu="' + id + '"]');
+  if (!group || !anchor) { UI.toolMenu.open = null; root.replaceChildren(); UI.syncToolMenuButtons(); return; }
+  const box = h('div', {class:'tool-submenu', id:'tool-submenu', role:'menu', 'aria-label': group.label},
+    group.tools.map(function (toolId) {
+      const def = Tools.defs[toolId];
+      if (!def) return null;
+      const on = Tools.currentId === toolId;
+      return h('button', {type:'button', class:'tool-subitem' + (on ? ' active' : ''), role:'menuitem', 'data-tool': toolId,
+        'aria-current': on ? 'true' : null, title: def.hint || '',
+        onclick: function () {
+          UI.closeToolMenu();
+          Tools.set(Tools.currentId === toolId ? 'select' : toolId);   // 再次选择当前子工具即回到选择工具
+        }}, def.label);
+    }));
+  root.replaceChildren(box);
+  // 定位在入口按钮正下方并保持完整可见；下方放不下时翻到按钮上方。
+  const r = anchor.getBoundingClientRect(), w = box.offsetWidth, hgt = box.offsetHeight;
+  let top = r.bottom + 4;
+  if (top + hgt > window.innerHeight - 6) top = Math.max(6, r.top - hgt - 4);
+  box.style.left = Math.max(6, Math.min(r.left, window.innerWidth - w - 6)) + 'px';
+  box.style.top = top + 'px';
+  UI.syncToolMenuButtons();
+};
+UI.closeToolMenu = function () {
+  if (!UI.toolMenu.open) return;
+  UI.toolMenu.open = null;
+  $('tool-menu-root').replaceChildren();
+  UI.syncToolMenuButtons();
+};
+
 UI.judgeHit = function (square) {
   const r = Actions.judgeHit(App.state.ui.hitValue, square);
   if (!r.ok) {
@@ -6648,6 +6729,7 @@ function shapeMenuBtn(group, label, count) {
   return h('button', {type:'button', class:'shape-menu-btn' + (open ? ' active' : ''), 'data-group': group,
     'aria-haspopup': 'true', 'aria-expanded': open ? 'true' : 'false',
     onclick: function () {
+      UI.closeToolMenu();
       UI.shapeMenu.open = open ? null : group;
       UI.renderShapeMenu();
       UI.syncShapeMenuButtons();
@@ -7841,7 +7923,7 @@ UI.modal = function (o) {
   UI.modals.push(handle);
   return handle;
 };
-UI.menuOpen = function () { return !!$('menu-root').firstChild || !!$('submenu-root').firstChild; };
+UI.menuOpen = function () { return !!$('menu-root').firstChild || !!$('submenu-root').firstChild || !!$('tool-menu-root').firstChild; };
 
 // 快捷键说明：内容直接取自登记项，新增快捷键后自动出现
 UI.openKeysHelp = function () {
