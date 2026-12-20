@@ -43,6 +43,9 @@ button { cursor: pointer; }
 #tool-options { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 #tool-options .hint { color: var(--muted); }
 #tool-options input[type="range"] { width: 140px; }
+.hit-option { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.hit-option .hit-value { width: 132px; }
+#tool-options #hit-range { width: 74px; }
 
 #main { display: grid; grid-template-columns: 272px minmax(0, 1fr) 308px; min-height: 0; }
 .side { background: var(--panel); overflow-y: auto; min-height: 0; }

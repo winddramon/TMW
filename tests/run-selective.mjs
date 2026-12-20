@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 条件验收执行器：按 git 改动（或显式 --files）选择要跑的套件。
 //
-//   node tests/run-selective.mjs --all                 全量 785 项（四个默认套件）
+//   node tests/run-selective.mjs --all                 全量 883 项（五个默认套件）
 //   node tests/run-selective.mjs --changed             按工作区相对 HEAD 的改动选择套件
 //   node tests/run-selective.mjs --changed --base HEAD~1   按相对某个提交的改动选择
 //   node tests/run-selective.mjs --changed --render    同时生成可选视觉快照（tests/tmp/visual/）
@@ -26,9 +26,10 @@ const SUITES = {
   selection: { file: 'tests/selection.js', label: '框选 / 多选 / 剪贴板 / 锁定 / 快捷键 / 截图裁剪（121 项）' },
   distance: { file: 'tests/distance.js', label: '测距指标与距离图（53 项）' },
   'token-text': { file: 'tests/token-text.js', label: '棋子内移文字 / 血条 / 阈值 / 截图（51 项）' },
-  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 785 项）' },
+  hit: { file: 'tests/hit.js', label: '命中判定 / HIT! · MISS / 回避 / 角色卡最终数值（98 项）' },
+  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 883 项）' },
 };
-const ORDER = ['acceptance', 'selection', 'distance', 'token-text'];
+const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit'];
 const ALL = ORDER.slice();
 
 // 规则按顺序匹配，第一个命中的生效。suites 为空数组表示已知的非测试改动（文档 / 仓库配置）。
@@ -41,14 +42,14 @@ const RULES = [
   { re: /^src\/js\/07-textures\.js$/, suites: ['acceptance'], why: '地形纹理（acceptance 纹理段）' },
   { re: /^src\/js\/03-shapes\.js$/, suites: ['acceptance', 'selection'], why: '形状（acceptance 形状段 + selection 锁定 / 框选）' },
   { re: /^src\/js\/02-grid\.js$/, suites: ['acceptance', 'selection', 'distance'], why: '网格 / 测距（acceptance 网格段 + selection 吸附 + distance 测距）' },
-  { re: /^src\/js\/09-tools\.js$/, suites: ['acceptance', 'selection', 'distance'], why: '工具系统（acceptance 工具段 + selection 框选 / 整组移动 + distance 拖动测距）' },
+  { re: /^src\/js\/09-tools\.js$/, suites: ['acceptance', 'selection', 'distance', 'hit'], why: '工具系统（acceptance 工具段 + selection 框选 / 整组移动 + distance 拖动测距 + hit 命中范围）' },
   { re: /^src\/js\/10-clipboard\.js$/, suites: ['acceptance', 'selection'], why: '整组命令与剪贴板（selection 主体 + acceptance 副本 / 删除段）' },
   { re: /^src\/js\/12-keys\.js$/, suites: ['acceptance', 'selection'], why: '快捷键（acceptance 快捷键段 + selection 登记 / 弹窗）' },
-  { re: /^src\/styles\.css$/, suites: ['acceptance', 'selection', 'token-text'], why: '样式 / 布局（属性栏布局与渲染采样）' },
-  { re: /^src\/js\/12-ui\.js$/, suites: ['acceptance', 'selection', 'distance'], why: '界面（acceptance 主流程、selection 面板、distance 选项条 / 截图按钮）' },
+  { re: /^src\/styles\.css$/, suites: ['acceptance', 'selection', 'token-text', 'hit'], why: '样式 / 布局（属性栏布局、渲染采样与命中选项条 / 表格）' },
+  { re: /^src\/js\/12-ui\.js$/, suites: ['acceptance', 'selection', 'distance', 'hit'], why: '界面（acceptance 主流程、selection 面板、distance 选项条 / 截图按钮、hit 选项与回避列）' },
 
   // 版本文本只影响 acceptance 的版本 / 履历段。
-  { re: /^src\/(version|更新履历)\.txt$/, suites: ['acceptance'], why: '版本号 / 更新履历（acceptance 版本段）' },
+  { re: /^src\/(version|更新履历)\.txt$/, suites: ['acceptance', 'hit'], why: '版本号 / 更新履历（acceptance 版本段、hit 版本检查）' },
 
   // 跨模块共享核心 / 构建 / 依赖 / 产物：无法排除对其他套件的影响，一律全量。
   { re: /^(build\.mjs|src\/index\.html|package\.json|package-lock\.json)$/, suites: ALL, why: '构建 / 依赖配置（跨套件，全量）' },
@@ -60,19 +61,20 @@ const RULES = [
   { re: /^tests\/selection\.js$/, suites: ['selection'], why: '测试脚本自身' },
   { re: /^tests\/distance\.js$/, suites: ['distance'], why: '测试脚本自身' },
   { re: /^tests\/token-text\.js$/, suites: ['token-text'], why: '测试脚本自身' },
+  { re: /^tests\/hit\.js$/, suites: ['hit'], why: '测试脚本自身' },
   { re: /^tests\/assets\//, suites: ['acceptance'], why: '测试夹具（acceptance 使用）' },
   { re: /^tests\/visual\//, suites: ['visual'], why: '视觉快照工具 / 夹具自身' },
   { re: /^tests\/shots\//, suites: [], why: '旧截图产物（已移出跟踪）' },
   { re: /^tests\/run-selective\.mjs$/, suites: ALL, why: '条件执行器自身（全量复核）' },
 ];
 
-const EST_MS = { acceptance: 61000, selection: 17000, distance: 9000, 'token-text': 7000, visual: 0 };
+const EST_MS = { acceptance: 61000, selection: 17000, distance: 9000, 'token-text': 7000, hit: 25000, visual: 0 };
 
 function usage() {
   return [
     '用法：node tests/run-selective.mjs <--all | --changed> [选项]',
     '',
-    '  --all                 运行四个默认套件（785 项）',
+    '  --all                 运行五个默认套件（883 项）',
     '  --changed             按 git 改动选择套件；默认比较工作区与 HEAD（含未跟踪文件）',
     '  --base <ref>          与 --changed 搭配，比较工作区相对 <ref> 的改动',
     '  --files <a,b,...>     不查 git，直接按给定改动文件列表选择（隐含 --changed）',
@@ -201,7 +203,7 @@ function main() {
 
   if (args.mode === 'all') {
     selection = { fallback: null, hits: [], selected: new Set(ALL) };
-    selectionNote = '--all：运行全部四个默认套件';
+    selectionNote = '--all：运行全部五个默认套件';
   } else {
     if (args.files) {
       changedFiles = Array.from(new Set(args.files));

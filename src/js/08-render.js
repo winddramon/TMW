@@ -17,6 +17,13 @@ const Render = App.Render = {
   images: new Map(),
   fogCanvas: document.createElement('canvas'), fogKey: '', fogCells: null
 };
+// 命中标记是持久显示层（进入截图），与只在交互时出现的命中范围预览不同。
+Render.HIT_MARK_STYLES = {
+  hit: { text: 'HIT!', fill: '#5ee58a', ink: '#052e16' },
+  miss: { text: 'MISS', fill: '#ff8a80', ink: '#450a0a' }
+};
+Render.HIT_MARK_FONT_MIN = 8.5;   // 标记字号随棋子屏幕半径缩放，但保持可读
+Render.HIT_MARK_FONT_MAX = 22;
 
 Render.init = function (canvas) {
   this.canvas = canvas;
@@ -714,6 +721,36 @@ function drawTokenOverlay(scene, t) {
     const fn = Render.bindings[bind.type];
     if (fn && t.display[bind.target] !== false) fn(ctx, scene, t, bind, { r: r, s: s, px: px });
   });
+  if (t.data.hitMark === 'hit' || t.data.hitMark === 'miss') drawHitMark(ctx, t, { r: r, s: s, px: px });
+  ctx.restore();
+}
+
+// 在棋子中央叠一个高对比度圆角徽标：HIT! 为亮绿底，MISS 为亮红底，深色文字加暗色描边。
+// 画在棋子覆盖层，因而受棋子显隐 / 图层 / 迷雾规则约束；Render.draw({clean:true}) 仍会保留它。
+function drawHitMark(ctx, t, g) {
+  const def = Render.HIT_MARK_STYLES[t.data.hitMark];
+  if (!def) return;
+  const b = t.base, px = g.px;
+  const fsScreen = U.clamp(g.r * g.s * 0.36, Render.HIT_MARK_FONT_MIN, Render.HIT_MARK_FONT_MAX);
+  const fs = fsScreen * px;   // 地图坐标单位；乘相机缩放后即屏幕字号
+  ctx.save();
+  ctx.font = '800 ' + fs + 'px ' + FONT;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const tw = ctx.measureText(def.text).width;
+  const padX = Math.max(2.6 * px, fs * 0.30), padY = Math.max(2.1 * px, fs * 0.20);
+  const bw = tw + padX * 2, bh = fs + padY * 2, x = b.x - bw / 2, y = b.y - bh / 2;
+  const rad = Math.min(bh * 0.30, bw * 0.22, 6 * px);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + bw - rad, y); ctx.quadraticCurveTo(x + bw, y, x + bw, y + rad);
+  ctx.lineTo(x + bw, y + bh - rad); ctx.quadraticCurveTo(x + bw, y + bh, x + bw - rad, y + bh);
+  ctx.lineTo(x + rad, y + bh); ctx.quadraticCurveTo(x, y + bh, x, y + bh - rad);
+  ctx.lineTo(x, y + rad); ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+  ctx.fillStyle = def.fill; ctx.fill();
+  ctx.lineWidth = Math.max(1.5 * px, fs * 0.13); ctx.strokeStyle = 'rgba(0,0,0,0.86)'; ctx.stroke();
+  ctx.fillStyle = def.ink;
+  ctx.fillText(def.text, b.x, b.y + fs * 0.035);
   ctx.restore();
 }
 

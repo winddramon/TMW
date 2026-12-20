@@ -16,6 +16,34 @@ Tools.register = function (def) {
   }
 };
 Tools.current = function () { return Tools.defs[Tools.currentId]; };
+// 命中范围：始终是 N×N 个完整格子的正方形并居中。
+// N 为奇数时中心是鼠标所在格的中心；N 为偶数时中心是离鼠标最近的网格交点（落点恰在正中间时取右下交点）。
+Tools.hitSquare = function (scene, n, mx, my) {
+  const g = scene.grid, cells = U.clamp(Math.round(Number(n) || 1), 1, 5), side = cells * g.size;
+  let col0, row0;
+  if (cells % 2 === 1) {
+    const half = (cells - 1) / 2;
+    col0 = Math.floor((mx - g.offsetX) / g.size) - half;
+    row0 = Math.floor((my - g.offsetY) / g.size) - half;
+  } else {
+    const half = cells / 2;
+    col0 = Math.round((mx - g.offsetX) / g.size) - half;
+    row0 = Math.round((my - g.offsetY) / g.size) - half;
+  }
+  return { cells: cells, col0: col0, row0: row0, x: g.offsetX + col0 * g.size, y: g.offsetY + row0 * g.size, w: side, h: side };
+};
+// 参与命中判定的棋子：当前场景中未隐藏、未明确死亡，且占格（外接正方形）与范围有正面积交集。
+// 锁定、濒死、其他状态和迷雾均不影响参与；回避值是否有效由判定动作另行检查。
+Tools.hitTargets = function (scene, square) {
+  if (!scene || !square || !(square.w > 0) || !(square.h > 0)) return [];
+  const eps = 1e-6;
+  return scene.tokens.filter(function (t) {
+    if (!t.base.visible || App.isDead(t)) return false;
+    const r = App.tokenRadius(scene, t);
+    const left = t.base.x - r, right = t.base.x + r, top = t.base.y - r, bottom = t.base.y + r;
+    return right > square.x + eps && left < square.x + square.w - eps && bottom > square.y + eps && top < square.y + square.h - eps;
+  });
+};
 Tools.set = function (id) {
   if (!Tools.defs[id] || id === Tools.currentId) return;
   const prev = Tools.defs[Tools.currentId];
@@ -316,4 +344,42 @@ Tools.register({
   id: 'ping', label: '指示', cursor: 'crosshair',
   hint: '点击地图添加短暂的位置高亮，方便直播时指示目标。',
   down: function (p) { App.addPing(p.mx, p.my); }
+});
+
+// 命中判定：仅填写 / 选择临时工具参数，左键点击地图时标记范围内的棋子。
+// 重选工具时命中值恢复为空、范围恢复为 1；不写工程、历史和剪贴板。
+Tools.register({
+  id: 'hit', label: '命中', cursor: 'crosshair',
+  hint: '填写 d20＋加值后的命中值并选择方形范围；左键点击地图只重新判定范围内的棋子，不修改数值。',
+  enter: function () {
+    const ui = App.state.ui;
+    ui.hitValue = null; ui.hitRange = 1;
+    Tools.state = { cursor: null };
+  },
+  move: function (p) {
+    Tools.state.cursor = { mx: p.mx, my: p.my };
+    Render.requestDraw();
+  },
+  down: function (p) {
+    Tools.state.cursor = { mx: p.mx, my: p.my };
+    const scene = App.scene();
+    if (!scene) return;
+    UI.judgeHit(Tools.hitSquare(scene, App.state.ui.hitRange, p.mx, p.my));
+    Render.requestDraw();
+  },
+  leave: function () { Tools.state.cursor = null; Render.requestDraw(); },
+  exit: function () { Tools.state = {}; Render.requestDraw(); },
+  overlay: function (scene) {
+    const c = Tools.state.cursor;
+    if (!c) return;
+    const sq = Tools.hitSquare(scene, App.state.ui.hitRange, c.mx, c.my), ctx = Render.ctx, px = 1 / Render.cam.scale;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,184,77,0.16)';
+    ctx.fillRect(sq.x, sq.y, sq.w, sq.h);
+    ctx.strokeStyle = 'rgba(0,0,0,0.72)'; ctx.lineWidth = 4 * px;
+    ctx.strokeRect(sq.x, sq.y, sq.w, sq.h);
+    ctx.strokeStyle = '#ffb84d'; ctx.lineWidth = 2 * px; ctx.setLineDash([7 * px, 4 * px]);
+    ctx.strokeRect(sq.x, sq.y, sq.w, sq.h);
+    ctx.restore();
+  }
 });

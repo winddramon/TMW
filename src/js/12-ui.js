@@ -161,9 +161,44 @@ UI.renderToolOptions = function (force) {
   } else if (id === 'terrain') {
     const pt = App.pendingTerrain();
     kids.push(h('span', {class:'muted'}, '当前纹理：' + (pt.def ? pt.def.name : '纯色（无纹理）') + ' · 在左侧“形状库 → 地形”里切换'));
+  } else if (id === 'hit') {
+    const hitValue = h('input', {type:'number', id:'hit-value', class:'hit-value', step:'1', value: ui.hitValue === null ? '' : ui.hitValue,
+      placeholder:'d20＋加值后的最终结果', 'aria-label':'命中值', autocomplete:'off',
+      oninput: function (ev) { ui.hitValue = U.parseNum(ev.target.value); }});
+    const hitRange = h('select', {id:'hit-range', 'aria-label':'命中范围',
+      onchange: function (ev) { ui.hitRange = U.clamp(Math.round(Number(ev.target.value) || 1), 1, 5); Render.requestDraw(); }},
+      [1, 2, 3, 4, 5].map(function (n) { return h('option', {value:String(n)}, n + ' 格'); }));
+    hitRange.value = String(ui.hitRange);
+    kids.push(
+      h('label', {class:'hit-option', for:'hit-value'}, h('span', null, '命中值'), hitValue),
+      h('label', {class:'hit-option', for:'hit-range'}, h('span', null, '命中范围'), hitRange),
+      btn('清除命中标记', function () { UI.clearHitMarks(); }, {id:'btn-clear-hit-marks', cls:'small', title:'清除当前场景全部棋子的 HIT! / MISS 标记（可撤销；不修改任何数值）'})
+    );
   }
   if (id !== 'select') kids.push(h('span', {class:'spacer'}), btn('退出' + tool.label + '工具', function () { Tools.set('select'); }, {cls:'small'}));
   box.replaceChildren.apply(box, kids);
+};
+
+UI.judgeHit = function (square) {
+  const r = Actions.judgeHit(App.state.ui.hitValue, square);
+  if (!r.ok) {
+    if (r.reason === 'invalid-hit') UI.toast('请先填写整数命中值（d20＋全部加值后的最终结果）', 'warn');
+    return r;
+  }
+  let msg;
+  if (!r.total) msg = '命中范围内没有可判定的棋子';
+  else if (!r.judged) msg = '命中范围内的棋子都没有填写回避值，未作判定';
+  else msg = '命中判定：HIT! ' + r.hit + ' 枚，MISS ' + r.miss + ' 枚';
+  if (r.missing.length) msg += '；' + r.missing.join('、') + ' 的回避值为空，不参与比较、原标记保持不变';
+  UI.toast(msg, r.missing.length || !r.judged ? 'warn' : 'ok');
+  return r;
+};
+UI.clearHitMarks = function () {
+  const r = Actions.clearHitMarks();
+  if (!r.ok) return r;
+  if (!r.cleared) { UI.toast('当前场景没有命中标记', 'warn'); return r; }
+  UI.toast('已清除当前场景 ' + r.cleared + ' 枚棋子的命中 / 未命中标记（可撤销）', 'ok');
+  return r;
 };
 
 UI.updateZoom = function () {
@@ -623,7 +658,7 @@ function renderTokenPanel(scene, t) {
   const dataControl = function (f) {
     const v = Schema.getField(t, f.id);
     const input = f.type === 'number'
-      ? numInput(v, function (ev) { Actions.setTokenField(id, f.id, U.parseNum(ev.target.value), { left: false }); })
+      ? numInput(v, function (ev) { Actions.setTokenField(id, f.id, U.parseNum(ev.target.value), { left: false }); }, {step: f.integer ? 1 : 'any'})
       : textInput(v, function (ev) { Actions.setTokenField(id, f.id, ev.target.value, live); });
     return labeled(f.label, input);
   };
@@ -670,7 +705,8 @@ UI.cardStatSummary = function (card) {
   if (card.maxHp !== null && card.maxHp !== undefined) bits.push('卡片生命值：' + card.maxHp);
   if (card.maxMp !== null && card.maxMp !== undefined) bits.push('卡片法力值：' + card.maxMp);
   if (card.maxSp !== null && card.maxSp !== undefined) bits.push('卡片精神值：' + card.maxSp);
-  return bits.length ? bits.join(' · ') : '没有从卡片识别到生命值、法力值或精神值';
+  if (card.evasion !== null && card.evasion !== undefined) bits.push('卡片回避值：' + card.evasion);
+  return bits.length ? bits.join(' · ') : '没有从卡片识别到生命值、法力值、精神值或回避值';
 };
 // 角色卡：查看窗口（只读纯文本）
 UI.showCardText = function (title, text) {
@@ -711,16 +747,21 @@ UI.openCardBind = function (tokenId) {
   function refresh() {
     if (!ta.value.trim()) { hint.textContent = ''; hint.className = 'muted small-text'; src.textContent = ''; return; }
     const r = Schema.cardInfo(ta.value);
-    hint.className = 'small-text' + (r.maxHp === null && r.maxMp === null && r.maxSp === null ? ' muted' : '');
+    const nothing = r.maxHp === null && r.maxMp === null && r.maxSp === null && r.evasion === null;
+    hint.className = 'small-text' + (nothing ? ' muted' : '');
     const found = [];
     if (r.maxHp !== null) found.push('最大生命值 ' + r.maxHp);
     if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
     if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
+    if (r.evasion !== null) found.push('回避值 ' + r.evasion);
+    const hasVitals = r.maxHp !== null || r.maxMp !== null || r.maxSp !== null;
     hint.textContent = (r.name ? '名字：' + r.name + '。' : '没有读到名字，棋子名称保持不变。') +
-      (found.length ? '识别到' + found.join('、') + '，绑定后对应的当前生命值 / 法力值 / 精神值会重置为最大值。'
-        : '未识别到生命值：可以绑定，棋子的生命值、法力值和精神值保持不变。');
+      (found.length ? '识别到' + found.join('、') + '。'
+        + (hasVitals ? '绑定后对应的当前生命值 / 法力值 / 精神值会重置为最大值；' : '')
+        + (r.evasion !== null ? '棋子的回避值会更新为识别值。' : '')
+        : '未识别到生命值、法力值、精神值或回避值：可以绑定，棋子的生命值、法力值和精神值保持不变，回避值会清空。');
     const sources = [];
-    [r.line, r.mpLine, r.spLine].forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
+    [r.line, r.mpLine, r.spLine, r.evasionLine].forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
     src.textContent = sources.length ? '来源：' + sources.join(' / ') : '';
   }
   UI.modal({
@@ -737,7 +778,8 @@ UI.openCardBind = function (tokenId) {
           if (r.maxHp !== null) got.push('最大生命值 ' + r.maxHp);
           if (r.maxMp !== null) got.push('最大法力值 ' + r.maxMp);
           if (r.maxSp !== null) got.push('最大精神值 ' + r.maxSp);
-          UI.toast(got.length ? '已绑定角色卡，' + got.join('、') : '已绑定角色卡（未识别到生命值、法力值或精神值，相关数值未改动）', 'ok');
+          if (r.evasion !== null) got.push('回避值 ' + r.evasion);
+          UI.toast(got.length ? '已绑定角色卡，识别到' + got.join('、') : '已绑定角色卡（未识别到生命值、法力值、精神值或回避值；生命等数值未改动，回避值已清空）', 'ok');
         }
       }}
     ]
@@ -841,12 +883,13 @@ UI.openCardEditor = function (cardId) {
     if (r.maxHp !== null) found.push('最大生命值 ' + r.maxHp);
     if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
     if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
+    if (r.evasion !== null) found.push('回避值 ' + r.evasion);
     hint.className = 'small-text' + (found.length ? '' : ' muted');
     hint.textContent = (r.name ? '名字：' + r.name + '。' : '没有读到名字。') +
       (found.length ? '识别到' + found.join('、') + '。保存后若卡名或数值有变化，会同步引用它的棋子。'
-        : '未识别到生命值、法力值或精神值：只更新卡文。');
+        : '未识别到生命值、法力值、精神值或回避值：只更新卡文。');
     const sources = [];
-    [r.line, r.mpLine, r.spLine].forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
+    [r.line, r.mpLine, r.spLine, r.evasionLine].forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
     src.textContent = sources.length ? '来源：' + sources.join(' / ') : '';
   }
   const warning = h('div', {class:'card-share-warning'},
@@ -1102,7 +1145,7 @@ UI.renderTable = function () {
     btn('按先攻值排序', function () { Actions.sortByInitiative(); }, {cls:'small', disabled: rows.length < 2}),
     btn('清空先攻值', function () { Actions.clearInitiatives(); }, {id:'btn-clear-initiative', cls:'small', disabled: rows.length === 0, title:'清空当前场景所有棋子的先攻值（可撤销）'}),
     btn('导出先攻', function () { UI.exportInitiative(); }, {id:'btn-export-init', cls:'small', disabled: rows.length === 0, title:'把当前场景的棋子名称和先攻值复制到剪贴板（不含其他数值）'}),
-    btn('按角色卡全部重设', function () { UI.resetAllTokensByCard(); }, {id:'btn-reset-all-cards', cls:'small', disabled: rows.length === 0, title:'重新读取当前场景所有已绑定棋子的角色卡，重设名字、生命值、法力值、精神值和死阈（可撤销）'})
+    btn('按角色卡全部重设', function () { UI.resetAllTokensByCard(); }, {id:'btn-reset-all-cards', cls:'small', disabled: rows.length === 0, title:'重新读取当前场景所有已绑定棋子的角色卡，重设名字、生命值、法力值、精神值、回避值和死阈（可撤销）'})
   );
   UI.applyTableHeight();
   if (!expanded) { body.replaceChildren(); return; }
@@ -1133,7 +1176,7 @@ function renderTableRow(t, i, selected) {
   UI.tableFields().forEach(function (f) {
     const v = Schema.getField(t, f.id);
     const input = f.type === 'number'
-      ? h('input', {type:'number', step:'any', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label})
+      ? h('input', {type:'number', step: f.integer ? '1' : 'any', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label})
       : h('input', {type:'text', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label});
     input.addEventListener('input', function () {
       const val = f.type === 'number' ? U.parseNum(input.value) : input.value;

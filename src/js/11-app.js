@@ -6,7 +6,8 @@ App.state = {
     tableHeight: 232, tableManaOpen: false,
     pendingShape: { templateId: 'tpl_builtin_square' }, shapeParams: {}, shapeRotation: {}, tokenImageTarget: null,
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
-    marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off'
+    marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off',
+    hitValue: null, hitRange: 1   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
   }
 };
 App.pings = [];

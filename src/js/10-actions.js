@@ -616,14 +616,20 @@ Actions.setTokenField = function (id, fieldId, value, flags) {
   const scene = App.scene();
   const t = scene && scene.tokens.find(function (x) { return x.id === id; });
   const f = Schema.FIELD_MAP[fieldId];
-  if (!t || !f || U.deepEqual(Schema.getField(t, fieldId), value)) return;
+  if (!t || !f) return;
+  if (f.type === 'number') {
+    if (!U.isNum(value)) value = null;
+    else if (f.integer) value = Math.round(value);
+  }
+  if (U.deepEqual(Schema.getField(t, fieldId), value)) return;
   History.tx('修改' + f.label, 'field:' + id + ':' + fieldId).set(Schema.fieldPath(scene.id, id, fieldId), value).commit();
   App.changed(flags);
 };
 
 // ---------- 角色卡 ----------
 // 把角色卡里识别到的数据写到棋子上：名字 / 缩写，最大生命值 / 当前生命值，最大法力值 / 当前法力值，
-// 最大精神值 / 当前精神值；某一项没有识别到时不改该项。卡片数据应用后死阈回到默认。
+// 最大精神值 / 当前精神值；生命 / 法力 / 精神某一项没有识别到时保持原值，回避没有识别到时清空。
+// 卡片数据应用后死阈回到默认。手动改过的回避也会被绑定 / 更换 / 重设 / 共享卡识别值变化覆盖。
 // 只记录补丁，由调用方统一提交，这样绑定和“按角色卡重设”可以各自成为一条完整的历史。
 function applyCardData(tx, scene, t, info) {
   const prefix = ['scene:' + scene.id, 'token:' + t.id];
@@ -638,6 +644,8 @@ function applyCardData(tx, scene, t, info) {
     tx.set(prefix.concat(['data', p[1]]), max);
     tx.set(prefix.concat(['data', p[2]]), max);
   });
+  const evasion = U.isNum(info.evasion) ? info.evasion : null;
+  if (t.data.evasion !== evasion) tx.set(prefix.concat(['data', 'evasion']), evasion);
   if (t.data.deathThreshold !== null) tx.set(prefix.concat(['data', 'deathThreshold']), null);   // 死阈回到默认
 }
 // 绑定（或更换）角色卡：角色卡原文只存在工程级卡库 project.cards 里。
@@ -662,7 +670,7 @@ Actions.bindCard = function (id, text) {
   if (!cardId) {
     cardId = U.uid('card');
     while (p.cards[cardId]) cardId = U.uid('card');
-    tx.set(['cards', cardId], { id: cardId, name: info.name, text: text, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, createdAt: now, updatedAt: now });
+    tx.set(['cards', cardId], { id: cardId, name: info.name, text: text, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, evasion: info.evasion, createdAt: now, updatedAt: now });
   }
   const base = ['scene:' + scene.id, 'token:' + id];
   if (t.cardId !== cardId) tx.set(base.concat(['cardId']), cardId);
@@ -691,6 +699,7 @@ function refreshCardMeta(tx, card, info) {
   tx.set(base.concat(['maxHp']), info.maxHp);
   tx.set(base.concat(['maxMp']), info.maxMp);
   tx.set(base.concat(['maxSp']), info.maxSp);
+  tx.set(base.concat(['evasion']), info.evasion);
 }
 // 按角色卡重设单枚棋子：重新读取它绑定的角色卡，把名字 / 缩写、最大及当前的生命 / 法力 / 精神值和死阈
 // 恢复成卡片数据。只影响这一枚棋子；所有更改记为一条历史。
@@ -741,16 +750,18 @@ Actions.updateCard = function (cardId, text) {
   const tx = History.tx('编辑角色卡');
   const base = ['cards', cardId];
   const sameText = card.text === text;
-  const sameMeta = card.name === info.name && card.maxHp === info.maxHp && card.maxMp === info.maxMp && card.maxSp === info.maxSp;
+  const sameMeta = card.name === info.name && card.maxHp === info.maxHp && card.maxMp === info.maxMp && card.maxSp === info.maxSp
+    && (U.isNum(card.evasion) ? card.evasion : null) === info.evasion;
   if (!sameText) tx.set(base.concat(['text']), text);
   if (!sameMeta) {
     tx.set(base.concat(['name']), info.name);
     tx.set(base.concat(['maxHp']), info.maxHp);
     tx.set(base.concat(['maxMp']), info.maxMp);
     tx.set(base.concat(['maxSp']), info.maxSp);
+    tx.set(base.concat(['evasion']), info.evasion);
   }
   if (!sameText || !sameMeta) tx.set(base.concat(['updatedAt']), now);
-  // 只有卡名或识别到的生命 / 法力 / 精神值发生变化时才重设引用它的棋子；
+  // 只有卡名或识别到的生命 / 法力 / 精神 / 回避值发生变化时才重设引用它的棋子；
   // 只改描述文字不会重置各棋子的当前状态和死阈。
   if (!sameMeta) {
     p.scenes.forEach(function (s) {
@@ -762,6 +773,40 @@ Actions.updateCard = function (cardId, text) {
   const changed = tx.commit();
   if (changed) App.changed();
   return { ok: true, changed: changed, cardId: cardId, name: info.name, users: users, synced: (!sameMeta ? users : 0), info: info };
+};
+
+// ---------- 命中判定 ----------
+// 工具的方形范围只负责给出一块地图坐标矩形；这里只改被判定棋子的 hitMark（'hit' / 'miss' / null）。
+// 不清除范围外的旧标记；回避值不是有效数字的棋子不参与比较，原标记保持不变。
+Actions.judgeHit = function (hitValue, square) {
+  const scene = App.scene();
+  if (!scene || !square) return { ok: false, reason: 'no-scene', total: 0, judged: 0, hit: 0, miss: 0, missing: [], changed: false };
+  if (!Number.isInteger(hitValue)) return { ok: false, reason: 'invalid-hit', total: 0, judged: 0, hit: 0, miss: 0, missing: [], changed: false };
+  const targets = Tools.hitTargets(scene, square);
+  const tx = History.tx('命中判定');
+  let hit = 0, miss = 0;
+  const missing = [];
+  targets.forEach(function (t) {
+    if (!U.isNum(t.data.evasion)) { missing.push(t.base.name || '未命名棋子'); return; }
+    const mark = hitValue >= t.data.evasion ? 'hit' : 'miss';
+    if (mark === 'hit') hit++; else miss++;
+    if (t.data.hitMark !== mark) tx.set(['scene:' + scene.id, 'token:' + t.id, 'data', 'hitMark'], mark);
+  });
+  const changed = tx.commit();
+  if (changed) App.changed();
+  return { ok: true, total: targets.length, judged: hit + miss, hit: hit, miss: miss, missing: missing, changed: changed };
+};
+// 手动清除：只清当前场景全部棋子的命中 / 未命中标记，其他字段不动；整批一条可撤销历史。
+Actions.clearHitMarks = function () {
+  const scene = App.scene();
+  if (!scene) return { ok: false, reason: 'no-scene', cleared: 0, changed: false };
+  const marked = scene.tokens.filter(function (t) { return t.data.hitMark === 'hit' || t.data.hitMark === 'miss'; });
+  if (!marked.length) return { ok: true, cleared: 0, changed: false };
+  const tx = History.tx('清除命中标记');
+  marked.forEach(function (t) { tx.set(['scene:' + scene.id, 'token:' + t.id, 'data', 'hitMark'], null); });
+  const changed = tx.commit();
+  if (changed) App.changed();
+  return { ok: true, cleared: marked.length, changed: changed };
 };
 
 // ---------- 棋子数据表顺序 ----------

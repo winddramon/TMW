@@ -14,14 +14,16 @@ Schema.FIELDS = [
   // tableGroup: 'mana' 的四列在数据表里默认折叠，由第一行的“展开 MP / SP 列”按钮手动展开；
   // 字段本身、右侧面板、角色卡识别、工程存储与导出都不受影响。
   { id: 'name', label: '名称', type: 'text', group: 'base', width: 150, tableWidth: '14.4%' },
-  { id: 'initiative', label: '先攻值', type: 'number', group: 'data', width: 80, tableWidth: '6.8%' },
-  { id: 'hpCurrent', label: '当前生命值', short: 'HP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'hpMax', label: '最大生命值', short: 'MHP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%' },
-  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
-  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
-  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
-  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '6.9%', tableGroup: 'mana' },
-  { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '14%' }
+  { id: 'initiative', label: '先攻值', type: 'number', group: 'data', width: 80, tableWidth: '6.5%' },
+  { id: 'hpCurrent', label: '当前生命值', short: 'HP', type: 'number', group: 'data', width: 88, tableWidth: '6.2%' },
+  { id: 'hpMax', label: '最大生命值', short: 'MHP', type: 'number', group: 'data', width: 88, tableWidth: '6.2%' },
+  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '6%', tableGroup: 'mana' },
+  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '6%', tableGroup: 'mana' },
+  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '6%', tableGroup: 'mana' },
+  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '6%', tableGroup: 'mana' },
+  // 回避是每枚棋子当前使用的值：绑定 / 重设角色卡时读取，之后可单独手动覆盖。integer 表示只保存整数。
+  { id: 'evasion', label: '回避', type: 'number', group: 'data', width: 88, tableWidth: '6.6%', integer: true },
+  { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '12.6%' }
 ];
 // 先攻顺序（token.data.initiativeOrder）是程序内部的排序结果：由“按先攻值排序”和上下移按钮维护，
 // 依赖它决定表格顺序，但不再作为可编辑字段出现在字段注册表、数据表列和右侧面板里。
@@ -106,15 +108,21 @@ Schema.cardNameOf = function (lines) {
 // 角色卡上的三类数值标签。既可以单独成行（HP 45 / 法力值 20），也可以写在同一行（HP45 MP10 SP5）。
 // “最大”前缀可省略；法力值、法力（以及魔力的常见写法）视为 MP，精神值 / 精神视为 SP。
 const CARD_STAT_SOURCE = '(?:最大)?(?:HP|MP|SP|生命值|生命|体力|法力值|法力|魔力值|魔力|精神值|精神力|精神)(?![A-Za-z])';
+// 回避的别称“闪避”只在明确的属性位置识别，不能把技能 / 装备说明里的“闪避+1”当作常驻值。
+const CARD_EVASION_SOURCE = '(?:回避|闪避)(?:值)?';
 // 只有“以数值标签开头”的行才当作属性行。角色卡正文里常出现“5HP（0/7）1MP（0/7）1SP（0/7）”
 // 这类升级点数说明、“5HP/1SP/1MP 为 1 点”这类消耗说明，以及“失去 1 点精神”这类叙述；
 // 这些行里的数字不是棋子的属性，不能因为同一行出现了 HP / MP / SP 字样就拿来当最大值。
 // 允许 Markdown 的引用、列表、标题和强调符号开头，例如 `- HP 45`、`**MP** 10`。
-Schema.cardStatLine = function (line) {
+Schema.cardNormalizedLine = function (line) {
   let text = String(line || '');
   try { text = text.normalize('NFKC'); } catch (err) { /* 旧环境没有 normalize 时按原样解析 */ }
   text = text.replace(/＝/g, '=');
-  let s = text.replace(/^[\s\uFEFF\u200B]+/, '');
+  return text;
+};
+// 去掉一行开头允许的 Markdown 引用 / 列表 / 标题 / 强调符号，供属性标签判断使用。
+Schema.cardAttrText = function (line) {
+  let s = Schema.cardNormalizedLine(line).replace(/^[\s\uFEFF\u200B]+/, '');
   for (let i = 0; i < 4; i++) {
     const before = s;
     s = s.replace(/^>\s*/, '')
@@ -123,6 +131,11 @@ Schema.cardStatLine = function (line) {
       .replace(/^(?:\*\*|__)(?=\S)/, '');
     if (s === before) break;
   }
+  return s;
+};
+Schema.cardStatLine = function (line) {
+  const text = Schema.cardNormalizedLine(line);
+  const s = Schema.cardAttrText(line);
   const m = new RegExp('^' + CARD_STAT_SOURCE, 'i').exec(s);
   if (!m) return null;
   const label = m[0], next = s.charAt(label.length);
@@ -135,10 +148,76 @@ Schema.cardStatKind = function (label) {
   if (/MP|法力|魔力/i.test(label)) return 'mp';
   return 'sp';
 };
+// 只计算纯数字算式的前缀（支持 + - * / x × ÷ 与括号），不执行任意脚本。
+// 例如 "19+4" → 23；"50+10" → 60；"20(飞行时额外+1)" 只读算式前缀 20，忽略括号说明。
+Schema.cardArithmetic = function (str) {
+  const s = String(str || '');
+  let i = 0, bad = false;
+  const ws = function () { while (i < s.length && /\s/.test(s.charAt(i))) i++; };
+  function number() {
+    ws();
+    const m = /^(?:\d+(?:\.\d+)?|\.\d+)/.exec(s.slice(i));
+    if (!m) return null;
+    i += m[0].length;
+    return Number(m[0]);
+  }
+  function factor() {
+    ws();
+    let sign = 1;
+    while (s.charAt(i) === '+' || s.charAt(i) === '-') {
+      if (s.charAt(i) === '-') sign = -sign;
+      i++; ws();
+    }
+    let v;
+    if (s.charAt(i) === '(') {
+      i++;
+      v = expr();
+      ws();
+      if (v === null || s.charAt(i) !== ')') { bad = true; return null; }
+      i++;
+    } else v = number();
+    if (v === null) { bad = true; return null; }
+    return sign * v;
+  }
+  function term() {
+    let v = factor();
+    if (v === null) return null;
+    while (true) {
+      ws();
+      const op = s.charAt(i);
+      if (op !== '*' && op !== '/' && op !== 'x' && op !== 'X' && op !== '×' && op !== '÷') break;
+      i++;
+      const r = factor();
+      if (r === null) { bad = true; return null; }
+      if ((op === '/' || op === '÷') && r === 0) { bad = true; return null; }
+      if (op === '*' || op === 'x' || op === 'X' || op === '×') v *= r;
+      else v /= r;
+    }
+    return v;
+  }
+  function expr() {
+    let v = term();
+    if (v === null) return null;
+    while (true) {
+      ws();
+      const op = s.charAt(i);
+      if (op !== '+' && op !== '-') break;
+      i++;
+      const r = term();
+      if (r === null) { bad = true; return null; }
+      v = op === '+' ? v + r : v - r;
+    }
+    return v;
+  }
+  const value = expr();
+  if (bad || value === null || !Number.isFinite(value)) return null;
+  return value;
+};
 // 从某个标签后面的片段里取值：
 // 先截掉片段后面出现的其他字段（字母/中文标签 + 冒号、等号或数字，例如 AC: 15、等级3、速度 6）；
 // 算式里 "10+魅力=12" 的“魅力=12”不算新字段（前面是运算符），这样 MP智力+魅力=10 也能取到 10；
-// 然后有“=”取最后一个“=”后的第一个数字，否则有“当前/最大”取后者，否则取第一个数字。
+// 有“=”取最后一个“=”后的最终算式结果（兼容 19+4、50+10 这类没有再次写出总和的卡）；
+// 没有“=”时保留“当前/最大”取后者的语义；纯数字算式也计算到最终值，遇到属性名等无法计算的式子则不猜。
 Schema.cardStatValue = function (seg, min) {
   let s = String(seg || '');
   const boundary = /[A-Za-z]{2,8}\s*(?:[:：=]|\d)|[\u4e00-\u9fff]{1,8}\s*(?:[:：=]|\d)/g;
@@ -151,15 +230,26 @@ Schema.cardStatValue = function (seg, min) {
     cut = m.index; break;
   }
   if (cut > 0) s = s.slice(0, cut);
+  s = s.replace(/^[\s:：=*_`]+/, '');   // 标签和数值之间的冒号、等号、强调符号或空白不属于算式
   const eq = s.lastIndexOf('=');
-  let hit = null;
-  if (eq >= 0) hit = /(\d+(?:\.\d+)?)/.exec(s.slice(eq + 1));
-  else {
+  let raw = null;
+  if (eq >= 0) {
+    raw = Schema.cardArithmetic(s.slice(eq + 1));
+  } else {
     const frac = /(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/.exec(s);
-    hit = frac ? [frac[0], frac[2]] : /(\d+(?:\.\d+)?)/.exec(s);
+    if (frac) raw = Number(frac[2]);
+    else {
+      raw = Schema.cardArithmetic(s);
+      // “法力值上限 6”“生命约为 45”这类数值前带说明文字的简单写法仍取第一个数；
+      // 以数字开头的算式若含属性名而无法求值（如“15+敏捷/2”），上面的算术解析返回空后不猜数字。
+      if (raw === null && !/^[+\-＋－(.\d]/.test(s)) {
+        const plain = /(\d+(?:\.\d+)?)/.exec(s);
+        if (plain) raw = Number(plain[1]);
+      }
+    }
   }
-  if (!hit) return null;
-  const n = Math.round(Number(hit[1]));
+  if (raw === null) return null;
+  const n = Math.round(raw);
   return Number.isFinite(n) && n >= min ? Math.min(n, 9999) : null;
 };
 // 只解析通过 Schema.cardStatLine 判定的属性行：从一行里找出三类数值标签（同一行可以出现多个），
@@ -188,11 +278,35 @@ Schema.cardStatsOf = function (line) {
 Schema.cardHpOf = function (line) { return Schema.cardStatsOf(line).hp; };
 Schema.cardMpOf = function (line) { return Schema.cardStatsOf(line).mp; };
 Schema.cardSpOf = function (line) { return Schema.cardStatsOf(line).sp; };
+// 从一行里读取回避：只接受独立的属性行，或已经以 HP / MP / SP 等属性开头的同行数据。
+// 支持“回避：18”“回避18”“**闪避** 18”“SP 11  回避18”；不读取说明文字中的闪避加成。
+Schema.cardEvasionOfLine = function (line) {
+  const s = Schema.cardAttrText(line);
+  if (!s) return null;
+  const attrStat = Schema.cardStatLine(line) !== null;
+  const re = new RegExp(CARD_EVASION_SOURCE, 'g'), marks = [];
+  let m;
+  while ((m = re.exec(s))) marks.push({ index: m.index, end: m.index + m[0].length });
+  marks.forEach(function (mk, idx) {
+    if (mk.index !== 0 && !attrStat) return;
+    const rest = s.slice(mk.end);
+    // 标签后必须是数值、正负号或分隔符；“回避能力”“闪避和命中”等叙述不会命中。
+    const valueStart = rest.replace(/^[\s*_`]+/, '');
+    if (valueStart !== '' && !/^(?:[:：=]|[+\-＋－]?\s*\d|[为是])/.test(valueStart)) return;
+    const next = marks[idx + 1];
+    const seg = rest.slice(0, next ? next.index - mk.end : rest.length);
+    const val = Schema.cardStatValue(seg, 0);
+    if (val !== null) mk.value = val;
+  });
+  const hit = marks.find(function (mk) { return mk.value !== undefined; });
+  return hit ? hit.value : null;
+};
 // 返回 { name, maxHp, maxMp, maxSp, line, mpLine, spLine }；对应的 max 值为 null 表示没有识别到该项，
 // line / mpLine / spLine 是用到的那一行（同一行可能同时提供多项数据）。
 Schema.cardInfo = function (text) {
   const lines = String(text || '').split(/\r\n|\r|\n/);
-  const out = { name: Schema.cardNameOf(lines), maxHp: null, maxMp: null, maxSp: null, line: null, mpLine: null, spLine: null };
+  const out = { name: Schema.cardNameOf(lines), maxHp: null, maxMp: null, maxSp: null, evasion: null,
+    line: null, mpLine: null, spLine: null, evasionLine: null };
   for (const raw of lines) {
     const line = raw.replace(/[\u00a0\u3000\t]/g, ' ').replace(/＝/g, '=').trim();
     if (!line) continue;
@@ -200,7 +314,11 @@ Schema.cardInfo = function (text) {
     if (out.maxHp === null && found.hp !== null) { out.maxHp = found.hp; out.line = line; }
     if (out.maxMp === null && found.mp !== null) { out.maxMp = found.mp; out.mpLine = line; }
     if (out.maxSp === null && found.sp !== null) { out.maxSp = found.sp; out.spLine = line; }
-    if (out.maxHp !== null && out.maxMp !== null && out.maxSp !== null) break;
+    if (out.evasion === null) {
+      const ev = Schema.cardEvasionOfLine(raw);
+      if (ev !== null) { out.evasion = ev; out.evasionLine = line; }
+    }
+    if (out.maxHp !== null && out.maxMp !== null && out.maxSp !== null && out.evasion !== null) break;
   }
   return out;
 };
@@ -209,17 +327,21 @@ Schema.normalizeCard = function (c) {
   return {
     name: typeof c.name === 'string' ? c.name : '', text: c.text,
     maxHp: U.isNum(c.maxHp) ? c.maxHp : null, maxMp: U.isNum(c.maxMp) ? c.maxMp : null, maxSp: U.isNum(c.maxSp) ? c.maxSp : null,
+    evasion: U.isNum(c.evasion) ? Math.round(c.evasion) : null,
     boundAt: typeof c.boundAt === 'string' ? c.boundAt : ''
   };
 };
 // 角色卡库条目（project.cards[id]）：原文、识别结果和创建 / 更新时间都只存一份。
 Schema.normalizeCardEntry = function (c, id) {
   if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) return null;
+  const info = Schema.cardInfo(c.text);
   return {
     id: typeof c.id === 'string' && c.id ? c.id : (id || ''),
-    name: typeof c.name === 'string' ? c.name : '',
+    name: typeof c.name === 'string' ? c.name : info.name,
     text: c.text,
-    maxHp: U.isNum(c.maxHp) ? c.maxHp : null, maxMp: U.isNum(c.maxMp) ? c.maxMp : null, maxSp: U.isNum(c.maxSp) ? c.maxSp : null,
+    // 旧工程原本带有缓存项时用新版解析刷新缓存的最终值；原本缺失的缓存项仍保持 null，不擅自填入旧数据。
+    maxHp: U.isNum(c.maxHp) ? info.maxHp : null, maxMp: U.isNum(c.maxMp) ? info.maxMp : null, maxSp: U.isNum(c.maxSp) ? info.maxSp : null,
+    evasion: info.evasion,
     createdAt: typeof c.createdAt === 'string' ? c.createdAt : '', updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : ''
   };
 };
@@ -288,7 +410,8 @@ Schema.newToken = function (o) {
       x: U.num(o.x, 0), y: U.num(o.y, 0), sizeCells: U.clamp(U.num(o.sizeCells, 1), Schema.TOKEN_SIZE_MIN, Schema.TOKEN_SIZE_MAX),
       snap: Grid.normalizeSnap(o.snap, Grid.DEFAULT_TOKEN_SNAP), visible: true, locked: false, z: 0, note: ''
     },
-    data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null, deathThreshold: null, status: '' },
+    data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null,
+      evasion: null, deathThreshold: null, status: '', hitMark: null },
     display: { label: true, hpBar: true },
     cardId: null, cardBoundAt: null,
     ext: {}
@@ -386,7 +509,7 @@ Schema.migrate = function (p) {
             id = U.uid('card');
             while (p.cards[id]) id = U.uid('card');
             const c = Schema.normalizeCard(legacy) || { name: '', text: legacy.text, maxHp: null, maxMp: null, maxSp: null, boundAt: '' };
-            p.cards[id] = { id: id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp,
+            p.cards[id] = { id: id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, evasion: c.evasion,
               createdAt: c.boundAt || now, updatedAt: c.boundAt || now };
             byText.set(legacy.text, id);
           }
@@ -426,6 +549,7 @@ Schema.normalize = function (p) {
     s.size = Schema.normalizeSize(s.size, s.map, s.grid.size);
     s.tokens.forEach(function (t) {
       t.ext = t.ext || {};
+      const hadEvasion = Object.prototype.hasOwnProperty.call(t.data || {}, 'evasion');
       t.base = Object.assign({ name: '棋子', abbr: '', assetId: null, color: Schema.TOKEN_COLORS[0], borderColor: null, shape: 'circle', x: 0, y: 0, sizeCells: 1, snap: Grid.DEFAULT_TOKEN_SNAP, visible: true, locked: false, z: 0, note: '' }, t.base);
       t.base.name = String(t.base.name || '棋子');
       t.base.abbr = String(t.base.abbr || U.makeAbbr(t.base.name)).slice(0, 3);
@@ -445,10 +569,15 @@ Schema.normalize = function (p) {
         if (f.type === 'number') { if (!U.isNum(t.data[f.id])) t.data[f.id] = null; }
         else if (typeof t.data[f.id] !== 'string') t.data[f.id] = '';
       });
+      if (U.isNum(t.data.evasion)) t.data.evasion = Math.round(t.data.evasion);
+      // 标记只有两种有效状态；未知值按未标记处理。
+      if (t.data.hitMark !== 'hit' && t.data.hitMark !== 'miss') t.data.hitMark = null;
       t.display = Object.assign({ label: true, hpBar: true }, t.display || {});
       // 角色卡改为工程级卡库引用：没有 / 指向不存在的卡都按未绑定处理，并移除 v1 的内嵌副本
       t.cardId = (typeof t.cardId === 'string' && p.cards[t.cardId]) ? t.cardId : null;
       t.cardBoundAt = t.cardId ? (typeof t.cardBoundAt === 'string' ? t.cardBoundAt : '') : null;
+      // 旧工程没有回避字段：首次归一化时按绑定卡补读；之后 null 是一个有意义的结果（未设置 / 手动清空），不再自动覆盖。
+      if (!hadEvasion) t.data.evasion = t.cardId && p.cards[t.cardId] && U.isNum(p.cards[t.cardId].evasion) ? p.cards[t.cardId].evasion : null;
       delete t.card;
     });
     s.shapes.forEach(function (sh) {
