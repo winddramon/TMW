@@ -1308,7 +1308,7 @@ let browser = null;
     A.Render.draw();
     return { fields: A.Schema.FIELDS.length, badge: window.__extBadge, tokens: A.scene().tokens.length, builtin: A.Shapes.BUILTIN.map(t => t.id) };
   });
-  check(ext.fields === 11 && ext.builtin.indexOf('tpl_builtin_line') > 0, '登记自定义字段和形状生成器后无需改动现有模块');
+  check(ext.fields === 20 && ext.builtin.indexOf('tpl_builtin_line') > 0, '登记自定义字段和形状生成器后无需改动现有模块');
   check(ext.badge === ext.tokens, '新视觉绑定类型按注册表分发到每枚棋子（' + ext.badge + '/' + ext.tokens + '）');
   check((await page.locator('#bottom-body thead th:text-is("临时生命值")').count()) === 1, '数据表自动出现新字段列');
   await openShapeMenu('builtin');
@@ -1961,9 +1961,9 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.2.0') && historyText.includes('命中') && historyText.includes('HIT! / MISS') && historyText.includes('回避') && historyText.includes('版本 1.1.4') && historyText.includes('共享卡库') && historyText.includes('角色卡库') && historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
+  check(historyText.includes('版本 1.2.0') && historyText.includes('命中') && historyText.includes('HIT! / MISS') && historyText.includes('回避') && historyText.includes('“伤害”工具') && historyText.includes('ZERO') && historyText.includes('“抗性”组') && historyText.includes('全抗') && historyText.includes('版本 1.1.4') && historyText.includes('共享卡库') && historyText.includes('角色卡库') && historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
     && expectedChangelog.length < 1550 && expectedChangelog.indexOf('【本次') < 0,
-    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，包含 1.2.0 的命中判定、回避与数值表达式说明');
+    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，包含 1.2.0 的命中、伤害判定、抗性、回避与数值表达式说明');
   const history114 = historyText.slice(historyText.indexOf('版本 1.1.4'), historyText.indexOf('版本 1.1.3'));
   check(history114.length > 0 && history114.length < 260 && history114.includes('共享卡库') && history114.includes('角色卡库'), '1.1.4 的更新履历保持简略（' + history114.trim().length + ' 字符），只写共享卡库与角色卡库弹窗的要点');
   const history112 = historyText.slice(historyText.indexOf('版本 1.1.2'), historyText.indexOf('版本 1.1.1'));
@@ -1980,7 +1980,7 @@ let browser = null;
   await page.waitForFunction(id => __tmw.state.project.id !== id, manaPrevProj, { timeout: 8000 });
   await page.waitForTimeout(150);
   const manaFieldDefs = await ev(() => __tmw.Schema.FIELDS.map(f => ({ id: f.id, label: f.label, short: f.short || '' })));
-  check(manaFieldDefs.map(f => f.id).join('|') === 'name|initiative|hpCurrent|hpMax|mpCurrent|mpMax|spCurrent|spMax|evasion|status'
+  check(manaFieldDefs.map(f => f.id).join('|') === 'name|initiative|hpCurrent|hpMax|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status'
     && manaFieldDefs.filter(f => ['mpCurrent', 'mpMax', 'spCurrent', 'spMax'].indexOf(f.id) >= 0).map(f => f.label).join(',') === '当前法力值,最大法力值,当前精神值,最大精神值'
     && manaFieldDefs.find(f => f.id === 'hpCurrent').short === 'HP' && manaFieldDefs.find(f => f.id === 'hpMax').short === 'MHP'
     && manaFieldDefs.find(f => f.id === 'mpCurrent').short === 'MP' && manaFieldDefs.find(f => f.id === 'mpMax').short === 'MMP'

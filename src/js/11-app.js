@@ -3,11 +3,12 @@ App.state = {
   project: null, index: [], selection: null, selected: [],
   ui: {
     fogMode: 'reveal', fogBrush: 3, tableExpanded: true,
-    tableHeight: 232, tableManaOpen: false,
+    tableHeight: 232, tableManaOpen: false, tableResistOpen: false,
     pendingShape: { templateId: 'tpl_builtin_square' }, shapeParams: {}, shapeRotation: {}, tokenImageTarget: null,
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off',
-    hitValue: null, hitRange: 1   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
+    hitValue: null, hitRange: 1,   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
+    damageValue: null, damageType: '', damageType2: '', damageRange: 1   // 伤害判定的临时参数：重选工具或刷新后复位
   }
 };
 App.pings = [];

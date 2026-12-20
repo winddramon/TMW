@@ -174,6 +174,32 @@ UI.renderToolOptions = function (force) {
       h('label', {class:'hit-option', for:'hit-range'}, h('span', null, '命中范围'), hitRange),
       btn('清除命中标记', function () { UI.clearHitMarks(); }, {id:'btn-clear-hit-marks', cls:'small', title:'清除当前场景全部棋子的 HIT! / MISS 标记（可撤销；不修改任何数值）'})
     );
+  } else if (id === 'damage') {
+    const damageValue = h('input', {type:'number', id:'damage-value', class:'damage-value', min:'0', step:'1', value: ui.damageValue === null ? '' : ui.damageValue,
+      placeholder:'减免前的伤害值', 'aria-label':'伤害值', autocomplete:'off',
+      oninput: function (ev) { ui.damageValue = U.parseNum(ev.target.value); }});
+    const typeOptions = [{ id: '', label: '请选择' }].concat(Schema.RESISTANCE_TYPES.map(function (t) { return { id: t.id, label: t.label + '（' + t.short + '）' }; }));
+    const typeOptions2 = [{ id: '', label: '无（单属性）' }].concat(Schema.RESISTANCE_TYPES.map(function (t) { return { id: t.id, label: t.label + '（' + t.short + '）' }; }));
+    const damageType = selectInput(ui.damageType, typeOptions, function (v) {
+      ui.damageType = v;
+      if (!v || ui.damageType2 === v) ui.damageType2 = '';
+      UI.renderToolOptions(true);
+    });
+    damageType.id = 'damage-type'; damageType.setAttribute('aria-label', '伤害类型');
+    const damageType2 = selectInput(ui.damageType2, typeOptions2, function (v) { ui.damageType2 = v; });
+    damageType2.id = 'damage-type2'; damageType2.setAttribute('aria-label', '第二伤害类型（可选）');
+    const damageRange = h('select', {id:'damage-range', 'aria-label':'伤害范围',
+      onchange: function (ev) { ui.damageRange = U.clamp(Math.round(Number(ev.target.value) || 1), 1, 5); Render.requestDraw(); }},
+      [1, 2, 3, 4, 5].map(function (n) { return h('option', {value:String(n)}, n + ' 格'); }));
+    damageRange.value = String(ui.damageRange);
+    kids.push(
+      h('label', {class:'hit-option', for:'damage-value'}, h('span', null, '伤害值'), damageValue),
+      h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
+      h('label', {class:'hit-option', for:'damage-type2'}, h('span', null, '第二类型'), damageType2),
+      h('label', {class:'hit-option', for:'damage-range'}, h('span', null, '范围'), damageRange),
+      btn('处理伤害', function () { UI.processDamage(); }, {id:'btn-apply-damage', cls:'small primary', title:'把当前场景全部待处理伤害记入生命值并清除标记（可撤销；不修改其他数据）'}),
+      btn('清除伤害标记', function () { UI.clearDamageMarks(); }, {id:'btn-clear-damage-marks', cls:'small', title:'只清除当前场景全部待处理伤害标记，不扣生命值（可撤销）'})
+    );
   }
   if (id !== 'select') kids.push(h('span', {class:'spacer'}), btn('退出' + tool.label + '工具', function () { Tools.set('select'); }, {cls:'small'}));
   box.replaceChildren.apply(box, kids);
@@ -198,6 +224,40 @@ UI.clearHitMarks = function () {
   if (!r.ok) return r;
   if (!r.cleared) { UI.toast('当前场景没有命中标记', 'warn'); return r; }
   UI.toast('已清除当前场景 ' + r.cleared + ' 枚棋子的命中 / 未命中标记（可撤销）', 'ok');
+  return r;
+};
+UI.judgeDamage = function (square) {
+  const ui = App.state.ui;
+  const types = ui.damageType ? [ui.damageType].concat(ui.damageType2 ? [ui.damageType2] : []) : [];
+  const r = Actions.judgeDamage(ui.damageValue, types, square);
+  if (!r.ok) {
+    if (r.reason === 'invalid-damage') UI.toast('请先填写非负整数伤害值（抗性应用前的数值）', 'warn');
+    else if (r.reason === 'duplicate-type') UI.toast('两种伤害类型不能相同', 'warn');
+    else if (r.reason === 'invalid-type') UI.toast('请先选择一种伤害类型；双属性需选择第二种不同的类型', 'warn');
+    return r;
+  }
+  let msg;
+  if (!r.total) msg = '伤害范围内没有可判定的棋子';
+  else {
+    msg = '伤害判定：标记 ' + r.total + ' 枚';
+    if (r.damaged) msg += '，' + r.damaged + ' 枚待扣共 ' + r.totalDamage + ' 点';
+    if (r.zero) msg += '，' + r.zero + ' 枚 ZERO（无伤）';
+  }
+  UI.toast(msg, r.total ? 'ok' : 'warn');
+  return r;
+};
+UI.processDamage = function () {
+  const r = Actions.processDamage();
+  if (!r.ok) return r;
+  if (!r.processed) { UI.toast('当前场景没有待处理的伤害标记', 'warn'); return r; }
+  UI.toast('已处理 ' + r.processed + ' 枚棋子的伤害，共扣 ' + r.totalDamage + ' 点生命值，并清除伤害标记（可撤销）', 'ok');
+  return r;
+};
+UI.clearDamageMarks = function () {
+  const r = Actions.clearDamageMarks();
+  if (!r.ok) return r;
+  if (!r.cleared) { UI.toast('当前场景没有伤害标记', 'warn'); return r; }
+  UI.toast('已清除当前场景 ' + r.cleared + ' 枚棋子的伤害标记，生命值未改动（可撤销）', 'ok');
   return r;
 };
 
@@ -699,14 +759,32 @@ function renderTokenPanel(scene, t) {
   return els;
 }
 
-// 角色卡面板上的识别结果摘要（沿用“卡片生命值：…”的写法，后面补上法力值和精神值）
+// 把九项抗性压缩成非零项摘要；全抗已在解析时计入各类型，这里只展示最终抗性。
+UI.resistanceBits = function (res) {
+  const bits = [];
+  Schema.RESISTANCE_TYPES.forEach(function (t) {
+    const value = res && U.isNum(res[t.id]) ? Math.round(res[t.id]) : 0;
+    if (value !== 0) bits.push(t.label + ' ' + value);
+  });
+  return bits;
+};
+UI.cardResistanceSourceLines = function (info) {
+  const lines = [];
+  if (!info || !info.resistanceLines) return lines;
+  Schema.RESISTANCE_TYPES.forEach(function (t) { if (info.resistanceLines[t.id]) lines.push(info.resistanceLines[t.id]); });
+  if (info.resistanceLines.all) lines.push(info.resistanceLines.all);
+  return lines;
+};
+// 角色卡面板上的识别结果摘要（沿用“卡片生命值：…”的写法，后面补上法力值、精神值、回避和抗性）
 UI.cardStatSummary = function (card) {
   const bits = [];
   if (card.maxHp !== null && card.maxHp !== undefined) bits.push('卡片生命值：' + card.maxHp);
   if (card.maxMp !== null && card.maxMp !== undefined) bits.push('卡片法力值：' + card.maxMp);
   if (card.maxSp !== null && card.maxSp !== undefined) bits.push('卡片精神值：' + card.maxSp);
   if (card.evasion !== null && card.evasion !== undefined) bits.push('卡片回避值：' + card.evasion);
-  return bits.length ? bits.join(' · ') : '没有从卡片识别到生命值、法力值、精神值或回避值';
+  const res = UI.resistanceBits(card.resistances);
+  if (res.length) bits.push('卡片抗性：' + res.join('、'));
+  return bits.length ? bits.join(' · ') : '没有从卡片识别到生命值、法力值、精神值、回避值或抗性';
 };
 // 角色卡：查看窗口（只读纯文本）
 UI.showCardText = function (title, text) {
@@ -747,21 +825,25 @@ UI.openCardBind = function (tokenId) {
   function refresh() {
     if (!ta.value.trim()) { hint.textContent = ''; hint.className = 'muted small-text'; src.textContent = ''; return; }
     const r = Schema.cardInfo(ta.value);
-    const nothing = r.maxHp === null && r.maxMp === null && r.maxSp === null && r.evasion === null;
+    const resBits = UI.resistanceBits(r.resistances);
+    const hasResLines = Object.keys(r.resistanceLines).length > 0;
+    const nothing = r.maxHp === null && r.maxMp === null && r.maxSp === null && r.evasion === null && !hasResLines;
     hint.className = 'small-text' + (nothing ? ' muted' : '');
     const found = [];
     if (r.maxHp !== null) found.push('最大生命值 ' + r.maxHp);
     if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
     if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
     if (r.evasion !== null) found.push('回避值 ' + r.evasion);
+    if (hasResLines) found.push('抗性 ' + (resBits.length ? resBits.join('、') : '均为 0'));
     const hasVitals = r.maxHp !== null || r.maxMp !== null || r.maxSp !== null;
     hint.textContent = (r.name ? '名字：' + r.name + '。' : '没有读到名字，棋子名称保持不变。') +
       (found.length ? '识别到' + found.join('、') + '。'
         + (hasVitals ? '绑定后对应的当前生命值 / 法力值 / 精神值会重置为最大值；' : '')
         + (r.evasion !== null ? '棋子的回避值会更新为识别值。' : '')
-        : '未识别到生命值、法力值、精神值或回避值：可以绑定，棋子的生命值、法力值和精神值保持不变，回避值会清空。');
+        : '未识别到生命值、法力值、精神值或回避值：可以绑定，棋子的生命值、法力值和精神值保持不变，回避值会清空。')
+      + '绑定后棋子的九项抗性会按角色卡重设（全抗已计入；未写的类型为 0）。';
     const sources = [];
-    [r.line, r.mpLine, r.spLine, r.evasionLine].forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
+    [r.line, r.mpLine, r.spLine, r.evasionLine].concat(UI.cardResistanceSourceLines(r)).forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
     src.textContent = sources.length ? '来源：' + sources.join(' / ') : '';
   }
   UI.modal({
@@ -779,6 +861,8 @@ UI.openCardBind = function (tokenId) {
           if (r.maxMp !== null) got.push('最大法力值 ' + r.maxMp);
           if (r.maxSp !== null) got.push('最大精神值 ' + r.maxSp);
           if (r.evasion !== null) got.push('回避值 ' + r.evasion);
+          const resBits = UI.resistanceBits(r.resistances);
+          if (resBits.length) got.push('抗性 ' + resBits.join('、'));
           UI.toast(got.length ? '已绑定角色卡，识别到' + got.join('、') : '已绑定角色卡（未识别到生命值、法力值、精神值或回避值；生命等数值未改动，回避值已清空）', 'ok');
         }
       }}
@@ -884,12 +968,14 @@ UI.openCardEditor = function (cardId) {
     if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
     if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
     if (r.evasion !== null) found.push('回避值 ' + r.evasion);
+    const resBits = UI.resistanceBits(r.resistances);
+    if (Object.keys(r.resistanceLines).length > 0) found.push('抗性 ' + (resBits.length ? resBits.join('、') : '均为 0'));
     hint.className = 'small-text' + (found.length ? '' : ' muted');
     hint.textContent = (r.name ? '名字：' + r.name + '。' : '没有读到名字。') +
       (found.length ? '识别到' + found.join('、') + '。保存后若卡名或数值有变化，会同步引用它的棋子。'
         : '未识别到生命值、法力值、精神值或回避值：只更新卡文。');
     const sources = [];
-    [r.line, r.mpLine, r.spLine, r.evasionLine].forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
+    [r.line, r.mpLine, r.spLine, r.evasionLine].concat(UI.cardResistanceSourceLines(r)).forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
     src.textContent = sources.length ? '来源：' + sources.join(' / ') : '';
   }
   const warning = h('div', {class:'card-share-warning'},
@@ -1073,10 +1159,13 @@ UI.setTableHeight = function (h, opts) {
   if (!opts || opts.resize !== false) Render.resize();
   return App.state.ui.tableHeight;
 };
-// 数据表中当前可见的列：MP / MMP / SP / MSP 默认折叠，其余字段（含扩展字段）照常显示
+// 数据表中当前可见的列：法力 / 精神四列与九项抗性分别默认折叠，其余字段（含扩展字段）照常显示。
 UI.tableFields = function () {
+  const ui = App.state.ui;
   return Schema.FIELDS.filter(function (f) {
-    return !f.tableGroup || (f.tableGroup === 'mana' && !!App.state.ui.tableManaOpen);
+    return !f.tableGroup
+      || (f.tableGroup === 'mana' && !!ui.tableManaOpen)
+      || (f.tableGroup === 'resistance' && !!ui.tableResistOpen);
   });
 };
 UI.toggleManaColumns = function (open) {
@@ -1087,6 +1176,20 @@ UI.toggleManaColumns = function (open) {
   UI.renderTable();
   Render.resize();
   return next;
+};
+UI.toggleResistanceColumns = function (open) {
+  const ui = App.state.ui;
+  const next = typeof open === 'boolean' ? open : !ui.tableResistOpen;
+  ui.tableResistOpen = next;
+  if (next && !ui.tableExpanded) ui.tableExpanded = true;   // 表格已收起时点开抗性列，顺带把数据表展开
+  UI.renderTable();
+  Render.resize();
+  return next;
+};
+// 抗性展开后一共 22 列，重新分配现有列宽，让 1440×900 下仍能一次看全；折叠时完全沿用原来的列宽。
+UI.TABLE_RESIST_WIDTHS = {
+  name: '10%', initiative: '4.4%', hpCurrent: '4.2%', hpMax: '4.2%', mpCurrent: '4%', mpMax: '4%',
+  spCurrent: '4%', spMax: '4%', evasion: '4.4%', status: '7.4%'
 };
 // 数据表上沿的拖动条：支持鼠标 / 触控拖动、方向键微调（↑ ↓），双击或 Home 恢复默认高度
 UI.initTableResizer = function () {
@@ -1133,6 +1236,7 @@ UI.renderTable = function () {
   const rows = scene ? Actions.sortedTokens(scene) : [];
   const expanded = App.state.ui.tableExpanded;
   const manaOpen = !!App.state.ui.tableManaOpen;
+  const resistOpen = !!App.state.ui.tableResistOpen;
   bottom.classList.toggle('expanded', expanded);
   head.replaceChildren(
     btn(expanded ? '▼ 收起棋子数据表' : '▲ 展开棋子数据表', function () { App.state.ui.tableExpanded = !App.state.ui.tableExpanded; UI.renderTable(); Render.resize(); }, {cls:'small'}),
@@ -1142,6 +1246,11 @@ UI.renderTable = function () {
       title: manaOpen ? '折叠 MP、MMP、SP、MSP 四列（折叠后数据仍保留）' : '展开 MP、MMP、SP、MSP 四列，查看和编辑当前 / 最大法力值与当前 / 最大精神值',
       attrs:{'aria-expanded': manaOpen ? 'true' : 'false', 'aria-controls':'bottom-body'}
     }),
+    btn(resistOpen ? '▲ 收起抗性列' : '▼ 展开抗性列', function () { UI.toggleResistanceColumns(); }, {
+      id:'btn-toggle-resistance', cls:'small',
+      title: resistOpen ? '折叠九项抗性列（折叠后数据仍保留）' : '展开甲、法、火、冰、雷、光、暗、酸、毒九项抗性，查看和编辑当前棋子的抗性',
+      attrs:{'aria-expanded': resistOpen ? 'true' : 'false', 'aria-controls':'bottom-body'}
+    }),
     btn('按先攻值排序', function () { Actions.sortByInitiative(); }, {cls:'small', disabled: rows.length < 2}),
     btn('清空先攻值', function () { Actions.clearInitiatives(); }, {id:'btn-clear-initiative', cls:'small', disabled: rows.length === 0, title:'清空当前场景所有棋子的先攻值（可撤销）'}),
     btn('导出先攻', function () { UI.exportInitiative(); }, {id:'btn-export-init', cls:'small', disabled: rows.length === 0, title:'把当前场景的棋子名称和先攻值复制到剪贴板（不含其他数值）'}),
@@ -1150,16 +1259,21 @@ UI.renderTable = function () {
   UI.applyTableHeight();
   if (!expanded) { body.replaceChildren(); return; }
   const fields = UI.tableFields();
+  const widthOf = function (f) {
+    if (!resistOpen) return f.tableWidth || ((f.width || 120) + 'px');
+    if (f.tableGroup === 'resistance') return '3.4%';
+    return UI.TABLE_RESIST_WIDTHS[f.id] || f.tableWidth || ((f.width || 120) + 'px');
+  };
   const thead = h('thead', null, h('tr', null,
-    h('th', {style:{width:'4.2%'}}, '#'),
+    h('th', {style:{width:resistOpen ? '2.8%' : '4.2%'}}, '#'),
     fields.map(function (f) {
       // 内置数值列用 short 缩写成 HP / MHP、MP / MMP、SP / MSP 节省表头宽度，悬浮时显示完整名称
-      return h('th', {style:{width:f.tableWidth || ((f.width || 120) + 'px')}, title:f.short ? f.label : null, 'data-field':f.id}, f.short || f.label);
+      return h('th', {style:{width:widthOf(f)}, title:f.short ? f.label : null, 'data-field':f.id}, f.short || f.label);
     }),
-    h('th', {class:'sort', style:{width:'7%'}}, '排序'),
-    h('th', {style:{width:'12.2%'}}, '操作')));
+    h('th', {class:'sort', style:{width:resistOpen ? '5.6%' : '7%'}}, '排序'),
+    h('th', {style:{width:resistOpen ? '10.4%' : '12.2%'}}, '操作')));
   const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, App.isSelected('token', t.id)); }));
-  body.replaceChildren(h('table', {class:'data'}, thead, tbody));
+  body.replaceChildren(h('table', {class:'data' + (resistOpen ? ' with-resist' : '')}, thead, tbody));
 };
 
 function renderTableRow(t, i, selected) {

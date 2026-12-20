@@ -99,9 +99,9 @@ let browser = null;
     };
   });
   check(boot.version === '1.2.0' && boot.button.includes('1.2.0') && boot.button.includes('更新履历'), '版本号更新为 1.2.0，顶栏版本按钮同步显示');
-  check(boot.tools.map(t => t.text).join('|') === '选择|移动|形状|地形|迷雾|测量|指示|命中' && boot.hitDef.label === '命中' && boot.hitDef.cursor === 'crosshair',
-    '“命中”排在“指示”之后，是独立的第八个工具：' + boot.tools.map(t => t.text).join('、'));
-  check(boot.fields.join('|') === 'name|initiative|hpCurrent|hpMax|mpCurrent|mpMax|spCurrent|spMax|evasion|status'
+  check(boot.tools.map(t => t.text).join('|') === '选择|移动|形状|地形|迷雾|测量|指示|命中|伤害' && boot.hitDef.label === '命中' && boot.hitDef.cursor === 'crosshair',
+    '“命中”仍紧接“指示”，新增的“伤害”按钮排在命中之后：' + boot.tools.map(t => t.text).join('、'));
+  check(boot.fields.join('|') === 'name|initiative|hpCurrent|hpMax|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status'
     && boot.evasion.label === '回避' && boot.evasion.type === 'number' && boot.evasion.integer === true && boot.evasion.group === 'data',
     '回避登记在扩展后的 MP / SP 四列之后、“状态/备注”之前，是可编辑的整数字段');
   check(boot.fresh.data.evasion === null && boot.fresh.data.hitMark === null, '新棋子的回避与命中标记默认为空（null），没有标记不会绘制任何东西');

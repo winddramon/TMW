@@ -32,9 +32,9 @@ Tools.hitSquare = function (scene, n, mx, my) {
   }
   return { cells: cells, col0: col0, row0: row0, x: g.offsetX + col0 * g.size, y: g.offsetY + row0 * g.size, w: side, h: side };
 };
-// 参与命中判定的棋子：当前场景中未隐藏、未明确死亡，且占格（外接正方形）与范围有正面积交集。
+// 参与范围判定的棋子：当前场景中未隐藏、未明确死亡，且占格（外接正方形）与范围有正面积交集。
 // 锁定、濒死、其他状态和迷雾均不影响参与；回避值是否有效由判定动作另行检查。
-Tools.hitTargets = function (scene, square) {
+Tools.areaTargets = function (scene, square) {
   if (!scene || !square || !(square.w > 0) || !(square.h > 0)) return [];
   const eps = 1e-6;
   return scene.tokens.filter(function (t) {
@@ -44,6 +44,7 @@ Tools.hitTargets = function (scene, square) {
     return right > square.x + eps && left < square.x + square.w - eps && bottom > square.y + eps && top < square.y + square.h - eps;
   });
 };
+Tools.hitTargets = function (scene, square) { return Tools.areaTargets(scene, square); };
 Tools.set = function (id) {
   if (!Tools.defs[id] || id === Tools.currentId) return;
   const prev = Tools.defs[Tools.currentId];
@@ -379,6 +380,44 @@ Tools.register({
     ctx.strokeStyle = 'rgba(0,0,0,0.72)'; ctx.lineWidth = 4 * px;
     ctx.strokeRect(sq.x, sq.y, sq.w, sq.h);
     ctx.strokeStyle = '#ffb84d'; ctx.lineWidth = 2 * px; ctx.setLineDash([7 * px, 4 * px]);
+    ctx.strokeRect(sq.x, sq.y, sq.w, sq.h);
+    ctx.restore();
+  }
+});
+
+// 伤害判定：输入减免前的伤害值，选择一种或两种不同的伤害类型与方形范围。
+// 与命中判定一样，浮动预览和判定参数只存在界面状态；点击时把应用抗性后的最终伤害写进 damageMark。
+Tools.register({
+  id: 'damage', label: '伤害', cursor: 'crosshair',
+  hint: '填写伤害值、类型和范围，左键点击挂起伤害标记；处理后扣血并清除。',
+  enter: function () {
+    const ui = App.state.ui;
+    ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
+    Tools.state = { cursor: null };
+  },
+  move: function (p) {
+    Tools.state.cursor = { mx: p.mx, my: p.my };
+    Render.requestDraw();
+  },
+  down: function (p) {
+    Tools.state.cursor = { mx: p.mx, my: p.my };
+    const scene = App.scene();
+    if (!scene) return;
+    UI.judgeDamage(Tools.hitSquare(scene, App.state.ui.damageRange, p.mx, p.my));
+    Render.requestDraw();
+  },
+  leave: function () { Tools.state.cursor = null; Render.requestDraw(); },
+  exit: function () { Tools.state = {}; Render.requestDraw(); },
+  overlay: function (scene) {
+    const c = Tools.state.cursor;
+    if (!c) return;
+    const sq = Tools.hitSquare(scene, App.state.ui.damageRange, c.mx, c.my), ctx = Render.ctx, px = 1 / Render.cam.scale;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,104,96,0.16)';
+    ctx.fillRect(sq.x, sq.y, sq.w, sq.h);
+    ctx.strokeStyle = 'rgba(0,0,0,0.72)'; ctx.lineWidth = 4 * px;
+    ctx.strokeRect(sq.x, sq.y, sq.w, sq.h);
+    ctx.strokeStyle = '#ff8a80'; ctx.lineWidth = 2 * px; ctx.setLineDash([7 * px, 4 * px]);
     ctx.strokeRect(sq.x, sq.y, sq.w, sq.h);
     ctx.restore();
   }

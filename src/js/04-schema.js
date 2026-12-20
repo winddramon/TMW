@@ -6,6 +6,32 @@ const Schema = App.Schema = {};
 Schema.FORMAT = 'tabletop-map-workbench';
 Schema.VERSION = 2;   // v2：角色卡从棋子内嵌改为工程级 cards 卡库 + 棋子 cardId 引用
 
+// 九种伤害类型与抗性字段：顺序就是数据表抗性组、右侧面板和伤害类型选项的顺序。
+// short 用于窄表头，id 用于伤害判定时取对应抗性，field 是棋子 data 上的稳定字段名。
+Schema.RESISTANCE_TYPES = [
+  { id: 'physical', label: '物理', short: '甲', field: 'resPhysical' },
+  { id: 'magic', label: '法术', short: '法', field: 'resMagic' },
+  { id: 'fire', label: '火焰', short: '火', field: 'resFire' },
+  { id: 'cold', label: '寒冷', short: '冰', field: 'resCold' },
+  { id: 'lightning', label: '雷电', short: '雷', field: 'resLightning' },
+  { id: 'radiant', label: '光耀', short: '光', field: 'resRadiant' },
+  { id: 'necrotic', label: '暗蚀', short: '暗', field: 'resNecrotic' },
+  { id: 'acid', label: '酸', short: '酸', field: 'resAcid' },
+  { id: 'poison', label: '毒', short: '毒', field: 'resPoison' }
+];
+Schema.RESISTANCE_TYPE_MAP = {};
+Schema.RESISTANCE_TYPES.forEach(function (t) { Schema.RESISTANCE_TYPE_MAP[t.id] = t; });
+Schema.defaultResistances = function () {
+  const out = {};
+  Schema.RESISTANCE_TYPES.forEach(function (t) { out[t.id] = 0; });
+  return out;
+};
+Schema.sameResistances = function (a, b) {
+  return Schema.RESISTANCE_TYPES.every(function (t) {
+    return (a && U.isNum(a[t.id]) ? a[t.id] : 0) === (b && U.isNum(b[t.id]) ? b[t.id] : 0);
+  });
+};
+
 // 棋子字段注册表：字段有稳定 ID，界面名称只是显示用。
 // 后续规则模块可以在这里登记新字段，表格和右侧面板会自动出现对应控件。
 Schema.FIELDS = [
@@ -23,6 +49,17 @@ Schema.FIELDS = [
   { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '6%', tableGroup: 'mana' },
   // 回避是每枚棋子当前使用的值：绑定 / 重设角色卡时读取，之后可单独手动覆盖。integer 表示只保存整数。
   { id: 'evasion', label: '回避', type: 'number', group: 'data', width: 88, tableWidth: '6.6%', integer: true },
+  // 抗性组默认在数据表里折叠，由第一行“展开抗性列”按钮手动展开；右侧面板、存储和导出始终包含。
+  // defaultValue: 0 表示空白 / 缺失都归一化为无修正，负整数按原值保存（弱点）。
+  { id: 'resPhysical', label: '物理抗性', short: '甲', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
+  { id: 'resMagic', label: '法术抗性', short: '法', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
+  { id: 'resFire', label: '火焰抗性', short: '火', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
+  { id: 'resCold', label: '寒冷抗性', short: '冰', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
+  { id: 'resLightning', label: '雷电抗性', short: '雷', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
+  { id: 'resRadiant', label: '光耀抗性', short: '光', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
+  { id: 'resNecrotic', label: '暗蚀抗性', short: '暗', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
+  { id: 'resAcid', label: '酸抗性', short: '酸', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
+  { id: 'resPoison', label: '毒抗性', short: '毒', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
   { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '12.6%' }
 ];
 // 先攻顺序（token.data.initiativeOrder）是程序内部的排序结果：由“按先攻值排序”和上下移按钮维护，
@@ -110,6 +147,24 @@ Schema.cardNameOf = function (lines) {
 const CARD_STAT_SOURCE = '(?:最大)?(?:HP|MP|SP|生命值|生命|体力|法力值|法力|魔力值|魔力|精神值|精神力|精神)(?![A-Za-z])';
 // 回避的别称“闪避”只在明确的属性位置识别，不能把技能 / 装备说明里的“闪避+1”当作常驻值。
 const CARD_EVASION_SOURCE = '(?:回避|闪避)(?:值)?';
+// 角色卡抗性标签：护甲就是物理抗性；各类型抗性接受全称、伤害抗性和常见简称。
+// “全抗”是加到九种抗性上的修正值，不单独成为棋子字段。只在属性行 / 属性同行中识别，
+// 不解析“护盾存在时获得 2 点寒冷抗性”“免疫火伤”这类条件描述或免疫叙述。
+const CARD_RESIST_ALIASES = [
+  ['all', ['全抗性', '全抗']],
+  ['physical', ['物理伤害抗性', '物理抗性', '护甲', '甲抗']],
+  ['magic', ['法术伤害抗性', '魔法伤害抗性', '法术抗性', '魔法抗性', '法抗', '魔抗']],
+  ['fire', ['火焰伤害抗性', '火焰抗性', '火抗']],
+  ['cold', ['寒冷伤害抗性', '寒冷抗性', '冰冻抗性', '冰抗']],
+  ['lightning', ['雷电伤害抗性', '雷电抗性', '闪电抗性', '雷抗']],
+  ['radiant', ['光耀伤害抗性', '光耀抗性', '光抗']],
+  ['necrotic', ['暗蚀伤害抗性', '暗蚀抗性', '暗抗']],
+  ['acid', ['酸蚀伤害抗性', '酸蚀抗性', '酸性抗性', '酸伤害抗性', '酸抗性', '酸抗']],
+  ['poison', ['毒素伤害抗性', '毒素抗性', '毒伤害抗性', '毒抗性', '毒抗']]
+];
+const CARD_RESIST_LOOKUP = new Map();
+CARD_RESIST_ALIASES.forEach(function (entry) { entry[1].forEach(function (name) { CARD_RESIST_LOOKUP.set(name, entry[0]); }); });
+const CARD_RESIST_SOURCE = '(?:' + Array.from(CARD_RESIST_LOOKUP.keys()).sort(function (a, b) { return b.length - a.length; }).join('|') + ')';
 // 只有“以数值标签开头”的行才当作属性行。角色卡正文里常出现“5HP（0/7）1MP（0/7）1SP（0/7）”
 // 这类升级点数说明、“5HP/1SP/1MP 为 1 点”这类消耗说明，以及“失去 1 点精神”这类叙述；
 // 这些行里的数字不是棋子的属性，不能因为同一行出现了 HP / MP / SP 字样就拿来当最大值。
@@ -301,12 +356,39 @@ Schema.cardEvasionOfLine = function (line) {
   const hit = marks.find(function (mk) { return mk.value !== undefined; });
   return hit ? hit.value : null;
 };
+// 从一行属性里读取抗性，返回 { fire: 3, cold: -2, all: 1 } 这样的“单项原始值 / 全抗”映射。
+// 只有独立抗性属性行，或已经以 HP / MP / SP / 回避等属性开头的同行才参与识别；
+// 每个字段取本行第一个可解析的结果，后面的叙述和条件说明不进入数值。
+Schema.cardResistanceOfLine = function (line) {
+  const s = Schema.cardAttrText(line);
+  if (!s) return null;
+  const attrStat = Schema.cardStatLine(line) !== null;
+  const re = new RegExp(CARD_RESIST_SOURCE, 'g'), marks = [];
+  let m;
+  while ((m = re.exec(s))) marks.push({ index: m.index, end: m.index + m[0].length, key: CARD_RESIST_LOOKUP.get(m[0]) });
+  if (!marks.length) return null;
+  if (marks[0].index !== 0 && !attrStat) return null;   // 说明文字里顺带提到的抗性不是属性
+  const found = {};
+  marks.forEach(function (mk, idx) {
+    const rest = s.slice(mk.end);
+    // 标签后必须是分隔符、正负号或数字（或紧跟下一个字段的空白）；“抗性说明”“护甲附魔”不算。
+    const valueStart = rest.replace(/^[\s*_`]+/, '');
+    if (valueStart !== '' && !/^(?:[:：=]|[+\-＋－]?\s*\d|[为是])/.test(valueStart)) return;
+    const next = marks[idx + 1];
+    const seg = rest.slice(0, next ? next.index - mk.end : rest.length);
+    const val = Schema.cardStatValue(seg, -9999);
+    if (val !== null && found[mk.key] === undefined) found[mk.key] = val;
+  });
+  return Object.keys(found).length ? found : null;
+};
 // 返回 { name, maxHp, maxMp, maxSp, line, mpLine, spLine }；对应的 max 值为 null 表示没有识别到该项，
 // line / mpLine / spLine 是用到的那一行（同一行可能同时提供多项数据）。
 Schema.cardInfo = function (text) {
   const lines = String(text || '').split(/\r\n|\r|\n/);
   const out = { name: Schema.cardNameOf(lines), maxHp: null, maxMp: null, maxSp: null, evasion: null,
-    line: null, mpLine: null, spLine: null, evasionLine: null };
+    line: null, mpLine: null, spLine: null, evasionLine: null,
+    resistances: Schema.defaultResistances(), allResist: null, resistanceLines: {} };
+  const rawResist = {};
   for (const raw of lines) {
     const line = raw.replace(/[\u00a0\u3000\t]/g, ' ').replace(/＝/g, '=').trim();
     if (!line) continue;
@@ -318,16 +400,32 @@ Schema.cardInfo = function (text) {
       const ev = Schema.cardEvasionOfLine(raw);
       if (ev !== null) { out.evasion = ev; out.evasionLine = line; }
     }
-    if (out.maxHp !== null && out.maxMp !== null && out.maxSp !== null && out.evasion !== null) break;
+    const res = Schema.cardResistanceOfLine(raw);
+    if (res) {
+      Object.keys(res).forEach(function (key) {
+        if (key === 'all') {
+          if (out.allResist === null) { out.allResist = res.all; out.resistanceLines.all = line; }
+        } else if (rawResist[key] === undefined) {
+          rawResist[key] = res[key]; out.resistanceLines[key] = line;
+        }
+      });
+    }
   }
+  const all = out.allResist === null ? 0 : out.allResist;
+  Schema.RESISTANCE_TYPES.forEach(function (t) {
+    const own = rawResist[t.id] === undefined ? 0 : rawResist[t.id];
+    out.resistances[t.id] = Math.max(-9999, Math.min(9999, own + all));
+  });
   return out;
 };
 Schema.normalizeCard = function (c) {
   if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) return null;
+  const info = Schema.cardInfo(c.text);
   return {
     name: typeof c.name === 'string' ? c.name : '', text: c.text,
     maxHp: U.isNum(c.maxHp) ? c.maxHp : null, maxMp: U.isNum(c.maxMp) ? c.maxMp : null, maxSp: U.isNum(c.maxSp) ? c.maxSp : null,
     evasion: U.isNum(c.evasion) ? Math.round(c.evasion) : null,
+    resistances: info.resistances,
     boundAt: typeof c.boundAt === 'string' ? c.boundAt : ''
   };
 };
@@ -342,6 +440,7 @@ Schema.normalizeCardEntry = function (c, id) {
     // 旧工程原本带有缓存项时用新版解析刷新缓存的最终值；原本缺失的缓存项仍保持 null，不擅自填入旧数据。
     maxHp: U.isNum(c.maxHp) ? info.maxHp : null, maxMp: U.isNum(c.maxMp) ? info.maxMp : null, maxSp: U.isNum(c.maxSp) ? info.maxSp : null,
     evasion: info.evasion,
+    resistances: Object.assign(Schema.defaultResistances(), info.resistances),
     createdAt: typeof c.createdAt === 'string' ? c.createdAt : '', updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : ''
   };
 };
@@ -411,7 +510,8 @@ Schema.newToken = function (o) {
       snap: Grid.normalizeSnap(o.snap, Grid.DEFAULT_TOKEN_SNAP), visible: true, locked: false, z: 0, note: ''
     },
     data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null,
-      evasion: null, deathThreshold: null, status: '', hitMark: null },
+      evasion: null, resPhysical: 0, resMagic: 0, resFire: 0, resCold: 0, resLightning: 0, resRadiant: 0, resNecrotic: 0, resAcid: 0, resPoison: 0,
+      deathThreshold: null, status: '', hitMark: null, damageMark: null },
     display: { label: true, hpBar: true },
     cardId: null, cardBoundAt: null,
     ext: {}
@@ -509,7 +609,7 @@ Schema.migrate = function (p) {
             id = U.uid('card');
             while (p.cards[id]) id = U.uid('card');
             const c = Schema.normalizeCard(legacy) || { name: '', text: legacy.text, maxHp: null, maxMp: null, maxSp: null, boundAt: '' };
-            p.cards[id] = { id: id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, evasion: c.evasion,
+            p.cards[id] = { id: id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, evasion: c.evasion, resistances: c.resistances,
               createdAt: c.boundAt || now, updatedAt: c.boundAt || now };
             byText.set(legacy.text, id);
           }
@@ -550,6 +650,9 @@ Schema.normalize = function (p) {
     s.tokens.forEach(function (t) {
       t.ext = t.ext || {};
       const hadEvasion = Object.prototype.hasOwnProperty.call(t.data || {}, 'evasion');
+      const hadResistance = Schema.RESISTANCE_TYPES.some(function (r) {
+        return Object.prototype.hasOwnProperty.call(t.data || {}, r.field);
+      });
       t.base = Object.assign({ name: '棋子', abbr: '', assetId: null, color: Schema.TOKEN_COLORS[0], borderColor: null, shape: 'circle', x: 0, y: 0, sizeCells: 1, snap: Grid.DEFAULT_TOKEN_SNAP, visible: true, locked: false, z: 0, note: '' }, t.base);
       t.base.name = String(t.base.name || '棋子');
       t.base.abbr = String(t.base.abbr || U.makeAbbr(t.base.name)).slice(0, 3);
@@ -566,18 +669,29 @@ Schema.normalize = function (p) {
       if (!U.isNum(t.data.deathThreshold) || t.data.deathThreshold < 0) t.data.deathThreshold = null;   // 死阈：留空表示取最大生命值的一半
       Schema.FIELDS.forEach(function (f) {
         if (f.group !== 'data') return;
-        if (f.type === 'number') { if (!U.isNum(t.data[f.id])) t.data[f.id] = null; }
+        if (f.type === 'number') {
+          if (!U.isNum(t.data[f.id])) t.data[f.id] = f.defaultValue !== undefined ? f.defaultValue : null;
+          else if (f.integer) t.data[f.id] = Math.round(t.data[f.id]);
+        }
         else if (typeof t.data[f.id] !== 'string') t.data[f.id] = '';
       });
       if (U.isNum(t.data.evasion)) t.data.evasion = Math.round(t.data.evasion);
-      // 标记只有两种有效状态；未知值按未标记处理。
+      // 标记只有有效状态；未知值按未标记处理。伤害标记存的是已经应用过抗性的非负整数，0 显示为 ZERO。
       if (t.data.hitMark !== 'hit' && t.data.hitMark !== 'miss') t.data.hitMark = null;
+      if (!Number.isSafeInteger(t.data.damageMark) || t.data.damageMark < 0) t.data.damageMark = null;
       t.display = Object.assign({ label: true, hpBar: true }, t.display || {});
       // 角色卡改为工程级卡库引用：没有 / 指向不存在的卡都按未绑定处理，并移除 v1 的内嵌副本
       t.cardId = (typeof t.cardId === 'string' && p.cards[t.cardId]) ? t.cardId : null;
       t.cardBoundAt = t.cardId ? (typeof t.cardBoundAt === 'string' ? t.cardBoundAt : '') : null;
       // 旧工程没有回避字段：首次归一化时按绑定卡补读；之后 null 是一个有意义的结果（未设置 / 手动清空），不再自动覆盖。
       if (!hadEvasion) t.data.evasion = t.cardId && p.cards[t.cardId] && U.isNum(p.cards[t.cardId].evasion) ? p.cards[t.cardId].evasion : null;
+      // 旧工程首次升级出抗性字段时，按已绑定角色卡补齐九项；之后即使手动改成 0 也不再从卡文自动覆盖。
+      if (!hadResistance) {
+        const fromCard = t.cardId && p.cards[t.cardId] && p.cards[t.cardId].resistances;
+        Schema.RESISTANCE_TYPES.forEach(function (r) {
+          t.data[r.field] = fromCard && U.isNum(fromCard[r.id]) ? Math.round(fromCard[r.id]) : 0;
+        });
+      }
       delete t.card;
     });
     s.shapes.forEach(function (sh) {

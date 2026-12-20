@@ -24,6 +24,14 @@ Render.HIT_MARK_STYLES = {
 };
 Render.HIT_MARK_FONT_MIN = 8.5;   // 标记字号随棋子屏幕半径缩放，但保持可读
 Render.HIT_MARK_FONT_MAX = 22;
+// 伤害标记同样是持久覆盖层：正整数显示为 -N，零伤害显示为 ZERO（不是免疫）。
+// 扣血用琥珀色，ZERO 用中性蓝灰，均与 HIT! / MISS 的绿 / 红区分；两枚标记同时存在时上下错开。
+Render.DAMAGE_MARK_STYLES = {
+  damage: { fill: '#ffb84d', ink: '#3b1d00' },
+  zero: { fill: '#bfd4ea', ink: '#10243a' }
+};
+Render.DAMAGE_MARK_ZERO_TEXT = 'ZERO';
+Render.damageMarkText = function (mark) { return mark === 0 ? Render.DAMAGE_MARK_ZERO_TEXT : '-' + mark; };
 
 Render.init = function (canvas) {
   this.canvas = canvas;
@@ -721,24 +729,35 @@ function drawTokenOverlay(scene, t) {
     const fn = Render.bindings[bind.type];
     if (fn && t.display[bind.target] !== false) fn(ctx, scene, t, bind, { r: r, s: s, px: px });
   });
-  if (t.data.hitMark === 'hit' || t.data.hitMark === 'miss') drawHitMark(ctx, t, { r: r, s: s, px: px });
+  const g = { r: r, s: s, px: px };
+  const hasHit = t.data.hitMark === 'hit' || t.data.hitMark === 'miss';
+  const hasDamage = Number.isSafeInteger(t.data.damageMark) && t.data.damageMark >= 0;
+  if (hasHit && hasDamage) {
+    // 两种标记同时存在时上下排布，各自完整可见，不叠在一起。
+    const fsScreen = markFontScreen(g), fs = fsScreen * px;
+    const padY = Math.max(2.1 * px, fs * 0.20), gap = Math.max(2.5 * px, fs * 0.20);
+    const offset = (fs + padY * 2 + gap) / 2;
+    drawHitMark(ctx, t, g, b.y - offset);
+    drawDamageMark(ctx, t, g, b.y + offset);
+  } else if (hasHit) drawHitMark(ctx, t, g);
+  else if (hasDamage) drawDamageMark(ctx, t, g);
   ctx.restore();
 }
 
-// 在棋子中央叠一个高对比度圆角徽标：HIT! 为亮绿底，MISS 为亮红底，深色文字加暗色描边。
+// 标记字号随棋子屏幕半径缩放，但保持可读；HIT! / MISS / -N / ZERO 共用同一尺寸规则。
+function markFontScreen(g) {
+  return U.clamp(g.r * g.s * 0.36, Render.HIT_MARK_FONT_MIN, Render.HIT_MARK_FONT_MAX);
+}
+// 在指定中心点叠一个高对比度圆角徽标：深色文字加暗色描边。
 // 画在棋子覆盖层，因而受棋子显隐 / 图层 / 迷雾规则约束；Render.draw({clean:true}) 仍会保留它。
-function drawHitMark(ctx, t, g) {
-  const def = Render.HIT_MARK_STYLES[t.data.hitMark];
-  if (!def) return;
-  const b = t.base, px = g.px;
-  const fsScreen = U.clamp(g.r * g.s * 0.36, Render.HIT_MARK_FONT_MIN, Render.HIT_MARK_FONT_MAX);
-  const fs = fsScreen * px;   // 地图坐标单位；乘相机缩放后即屏幕字号
+function drawMarkBadge(ctx, text, def, cx, cy, g, fsScreen) {
+  const px = g.px, fs = fsScreen * px;   // 地图坐标单位；乘相机缩放后即屏幕字号
   ctx.save();
   ctx.font = '800 ' + fs + 'px ' + FONT;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  const tw = ctx.measureText(def.text).width;
+  const tw = ctx.measureText(text).width;
   const padX = Math.max(2.6 * px, fs * 0.30), padY = Math.max(2.1 * px, fs * 0.20);
-  const bw = tw + padX * 2, bh = fs + padY * 2, x = b.x - bw / 2, y = b.y - bh / 2;
+  const bw = tw + padX * 2, bh = fs + padY * 2, x = cx - bw / 2, y = cy - bh / 2;
   const rad = Math.min(bh * 0.30, bw * 0.22, 6 * px);
   ctx.beginPath();
   ctx.moveTo(x + rad, y);
@@ -750,8 +769,21 @@ function drawHitMark(ctx, t, g) {
   ctx.fillStyle = def.fill; ctx.fill();
   ctx.lineWidth = Math.max(1.5 * px, fs * 0.13); ctx.strokeStyle = 'rgba(0,0,0,0.86)'; ctx.stroke();
   ctx.fillStyle = def.ink;
-  ctx.fillText(def.text, b.x, b.y + fs * 0.035);
+  ctx.fillText(text, cx, cy + fs * 0.035);
   ctx.restore();
+}
+// HIT! 为亮绿底，MISS 为亮红底；两者仍优先画在棋子中央。传入 centerY 时画在指定高度（与伤害标记共存）。
+function drawHitMark(ctx, t, g, centerY) {
+  const def = Render.HIT_MARK_STYLES[t.data.hitMark];
+  if (!def) return;
+  drawMarkBadge(ctx, def.text, def, t.base.x, centerY === undefined ? t.base.y : centerY, g, markFontScreen(g));
+}
+// 伤害标记：正数显示为 -N，零伤害显示 ZERO。数据是已应用过抗性的非负整数，渲染层不再计算伤害。
+function drawDamageMark(ctx, t, g, centerY) {
+  const mark = t.data.damageMark;
+  if (!Number.isSafeInteger(mark) || mark < 0) return;
+  const def = mark === 0 ? Render.DAMAGE_MARK_STYLES.zero : Render.DAMAGE_MARK_STYLES.damage;
+  drawMarkBadge(ctx, Render.damageMarkText(mark), def, t.base.x, centerY === undefined ? t.base.y : centerY, g, markFontScreen(g));
 }
 
 function drawFog(scene) {
