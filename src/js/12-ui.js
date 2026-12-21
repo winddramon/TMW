@@ -212,8 +212,8 @@ UI.renderToolOptions = function (force) {
       h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
       h('label', {class:'hit-option', for:'damage-type2'}, h('span', null, '第二类型'), damageType2),
       h('label', {class:'hit-option', for:'damage-range'}, h('span', null, '范围'), damageRange),
-      btn('处理伤害', function () { UI.processDamage(); }, {id:'btn-apply-damage', cls:'small primary', title:'把当前场景全部待处理伤害记入生命值并清除标记（可撤销；不修改其他数据）'}),
-      btn('清除伤害标记', function () { UI.clearDamageMarks(); }, {id:'btn-clear-damage-marks', cls:'small', title:'只清除当前场景全部待处理伤害标记，不扣生命值（可撤销）'})
+      btn('处理伤害', function () { UI.processDamage(); }, {id:'btn-apply-damage', cls:'small primary', title:'把当前场景全部待处理伤害依次扣入护盾、装甲和生命值；耗尽的池清除附带抗性（可撤销）'}),
+      btn('清除伤害标记', function () { UI.clearDamageMarks(); }, {id:'btn-clear-damage-marks', cls:'small', title:'只清除当前场景全部待处理伤害标记，不扣生命值、护盾或装甲（可撤销）'})
     );
   }
   if (id !== 'select') kids.push(h('span', {class:'spacer'}), btn('退出' + tool.label + '工具', function () { Tools.set('select'); }, {cls:'small'}));
@@ -290,6 +290,28 @@ UI.clearHitMarks = function () {
   UI.toast('已清除当前场景 ' + r.cleared + ' 枚棋子的命中 / 未命中标记（可撤销）', 'ok');
   return r;
 };
+// 数据表与右侧面板都走这里：只有提交值才调用，输入框里的临时空串不会直接清除池抗性。
+UI.setPoolBalance = function (id, poolId, value, flags) {
+  const pool = Schema.POOL_TYPE_MAP[poolId];
+  const label = pool ? pool.label : '池';
+  const r = Actions.setPoolBalance(id, poolId, value, flags);
+  if (!r.ok) {
+    if (r.reason === 'invalid-balance') UI.toast(label + '值必须是非负整数', 'warn');
+    App.refresh({ left: false });   // 把输入框恢复为尚未改变的原值
+    return r;
+  }
+  if (r.depleted) UI.toast(r.label + '已耗尽，全部附带抗性已清除（可撤销）', 'warn');
+  else if (r.acquired) UI.toast('已获得 ' + r.value + ' 点' + r.label + '，附带抗性为空白，请在右侧面板手动设置', 'ok');
+  return r;
+};
+UI.setPoolResistance = function (id, poolId, typeId, value) {
+  const r = Actions.setPoolResistance(id, poolId, typeId, value, { left: false });
+  if (!r.ok) {
+    if (r.reason === 'invalid-resistance') UI.toast('附带抗性必须是整数（可为负数）', 'warn');
+    UI.renderRight();
+  }
+  return r;
+};
 UI.judgeDamage = function (square) {
   const ui = App.state.ui;
   const types = ui.damageType ? [ui.damageType].concat(ui.damageType2 ? [ui.damageType2] : []) : [];
@@ -304,8 +326,8 @@ UI.judgeDamage = function (square) {
   if (!r.total) msg = '伤害范围内没有可判定的棋子';
   else {
     msg = '伤害判定：标记 ' + r.total + ' 枚';
-    if (r.damaged) msg += '，' + r.damaged + ' 枚待扣共 ' + r.totalDamage + ' 点';
-    if (r.zero) msg += '，' + r.zero + ' 枚 ZERO（无伤）';
+    if (r.damaged) msg += '，' + r.damaged + ' 枚共 ' + r.totalDamage + ' 点待处理伤害';
+    if (r.zero) msg += '，' + r.zero + ' 枚 ZERO（抗性后无伤害）';
   }
   UI.toast(msg, r.total ? 'ok' : 'warn');
   return r;
@@ -314,14 +336,26 @@ UI.processDamage = function () {
   const r = Actions.processDamage();
   if (!r.ok) return r;
   if (!r.processed) { UI.toast('当前场景没有待处理的伤害标记', 'warn'); return r; }
-  UI.toast('已处理 ' + r.processed + ' 枚棋子的伤害，共扣 ' + r.totalDamage + ' 点生命值，并清除伤害标记（可撤销）', 'ok');
+  const parts = [];
+  if (r.shieldAbsorbed) parts.push('护盾吸收 ' + r.shieldAbsorbed + ' 点');
+  if (r.armorAbsorbed) parts.push('装甲吸收 ' + r.armorAbsorbed + ' 点');
+  parts.push(r.hpDamage ? '生命值扣除 ' + r.hpDamage + ' 点' : '生命值未扣除');
+  let msg = '已处理 ' + r.processed + ' 枚棋子：' + parts.join('，') + '，并清除伤害标记（可撤销）';
+  if (r.depletedPools && r.depletedPools.length) {
+    const labels = ['护盾', '装甲'].map(function (label) {
+      const n = r.depletedPools.filter(function (x) { return x.label === label; }).length;
+      return n ? label + '耗尽 ' + n + ' 个' : '';
+    }).filter(Boolean);
+    msg += '；' + labels.join('、') + '，附带抗性已清除';
+  }
+  UI.toast(msg, 'ok');
   return r;
 };
 UI.clearDamageMarks = function () {
   const r = Actions.clearDamageMarks();
   if (!r.ok) return r;
   if (!r.cleared) { UI.toast('当前场景没有伤害标记', 'warn'); return r; }
-  UI.toast('已清除当前场景 ' + r.cleared + ' 枚棋子的伤害标记，生命值未改动（可撤销）', 'ok');
+  UI.toast('已清除当前场景 ' + r.cleared + ' 枚棋子的伤害标记，生命值、护盾与装甲均未改动（可撤销）', 'ok');
   return r;
 };
 
@@ -719,6 +753,35 @@ function renderScenePanel(scene) {
   return els;
 }
 
+// 右侧“护盾与装甲”：余额可在此或数据表修改；九项附带抗性只对余额为正的池显示并可编辑。
+// 归零后旧抗性已真实清除，因此不保留禁用 / 灰显的旧输入框；重新获得后从这组空白输入开始。
+function renderPoolEditor(t, pool) {
+  const active = Schema.poolActive(t, pool.id);
+  const value = t.data[pool.field];
+  const balance = numInput(value, function (ev) {
+    UI.setPoolBalance(t.id, pool.id, U.parseNum(ev.target.value), { left: false });
+  }, { min: 0, step: 1 });
+  balance.setAttribute('data-pool-balance', pool.id);
+  balance.setAttribute('aria-label', pool.label + '值');
+  const children = [
+    row(labeled(pool.label + '值', balance)),
+    h('div', {class:'pool-status' + (active ? ' active' : '')},
+      active ? '附带抗性生效中 · 九项均可填写，可为负数，空白按 0'
+        : pool.label + '未获得或已耗尽，附带抗性为空。把' + pool.label + '值提交为大于 0 的整数后，可在此重新设置。')
+  ];
+  if (active) {
+    const bonus = Schema.normalizePoolResistances(t.data[pool.resField]);
+    children.push(h('div', {class:'pool-res-grid'},
+      Schema.RESISTANCE_TYPES.map(function (type) {
+        const input = h('input', {type: 'number', step: '1', value: bonus[type.id],
+          'data-pool-res': pool.id + ':' + type.id, 'aria-label': pool.label + '·' + type.label + '抗性',
+          onchange: function (ev) { UI.setPoolResistance(t.id, pool.id, type.id, U.parseNum(ev.target.value)); }});
+        return h('label', {class:'pool-res-field'}, h('span', null, type.label + '抗性'), input);
+      })));
+  }
+  return h('div', {class:'pool-editor pool-' + pool.id + (active ? ' active' : ' inactive'), 'data-pool': pool.id}, children);
+}
+
 function renderTokenPanel(scene, t) {
   const b = t.base, id = t.id;
   const live = { left: false, right: false };     // 实时编辑时不重建面板，避免输入框失去焦点
@@ -757,6 +820,8 @@ function renderTokenPanel(scene, t) {
     labeled('备注', h('textarea', {rows:2, oninput: function (ev) { set('base', { note: ev.target.value }, '修改棋子备注'); }}, b.note))
   ));
 
+  els.push(section('护盾与装甲', null, Schema.POOL_TYPES.map(function (pool) { return renderPoolEditor(t, pool); })));
+
   // 角色卡：未绑定时给入口，已绑定时显示卡名和识别到的生命值 / 法力值 / 精神值
   const card = Schema.cardOfToken(App.project(), t);
   els.push(section('角色卡', null,
@@ -777,7 +842,8 @@ function renderTokenPanel(scene, t) {
     checkbox('生命值条', t.display.hpBar, function (v) { set('display', { hpBar: v }, '修改血条显示', { left: false }); })
   )));
 
-  const dataFields = Schema.FIELDS.filter(function (f) { return f.group === 'data'; });
+  // 护盾值和装甲值在上面的专用区域编辑，不再在下方“数据”里重复显示。
+  const dataFields = Schema.FIELDS.filter(function (f) { return f.group === 'data' && !f.poolId; });
   const dataRows = [], usedDataFields = {};
   let deathRowsAdded = false;
   const dataControl = function (f) {
@@ -1251,10 +1317,10 @@ UI.toggleResistanceColumns = function (open) {
   Render.resize();
   return next;
 };
-// 抗性展开后一共 22 列，重新分配现有列宽，让 1440×900 下仍能一次看全；折叠时完全沿用原来的列宽。
+// 抗性展开后一共 24 列（含护盾 / 装甲余额两列），重新分配列宽，让 1440×900 下仍能一次看全。
 UI.TABLE_RESIST_WIDTHS = {
-  name: '10%', initiative: '4.4%', hpCurrent: '4.2%', hpMax: '4.2%', mpCurrent: '4%', mpMax: '4%',
-  spCurrent: '4%', spMax: '4%', evasion: '4.4%', status: '7.4%'
+  name: '7.6%', initiative: '3.8%', hpCurrent: '3.8%', hpMax: '3.8%', shieldCurrent: '3.6%', armorCurrent: '3.6%',
+  mpCurrent: '3.6%', mpMax: '3.6%', spCurrent: '3.6%', spMax: '3.6%', evasion: '3.8%', status: '6.2%'
 };
 // 数据表上沿的拖动条：支持鼠标 / 触控拖动、方向键微调（↑ ↓），双击或 Home 恢复默认高度
 UI.initTableResizer = function () {
@@ -1357,6 +1423,15 @@ function renderTableRow(t, i, selected) {
     const input = f.type === 'number'
       ? h('input', {type:'number', step: f.integer ? '1' : 'any', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label})
       : h('input', {type:'text', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label});
+    if (f.poolId) {
+      // 护盾 / 装甲余额只在提交时保存：输入中间的清空、删到 0 不会立刻清除抗性；提交为 0 时由动作层清除。
+      input.setAttribute('min', '0');
+      input.addEventListener('change', function () {
+        UI.setPoolBalance(t.id, f.poolId, U.parseNum(input.value), { left: false });
+      });
+      tr.appendChild(h('td', null, input));
+      return;
+    }
     input.addEventListener('input', function () {
       const val = f.type === 'number' ? U.parseNum(input.value) : input.value;
       // 表格编辑与画布共用同一份棋子数据；不重建表格以保持输入焦点

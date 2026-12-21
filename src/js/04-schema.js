@@ -32,6 +32,53 @@ Schema.sameResistances = function (a, b) {
   });
 };
 
+// 护盾 / 装甲：没有最大值的独立伤害缓冲池。余额为正时提供手动设置的九项附带抗性；
+// 余额归零即清除全部附带抗性，重新获得时从空白开始。顺序也是伤害抵扣顺序：先护盾，再装甲。
+Schema.POOL_TYPES = [
+  { id: 'shield', label: '护盾', field: 'shieldCurrent', resField: 'shieldResistances' },
+  { id: 'armor', label: '装甲', field: 'armorCurrent', resField: 'armorResistances' }
+];
+Schema.POOL_TYPE_MAP = {};
+Schema.POOL_TYPES.forEach(function (p) { Schema.POOL_TYPE_MAP[p.id] = p; });
+Schema.defaultPoolResistances = function () { return Schema.defaultResistances(); };
+// 缺失 / 非数字的类型按 0；有限小数四舍五入，超出安全整数范围或非有限值归 0。
+Schema.normalizePoolResistanceValue = function (v) {
+  if (!U.isNum(v)) return 0;
+  const n = Math.round(v);
+  return Number.isSafeInteger(n) ? n : 0;
+};
+Schema.normalizePoolResistances = function (v) {
+  const out = Schema.defaultPoolResistances();
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  Schema.RESISTANCE_TYPES.forEach(function (t) { out[t.id] = Schema.normalizePoolResistanceValue(v[t.id]); });
+  return out;
+};
+Schema.poolActive = function (token, poolId) {
+  const def = Schema.POOL_TYPE_MAP[poolId];
+  const value = token && token.data && def ? token.data[def.field] : 0;
+  return Number.isSafeInteger(value) && value > 0;
+};
+// 有效抗性 = 本体抗性 + 所有有效池的附带抗性，按有符号整数相加。
+// 附带抗性只加进伤害类型对应的项，不会改变本体字段，也不在归零之外的时候自动消失。
+Schema.effectiveResistances = function (token) {
+  const out = Schema.defaultResistances();
+  const data = token && token.data || {};
+  Schema.RESISTANCE_TYPES.forEach(function (t) {
+    const base = U.isNum(data[t.field]) ? Math.round(data[t.field]) : 0;
+    out[t.id] = Number.isSafeInteger(base) ? base : 0;
+  });
+  Schema.POOL_TYPES.forEach(function (p) {
+    if (!Schema.poolActive(token, p.id)) return;
+    const bonus = Schema.normalizePoolResistances(data[p.resField]);
+    Schema.RESISTANCE_TYPES.forEach(function (t) { out[t.id] += bonus[t.id]; });
+  });
+  return out;
+};
+Schema.effectiveResistance = function (token, typeId) {
+  const value = Schema.effectiveResistances(token)[typeId];
+  return U.isNum(value) ? value : 0;
+};
+
 // 棋子字段注册表：字段有稳定 ID，界面名称只是显示用。
 // 后续规则模块可以在这里登记新字段，表格和右侧面板会自动出现对应控件。
 Schema.FIELDS = [
@@ -39,16 +86,19 @@ Schema.FIELDS = [
   // short 是数据表表头的缩写：右侧面板仍显示完整中文名称，表头用 HP / MHP、MP / MMP、SP / MSP 节省宽度。
   // tableGroup: 'mana' 的四列在数据表里默认折叠，由第一行的“展开 MP / SP 列”按钮手动展开；
   // 字段本身、右侧面板、角色卡识别、工程存储与导出都不受影响。
-  { id: 'name', label: '名称', type: 'text', group: 'base', width: 150, tableWidth: '14.4%' },
-  { id: 'initiative', label: '先攻值', type: 'number', group: 'data', width: 80, tableWidth: '6.5%' },
-  { id: 'hpCurrent', label: '当前生命值', short: 'HP', type: 'number', group: 'data', width: 88, tableWidth: '6.2%' },
-  { id: 'hpMax', label: '最大生命值', short: 'MHP', type: 'number', group: 'data', width: 88, tableWidth: '6.2%' },
-  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '6%', tableGroup: 'mana' },
-  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '6%', tableGroup: 'mana' },
-  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '6%', tableGroup: 'mana' },
-  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '6%', tableGroup: 'mana' },
+  { id: 'name', label: '名称', type: 'text', group: 'base', width: 150, tableWidth: '11.2%' },
+  { id: 'initiative', label: '先攻值', type: 'number', group: 'data', width: 80, tableWidth: '5.5%' },
+  { id: 'hpCurrent', label: '当前生命值', short: 'HP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%' },
+  { id: 'hpMax', label: '最大生命值', short: 'MHP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%' },
+  // 护盾 / 装甲默认始终可见：只显示当前余额，没有最大值。附带抗性在右侧面板的独立区域设置。
+  { id: 'shieldCurrent', label: '护盾值', short: '盾', type: 'number', group: 'data', width: 76, tableWidth: '5%', integer: true, defaultValue: 0, poolId: 'shield' },
+  { id: 'armorCurrent', label: '装甲值', short: '装', type: 'number', group: 'data', width: 76, tableWidth: '5%', integer: true, defaultValue: 0, poolId: 'armor' },
+  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', tableGroup: 'mana' },
+  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', tableGroup: 'mana' },
+  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', tableGroup: 'mana' },
+  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', tableGroup: 'mana' },
   // 回避是每枚棋子当前使用的值：绑定 / 重设角色卡时读取，之后可单独手动覆盖。integer 表示只保存整数。
-  { id: 'evasion', label: '回避', type: 'number', group: 'data', width: 88, tableWidth: '6.6%', integer: true },
+  { id: 'evasion', label: '回避', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', integer: true },
   // 抗性组默认在数据表里折叠，由第一行“展开抗性列”按钮手动展开；右侧面板、存储和导出始终包含。
   // defaultValue: 0 表示空白 / 缺失都归一化为无修正，负整数按原值保存（弱点）。
   { id: 'resPhysical', label: '物理抗性', short: '甲', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
@@ -60,7 +110,7 @@ Schema.FIELDS = [
   { id: 'resNecrotic', label: '暗蚀抗性', short: '暗', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
   { id: 'resAcid', label: '酸抗性', short: '酸', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
   { id: 'resPoison', label: '毒抗性', short: '毒', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
-  { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '12.6%' }
+  { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '10.4%' }
 ];
 // 先攻顺序（token.data.initiativeOrder）是程序内部的排序结果：由“按先攻值排序”和上下移按钮维护，
 // 依赖它决定表格顺序，但不再作为可编辑字段出现在字段注册表、数据表列和右侧面板里。
@@ -509,8 +559,9 @@ Schema.newToken = function (o) {
       x: U.num(o.x, 0), y: U.num(o.y, 0), sizeCells: U.clamp(U.num(o.sizeCells, 1), Schema.TOKEN_SIZE_MIN, Schema.TOKEN_SIZE_MAX),
       snap: Grid.normalizeSnap(o.snap, Grid.DEFAULT_TOKEN_SNAP), visible: true, locked: false, z: 0, note: ''
     },
-    data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null,
+    data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, shieldCurrent: 0, armorCurrent: 0, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null,
       evasion: null, resPhysical: 0, resMagic: 0, resFire: 0, resCold: 0, resLightning: 0, resRadiant: 0, resNecrotic: 0, resAcid: 0, resPoison: 0,
+      shieldResistances: Schema.defaultPoolResistances(), armorResistances: Schema.defaultPoolResistances(),
       deathThreshold: null, status: '', hitMark: null, damageMark: null },
     display: { label: true, hpBar: true },
     cardId: null, cardBoundAt: null,
@@ -676,7 +727,16 @@ Schema.normalize = function (p) {
         else if (typeof t.data[f.id] !== 'string') t.data[f.id] = '';
       });
       if (U.isNum(t.data.evasion)) t.data.evasion = Math.round(t.data.evasion);
-      // 标记只有有效状态；未知值按未标记处理。伤害标记存的是已经应用过抗性的非负整数，0 显示为 ZERO。
+      // 护盾 / 装甲：余额必须是非负安全整数，非法值按 0；附带抗性始终补齐九项整数。
+      // 0 是已耗尽的空池，不保留旧抗性；只有正数余额的池才保有可生效的手动抗性。
+      Schema.POOL_TYPES.forEach(function (pool) {
+        const value = t.data[pool.field];
+        t.data[pool.field] = Number.isSafeInteger(value) && value >= 0 ? value : 0;
+        t.data[pool.resField] = Schema.normalizePoolResistances(t.data[pool.resField]);
+        if (t.data[pool.field] === 0) t.data[pool.resField] = Schema.defaultPoolResistances();
+      });
+      // 标记只有有效状态；未知值按未标记处理。伤害标记是抗性之后尚待处理的总伤害，0 显示为 ZERO。
+      // 挂起后它已冻结：修改抗性、护盾或装甲余额都不会重算它，处理时才按余额依次抵扣。
       if (t.data.hitMark !== 'hit' && t.data.hitMark !== 'miss') t.data.hitMark = null;
       if (!Number.isSafeInteger(t.data.damageMark) || t.data.damageMark < 0) t.data.damageMark = null;
       t.display = Object.assign({ label: true, hpBar: true }, t.display || {});

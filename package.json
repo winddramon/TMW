@@ -13,6 +13,7 @@
     "test:token-text": "node tests/token-text.js",
     "test:hit": "node tests/hit.js",
     "test:damage": "node tests/damage.js",
+    "test:pools": "node tests/pools.js",
     "test:render": "node tests/run-selective.mjs --all --render"
   },
   "devDependencies": {

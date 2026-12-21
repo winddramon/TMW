@@ -611,12 +611,69 @@ Actions.updateToken = function (id, group, patch, label, flags) {
   tx.commit();
   App.changed(flags);
 };
+// 护盾 / 装甲余额：只有提交为 0 才清除全部附带抗性；从 0 重新加到正数得到空白池；
+// 两个正数之间修改余额则保留抗性。余额、清除的抗性和获取状态一起进入同一条历史。
+Actions.setPoolBalance = function (id, poolId, value, flags) {
+  const scene = App.scene();
+  const t = scene && scene.tokens.find(function (x) { return x.id === id; });
+  const pool = Schema.POOL_TYPE_MAP[poolId];
+  if (!t || !pool) return { ok: false, reason: 'not-found', changed: false };
+  if (value === null || value === undefined || value === '') value = 0;
+  if (!U.isNum(value)) return { ok: false, reason: 'invalid-balance', changed: false };
+  const next = Math.round(value);
+  if (!Number.isSafeInteger(next) || next < 0) return { ok: false, reason: 'invalid-balance', changed: false };
+
+  const before = t.data[pool.field];
+  const wasActive = Number.isSafeInteger(before) && before > 0;
+  const oldRes = Schema.normalizePoolResistances(t.data[pool.resField]);
+  const zeros = Schema.defaultPoolResistances();
+  const hadResistance = !U.deepEqual(oldRes, zeros);
+  const willBeActive = next > 0;
+  const shouldClear = !willBeActive || !wasActive;   // 归零必清；从 0 重新获得也从空白开始
+  const prefix = ['scene:' + scene.id, 'token:' + id, 'data'];
+  const tx = History.tx('修改' + pool.label + '值', 'field:' + id + ':' + pool.field);
+  if (before !== next) tx.set(prefix.concat([pool.field]), next);
+  if (shouldClear && hadResistance) tx.set(prefix.concat([pool.resField]), zeros);
+  const changed = tx.commit();
+  if (changed) App.changed(flags);
+  const depleted = wasActive && !willBeActive;
+  return {
+    ok: true, changed: changed, value: next, previous: before,
+    acquired: !wasActive && willBeActive,
+    depleted: depleted,
+    clearedResistances: shouldClear && hadResistance,
+    label: pool.label
+  };
+};
+
+// 修改一个有效池对某一种伤害类型的附带抗性。允许正、零、负整数；空白按 0，十进制数四舍五入。
+// 池余额必须大于 0；已经耗尽的池不再保留可编辑的旧抗性，重新获得后需要重新填写。
+Actions.setPoolResistance = function (id, poolId, typeId, value, flags) {
+  const scene = App.scene();
+  const t = scene && scene.tokens.find(function (x) { return x.id === id; });
+  const pool = Schema.POOL_TYPE_MAP[poolId];
+  const type = Schema.RESISTANCE_TYPE_MAP[typeId];
+  if (!t || !pool || !type) return { ok: false, reason: 'not-found', changed: false };
+  if (!Schema.poolActive(t, pool.id)) return { ok: false, reason: 'inactive', changed: false };
+  if (value === null || value === undefined || value === '') value = 0;
+  if (!U.isNum(value)) return { ok: false, reason: 'invalid-resistance', changed: false };
+  const next = Math.round(value);
+  if (!Number.isSafeInteger(next)) return { ok: false, reason: 'invalid-resistance', changed: false };
+  const before = Schema.normalizePoolResistances(t.data[pool.resField])[type.id];
+  if (before === next) return { ok: true, changed: false, value: next };
+  const path = ['scene:' + scene.id, 'token:' + id, 'data', pool.resField, type.id];
+  const changed = History.tx('修改' + pool.label + type.label + '抗性', 'pool-res:' + id + ':' + pool.id + ':' + type.id).set(path, next).commit();
+  if (changed) App.changed(flags);
+  return { ok: true, changed: changed, value: next, previous: before };
+};
+
 // 数据表与右侧面板共用：同一个字段只对应一份棋子数据
 Actions.setTokenField = function (id, fieldId, value, flags) {
   const scene = App.scene();
   const t = scene && scene.tokens.find(function (x) { return x.id === id; });
   const f = Schema.FIELD_MAP[fieldId];
   if (!t || !f) return;
+  if (f.poolId) return Actions.setPoolBalance(id, f.poolId, value, flags);
   if (f.type === 'number') {
     if (!U.isNum(value)) value = f.defaultValue !== undefined ? f.defaultValue : null;
     else if (f.integer) value = Math.round(value);
@@ -819,9 +876,11 @@ Actions.clearHitMarks = function () {
 };
 
 // ---------- 伤害判定 ----------
-// 工具在命中时就把抗性算进标记：以收到的非负整数伤害值为基础，单一伤害类型减去对应抗性，
-// 双类型取两种有符号抗性中较小的那个（对受击者是更不利的结果）；结果最低为 0。
-// 标记保存的是每枚棋子的最终待扣生命值（damageMark），与 hitMark 完全独立，不修改 HP。
+// 判定时就把抗性算进标记：以收到的非负整数伤害值为基础，单一伤害类型减去有效抗性，
+// 双类型先分别算有效抗性总值，再取较小的那个（对受击者是更不利的结果）；结果最低为 0。
+// 有效抗性 = 本体 + 所有余额为正的护盾 / 装甲的附带抗性，按有符号整数相加。
+// 标记保存的是抗性之后、进入护盾 → 装甲 → 生命值之前尚待处理的总伤害（damageMark），
+// 与 hitMark 完全独立；判定只写标记，不扣任何池或生命值。标记一旦写下，后续改抗性 / 余额都不重算。
 Actions.judgeDamage = function (damageValue, damageTypes, square) {
   const scene = App.scene();
   const fail = function (reason) {
@@ -836,11 +895,11 @@ Actions.judgeDamage = function (damageValue, damageTypes, square) {
   const tx = History.tx('伤害判定');
   let damaged = 0, zero = 0, totalDamage = 0;
   targets.forEach(function (t) {
-    // 抗性字段在归一化后都是整数；U.isNum 兼容运行时扩展或旧数据，缺失仍按无修正（0）处理。
+    // Schema.effectiveResistance 已是整数：本体字段缺失按 0，只有余额为正的池才加入附带抗性。
+    // 带负数的池会增大待处理伤害；它是否被本次伤害耗尽，不影响本次已经冻结的结果。
     let resist = Infinity;
     types.forEach(function (id) {
-      const def = Schema.RESISTANCE_TYPE_MAP[id];
-      const value = U.isNum(t.data[def.field]) ? Math.round(t.data[def.field]) : 0;
+      const value = Schema.effectiveResistance(t, id);
       if (value < resist) resist = value;
     });
     const net = Math.max(0, damageValue - resist);
@@ -851,30 +910,53 @@ Actions.judgeDamage = function (damageValue, damageTypes, square) {
   if (changed) App.changed();
   return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), changed: changed };
 };
-// 处理当前场景全部待处理伤害：只扣当前生命值并清除伤害标记；当前生命值为空时按 0 起扣。
-// 允许扣成负数，死阈 / 死亡表现沿用现有规则；零伤害标记只清除、不写入 HP。
-// 整批（包括 HP 与标记）是一条可撤销历史，其他字段不变。
+// 处理当前场景全部待处理伤害：对每枚棋子，把已经冻结的 D 依次交给护盾、装甲吸收，余数才扣生命值。
+// 这里只按当前余额抵扣，不再应用抗性；池在本次结算中首次归零时，其全部附带抗性在同一事务内清除。
+// 当前生命值为空时按 0 起扣，允许扣成负数，死阈 / 死亡沿用现有规则。零伤害标记只清除，不碰池和生命值。
+// 整批（余额、抗性清除、HP 与标记）是一条可撤销历史；抗性 / 余额在判定后被手动改过也不会重算 D。
 Actions.processDamage = function () {
   const scene = App.scene();
-  if (!scene) return { ok: false, reason: 'no-scene', processed: 0, totalDamage: 0, changed: false };
+  if (!scene) return { ok: false, reason: 'no-scene', processed: 0, totalDamage: 0, hpDamage: 0, shieldAbsorbed: 0, armorAbsorbed: 0, depletedPools: [], changed: false };
   const marked = scene.tokens.filter(function (t) {
     return Number.isSafeInteger(t.data.damageMark) && t.data.damageMark >= 0;
   });
-  if (!marked.length) return { ok: true, processed: 0, totalDamage: 0, changed: false };
+  if (!marked.length) return { ok: true, processed: 0, totalDamage: 0, hpDamage: 0, shieldAbsorbed: 0, armorAbsorbed: 0, depletedPools: [], changed: false };
   const tx = History.tx('处理伤害');
-  let totalDamage = 0;
+  let totalDamage = 0, hpDamage = 0;
+  const absorbed = { shield: 0, armor: 0 }, depletedPools = [];
   marked.forEach(function (t) {
     const amount = t.data.damageMark;
     if (amount > 0) {
-      const before = U.isNum(t.data.hpCurrent) ? t.data.hpCurrent : 0;
-      tx.set(['scene:' + scene.id, 'token:' + t.id, 'data', 'hpCurrent'], before - amount);
       totalDamage += amount;
+      let remain = amount;
+      const prefix = ['scene:' + scene.id, 'token:' + t.id, 'data'];
+      Schema.POOL_TYPES.forEach(function (pool) {
+        if (remain <= 0) return;
+        const raw = t.data[pool.field];
+        const before = Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
+        if (before <= 0) return;
+        const take = Math.min(before, remain);
+        const after = before - take;
+        tx.set(prefix.concat([pool.field]), after);
+        absorbed[pool.id] += take;
+        remain -= take;
+        if (after === 0) {
+          tx.set(prefix.concat([pool.resField]), Schema.defaultPoolResistances());
+          depletedPools.push({ id: t.id, name: t.base.name, pool: pool.id, label: pool.label });
+        }
+      });
+      if (remain > 0) {
+        const before = U.isNum(t.data.hpCurrent) ? t.data.hpCurrent : 0;
+        tx.set(prefix.concat(['hpCurrent']), before - remain);
+        hpDamage += remain;
+      }
     }
     tx.set(['scene:' + scene.id, 'token:' + t.id, 'data', 'damageMark'], null);
   });
   const changed = tx.commit();
   if (changed) App.changed();
-  return { ok: true, processed: marked.length, totalDamage: totalDamage, changed: changed };
+  return { ok: true, processed: marked.length, totalDamage: totalDamage, hpDamage: hpDamage,
+    shieldAbsorbed: absorbed.shield, armorAbsorbed: absorbed.armor, depletedPools: depletedPools, changed: changed };
 };
 // 手动清除：只清当前场景全部棋子的待处理伤害标记（含隐藏 / 死亡棋子上残留的标记），不扣生命值。
 // 与命中标记的清除互不影响；整批一条可撤销历史。

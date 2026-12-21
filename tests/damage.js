@@ -127,7 +127,7 @@ let browser = null;
       ui: { resistOpen: A.state.ui.tableResistOpen, manaOpen: A.state.ui.tableManaOpen }
     };
   });
-  check(boot.version === '1.2.1' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
+  check(boot.version === '1.2.2' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
     && boot.tools[7].text === '伤害' && boot.damageDef.label === '伤害' && boot.damageDef.cursor === 'crosshair',
     '“伤害”是排在“命中”之后的独立工具，提供伤害判定，光标为 crosshair：' + boot.tools.map(t => t.text).join('、'));
   const topbarStable = await ev(() => {
@@ -145,8 +145,8 @@ let browser = null;
   check(JSON.stringify(boot.types.map(t => t.label + '/' + t.short)) === JSON.stringify(['物理/甲', '法术/法', '火焰/火', '寒冷/冰', '雷电/雷', '光耀/光', '暗蚀/暗', '酸/酸', '毒/毒']),
     '九种抗性依次为物理甲、法术法、火焰火、寒冷冰、雷电雷、光耀光、暗蚀暗、酸、毒');
   const resFieldDefs = boot.fields.filter(f => f.tableGroup === 'resistance');
-  check(boot.fields.map(f => f.id).join('|') === 'name|initiative|hpCurrent|hpMax|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status',
-    '九项抗性登记在回避之后、状态/备注之前，右侧面板与扩展字段仍共用同一注册表');
+  check(boot.fields.map(f => f.id).join('|') === 'name|initiative|hpCurrent|hpMax|shieldCurrent|armorCurrent|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status',
+    '护盾值、装甲值登记在最大生命值之后，九项本体抗性仍在回避之后、状态/备注之前，共用同一注册表');
   check(resFieldDefs.length === 9 && resFieldDefs.every(f => f.integer && f.defaultValue === 0) && resFieldDefs.map(f => f.short).join('') === '甲法火冰雷光暗酸毒',
     '九项抗性都是可填写负数的整数字段，空白 / 缺失默认为 0；默认只在数据表中折叠');
   check(boot.fresh.damageMark === null && boot.fresh.hitMark === null && RES_FIELDS.every(k => boot.fresh[k] === 0) && boot.ui.resistOpen === false && boot.ui.manaOpen === false,
@@ -178,7 +178,7 @@ let browser = null;
     '范围仍是 1～5 格；第二行同时提供处理伤害、清除伤害标记和退出工具');
 
   // ---------------------------------------------------------------
-  step('抗性列折叠、手动编辑与 22 列布局');
+  step('抗性列折叠、手动编辑与 24 列布局');
   await newProject();
   const manualIds = await addTokens([{ name: '手动甲', col: 3, row: 3 }, { name: '手动乙', col: 5, row: 3 }]);
   const manualId = manualIds[0];
@@ -189,8 +189,8 @@ let browser = null;
     return { heads: Array.from(body.querySelectorAll('thead th')).map(t => t.textContent), resInputs: body.querySelectorAll('input[data-field^="res"]').length,
       btn: b && b.textContent, expanded: b && b.getAttribute('aria-expanded'), right: Array.from(document.querySelectorAll('#right .field-label')).map(x => x.textContent).filter(x => /抗性$/.test(x)) };
   });
-  check(folded.heads.join('|') === '#|名称|先攻值|HP|MHP|回避|状态/备注|排序|操作' && folded.resInputs === 0 && folded.btn.includes('展开抗性列') && folded.expanded === 'false',
-    '默认折叠时不渲染九项抗性的表头和输入框，也不占列宽：原 9 列保持不变');
+  check(folded.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作' && folded.resInputs === 0 && folded.btn.includes('展开抗性列') && folded.expanded === 'false',
+    '默认折叠时不渲染九项本体抗性的表头和输入框，也不占列宽：护盾 / 装甲余额两列始终显示，共 11 列');
   check(folded.right.length === 9 && folded.right.join('、') === '物理抗性、法术抗性、火焰抗性、寒冷抗性、雷电抗性、光耀抗性、暗蚀抗性、酸抗性、毒抗性',
     '右侧面板仍列出九项抗性的完整名称输入框');
   await page.locator('#btn-toggle-resistance').click();
@@ -204,8 +204,8 @@ let browser = null;
       bounds: Array.from(table.querySelectorAll('tbody tr:first-child input')).every(i => { const r = i.getBoundingClientRect(), td = i.closest('td').getBoundingClientRect(); return r.left >= td.left - 1 && r.right <= td.right + 1; }) };
   });
   check(unfolded.expanded === 'true' && unfolded.btn.includes('收起抗性列') && unfolded.state && !unfolded.mana
-    && unfolded.heads.map(x => x.text).join('|') === '#|名称|先攻值|HP|MHP|回避|甲|法|火|冰|雷|光|暗|酸|毒|状态/备注|排序|操作' && unfolded.resInputs === unfolded.rows * 9,
-    '展开抗性后，九项窄列按甲、法、火、冰、雷、光、暗、酸、毒插在回避后，每行 9 个可编辑输入框');
+    && unfolded.heads.map(x => x.text).join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|甲|法|火|冰|雷|光|暗|酸|毒|状态/备注|排序|操作' && unfolded.resInputs === unfolded.rows * 9,
+    '展开抗性后，九项窄列按甲、法、火、冰、雷、光、暗、酸、毒插在回避后，每行 9 个可编辑本体抗性输入框');
   check(unfolded.heads.filter(h => h.field.startsWith('res')).every(h => h.title.endsWith('抗性')) && unfolded.heads.find(h => h.field === 'resFire').title === '火焰抗性',
     '表头缩写悬浮显示完整抗性名称');
   check(unfolded.scroll <= unfolded.client + 1 && unfolded.opsFit && unfolded.bounds,
@@ -236,8 +236,8 @@ let browser = null;
       scroll: body.scrollWidth, client: body.clientWidth, opsFit: Array.from(table.querySelectorAll('td.ops')).every(td => td.scrollWidth <= td.clientWidth + 1),
       bounds: Array.from(table.querySelectorAll('tbody tr:first-child input')).every(i => { const r = i.getBoundingClientRect(), td = i.closest('td').getBoundingClientRect(); return r.left >= td.left - 1 && r.right <= td.right + 1; }) };
   });
-  check(allCols.heads.join('|') === '#|名称|先攻值|HP|MHP|MP|MMP|SP|MSP|回避|甲|法|火|冰|雷|光|暗|酸|毒|状态/备注|排序|操作' && allCols.heads.length === 22,
-    '法力 / 精神四列与九项抗性可同时展开，共 22 列且各自保持原定顺序');
+  check(allCols.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|甲|法|火|冰|雷|光|暗|酸|毒|状态/备注|排序|操作' && allCols.heads.length === 24,
+    '法力 / 精神四列与九项抗性可同时展开，共 24 列且各自保持原定顺序');
   check(allCols.scroll <= allCols.client + 1 && allCols.opsFit && allCols.bounds,
     '1440×900 下 22 列全部可见且无横向滚动，数字输入框和操作按钮不溢出');
   await page.locator('#btn-toggle-resistance').click();
@@ -511,7 +511,7 @@ let browser = null;
   let hist = await historyInfo();
   check(JSON.stringify(dm) === JSON.stringify({ '甲': 8, '乙': 8, '丙': 0, '丁': null }),
     '10 点火焰、3×3 命中三枚：火焰抗性 2 → -8（甲、乙），抗性 10 完全抵消 → 0（丙），范围外丁仍为空');
-  check(hist.undo === histBeforeJudge.undo + 1 && hist.label === '伤害判定' && (await toastText()).includes('标记 3 枚，2 枚待扣共 16 点，1 枚 ZERO'),
+  check(hist.undo === histBeforeJudge.undo + 1 && hist.label === '伤害判定' && (await toastText()).includes('标记 3 枚，2 枚共 16 点待处理伤害，1 枚 ZERO'),
     '一次判定只记一条“伤害判定”，提示区分实际伤害与 ZERO（两枚共 16 点、一枚无伤）');
   check(await withoutMarks() === beforeJudgeData && JSON.stringify(hm) === JSON.stringify(beforeJudgeHit),
     '判定只写 damageMark：HP / MP / SP、抗性、状态、位置等全部不变，原有 HIT! / MISS 原样保留（包括 MISS 和没有命中标记的棋子）');
@@ -567,7 +567,7 @@ let browser = null;
   await clearToasts();
   await clickMap(center.mx, center.my);
   dm = await marks();
-  check(JSON.stringify(dm) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': null }) && (await toastText()).includes('3 枚待扣共 23 点'),
+  check(JSON.stringify(dm) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': null }) && (await toastText()).includes('3 枚共 23 点待处理伤害'),
     '双属性取较小的有符号抗性：甲 min(2,5)=2 → 8，乙 min(2,-3)=-3 → 13，丙 min(10,8)=8 → 2（不是相加或平均）');
   check(await withoutMarks() === beforeJudgeData && JSON.stringify(await hitMarks()) === JSON.stringify(beforeJudgeHit),
     '双属性判定同样不扣血、不改抗性，HIT! / MISS 保持不变');
@@ -631,7 +631,7 @@ let browser = null;
   await frames();
   hist = await historyInfo();
   check(Object.values(await marks()).every(v => v === null) && hist.undo === histBeforeClear.undo + 1 && hist.label === '清除伤害标记'
-    && (await toastText()).includes('4 枚棋子的伤害标记，生命值未改动')
+    && (await toastText()).includes('4 枚棋子的伤害标记，生命值、护盾与装甲均未改动')
     && JSON.stringify(await ev(() => __tmw.scene().tokens.map(t => t.data.hpCurrent))) === JSON.stringify(hpBeforeProcess)
     && JSON.stringify(await hitMarks()) === JSON.stringify(hitBeforeClear),
     '“清除伤害标记”一次清除当前场景全部四枚伤害标记，不扣 HP，也不动已恢复的 HIT! / MISS，记为一条可撤销历史');
@@ -662,7 +662,7 @@ let browser = null;
       res: A.Schema.RESISTANCE_TYPES.map(r => t.data[r.field]) }));
   }, ids);
   check(applied.map(t => t.hp).join('/') === '2/-8/-1/-11' && applied.every(t => t.mark === null)
-    && hist.label === '处理伤害' && hist.undo === histBeforeApply.undo + 1 && (await toastText()).includes('4 枚棋子的伤害，共扣 43 点'),
+    && hist.label === '处理伤害' && hist.undo === histBeforeApply.undo + 1 && (await toastText()).includes('已处理 4 枚棋子：生命值扣除 43 点'),
     '“处理伤害”从当前生命值分别扣除 8 / 13 / 2 / 20 得 2 / -8 / -1 / -11，清除全部伤害标记并记一条“处理伤害”');
   check(applied.every(t => t.hit === hitBeforeClear[t.name]) && applied[0].mp === 4 && applied[0].sp === 3 && applied[0].status === '原有状态'
     && JSON.stringify(applied[0].res) === JSON.stringify([4, 0, 2, 5, -3, 0, 0, 0, 0]),
@@ -698,7 +698,7 @@ let browser = null;
   await page.locator('#btn-apply-damage').click();
   await frames();
   check((await ev(id => ({ hp: __tmw.findToken(id).data.hpCurrent, mark: __tmw.findToken(id).data.damageMark }), zeroIds[0])).hp === 7
-    && (await marks())['无伤者'] === null && (await toastText()).includes('共扣 0 点生命值'),
+    && (await marks())['无伤者'] === null && (await toastText()).includes('生命值未扣除'),
     '处理 ZERO 标记只清除标记，7 点生命值保持不变，不把“无伤”当治疗或扣除');
   await prepareDamage(3, 'physical', '', 1);
   await clickMap(g.offsetX + 7.5 * g.size, g.offsetY + 3.5 * g.size);

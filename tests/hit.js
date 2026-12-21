@@ -98,10 +98,10 @@ let browser = null;
       fresh: S.newToken({}), hitDef: { label: A.Tools.defs.hit.label, cursor: A.Tools.defs.hit.cursor }
     };
   });
-  check(boot.version === '1.2.1' && boot.button.includes('1.2.1') && boot.button.includes('更新履历'), '版本号更新为 1.2.1，顶栏版本按钮同步显示');
+  check(boot.version === '1.2.2' && boot.button.includes('1.2.2') && boot.button.includes('更新履历'), '版本号更新为 1.2.2，顶栏版本按钮同步显示');
   check(boot.tools.map(t => t.text).join('|') === '选择|移动|形状|地形|迷雾|指示|命中|伤害' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage' && boot.hitDef.label === '命中' && boot.hitDef.cursor === 'crosshair',
     '“命中”仍紧接在“指示”子菜单入口之后，“伤害”排在命中之后：' + boot.tools.map(t => t.text).join('、'));
-  check(boot.fields.join('|') === 'name|initiative|hpCurrent|hpMax|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status'
+  check(boot.fields.join('|') === 'name|initiative|hpCurrent|hpMax|shieldCurrent|armorCurrent|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status'
     && boot.evasion.label === '回避' && boot.evasion.type === 'number' && boot.evasion.integer === true && boot.evasion.group === 'data',
     '回避登记在扩展后的 MP / SP 四列之后、“状态/备注”之前，是可编辑的整数字段');
   check(boot.fresh.data.evasion === null && boot.fresh.data.hitMark === null, '新棋子的回避与命中标记默认为空（null），没有标记不会绘制任何东西');
@@ -130,19 +130,19 @@ let browser = null;
     });
     return { heads: heads, cells: A.UI.tableFields().map(f => f.id), scroll: body.scrollWidth, client: body.clientWidth, bounds: bounds };
   });
-  check(tableLayout.heads.join('|') === '#|名称|先攻值|HP|MHP|回避|状态/备注|排序|操作' && tableLayout.cells.includes('evasion'),
-    '默认折叠时回避列始终可见，位置在 MHP 之后、状态之前：' + tableLayout.heads.join('、'));
+  check(tableLayout.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作' && tableLayout.cells.includes('evasion'),
+    '默认折叠时回避列始终可见，护盾 / 装甲余额紧随 MHP：' + tableLayout.heads.join('、'));
   await page.locator('#btn-toggle-mana').click();
   await frames();
   const expandedHeads = await page.locator('#bottom-body thead th').allTextContents();
-  check(expandedHeads.join('|') === '#|名称|先攻值|HP|MHP|MP|MMP|SP|MSP|回避|状态/备注|排序|操作',
+  check(expandedHeads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|状态/备注|排序|操作',
     '展开 MP / SP 四列后，回避仍排在 MSP 之后、状态/备注之前：' + expandedHeads.join('、'));
   const expandedLayout = await ev(() => {
     const body = document.getElementById('bottom-body'), ops = Array.from(body.querySelectorAll('td.ops'));
     return { scroll: body.scrollWidth, client: body.clientWidth, opsFit: ops.every(td => td.scrollWidth <= td.clientWidth + 1) };
   });
   check(expandedLayout.scroll <= expandedLayout.client + 1 && expandedLayout.opsFit && tableLayout.bounds,
-    '1440×900 下完整 13 列不产生横向滚动，各输入框与操作按钮不溢出单元格');
+    '1440×900 下完整 15 列不产生横向滚动，各输入框与操作按钮不溢出单元格');
   await page.locator('#btn-toggle-mana').click();
   await frames();
 

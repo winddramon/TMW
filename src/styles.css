@@ -86,6 +86,18 @@ textarea { resize: vertical; min-height: 46px; }
 .muted { color: var(--muted); }
 .small-text { font-size: 12px; }
 
+/* 护盾 / 装甲：右侧面板中的余额与九项附带抗性。只在余额为正时渲染九个抗性输入。 */
+.pool-editor { background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid #657084; border-radius: 5px; padding: 8px; margin-bottom: 8px; }
+.pool-editor:last-child { margin-bottom: 0; }
+.pool-editor.pool-shield.active { border-left-color: #4de2d0; }
+.pool-editor.pool-armor.active { border-left-color: #a8c0ff; }
+.pool-editor .row { margin-bottom: 5px; }
+.pool-status { color: var(--muted); font-size: 11px; line-height: 1.55; margin-bottom: 6px; }
+.pool-status.active { color: #b9c6da; }
+.pool-res-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 6px; }
+.pool-res-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 11px; color: var(--muted); }
+.pool-res-field input { padding: 3px 5px; font-size: 12px; }
+
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .list-item { display: flex; align-items: center; gap: 6px; padding: 5px 6px; background: var(--panel-2); border: 1px solid transparent; border-radius: 5px; }
 .list-item.active { border-color: var(--accent); background: #1f2b44; }

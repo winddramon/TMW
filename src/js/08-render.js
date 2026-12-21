@@ -33,6 +33,52 @@ Render.DAMAGE_MARK_STYLES = {
 Render.DAMAGE_MARK_ZERO_TEXT = 'ZERO';
 Render.damageMarkText = function (mark) { return mark === 0 ? Render.DAMAGE_MARK_ZERO_TEXT : '-' + mark; };
 
+// 护盾 / 装甲标记：画布上只用“独立图标 + 当前余额数字”，不画比例条，避免暗示存在最大值。
+// 两枚标记各自有底色和专属图标；只在余额大于 0 时绘制，属于棋子覆盖层的持久内容，会进入截图。
+Render.POOL_STYLES = {
+  shield: { label: '护盾', fill: '#4de2d0', ink: '#053b37' },
+  armor: { label: '装甲', fill: '#a8c0ff', ink: '#14224d' }
+};
+Render.POOL_FONT_MIN = 6.5;
+Render.POOL_FONT_MAX = 11.5;
+Render.POOL_FONT_RATIO = 0.27;
+// 计算护盾 / 装甲标记在两枚同时存在时的尺寸和相对位置（屏幕像素，原点为棋子中心）。
+// 数字很长时先缩小字号以尽量容纳，最低到 POOL_FONT_MIN；不把余额格式化出小数。
+Render.poolBadgeLayout = function (ctx, t, R) {
+  const active = Schema.POOL_TYPES.filter(function (p) { return Schema.poolActive(t, p.id); });
+  if (!active.length) return null;
+  let fs = U.clamp(R * Render.POOL_FONT_RATIO, Render.POOL_FONT_MIN, Render.POOL_FONT_MAX);
+  const maxW = Math.max(12, R * 1.84);
+  let items = [], width = 0, height = 0, gap = 0, padX = 0, padY = 0;
+  for (let pass = 0; pass < 24; pass++) {
+    padX = Math.max(1.8, fs * 0.28);
+    padY = Math.max(1.05, fs * 0.14);
+    const icon = fs * 0.94;
+    const inner = Math.max(1.25, fs * 0.20);
+    gap = Math.max(2.1, fs * 0.36);
+    ctx.save();
+    ctx.font = '800 ' + fs + 'px ' + FONT;
+    let cursor = 0;
+    items = active.map(function (p) {
+      const text = String(t.data[p.field]);
+      const tw = ctx.measureText(text).width;
+      const w = padX + icon + inner + tw + padX;
+      const item = { id: p.id, text: text, width: w, fs: fs, padX: padX, padY: padY, iconSize: icon, inner: inner,
+        iconDx: cursor + padX + icon / 2, textDx: cursor + padX + icon + inner, left: cursor };
+      cursor += w + gap;
+      return item;
+    });
+    ctx.restore();
+    width = cursor - gap;
+    height = fs + padY * 2;
+    if (width <= maxW || fs <= Render.POOL_FONT_MIN) break;
+    fs = Math.max(Render.POOL_FONT_MIN, fs * 0.92);
+  }
+  items.forEach(function (item) { item.iconDx -= width / 2; item.textDx -= width / 2; item.left -= width / 2; });
+  return { fsScreen: fs, width: width, height: height, gap: gap, padX: padX, padY: padY, items: items,
+    centerY: 0, topY: 0, bottomY: 0 };
+};
+
 Render.init = function (canvas) {
   this.canvas = canvas;
   this.ctx = canvas.getContext('2d');
@@ -554,6 +600,16 @@ Render.insideLayout = function (scene, t, r, s, px) {
       };
     }
   }
+  // ---- 护盾 / 装甲：固定的“图标＋余额”行，不占伤害 / 命中徽标的中央位置 ----
+  // 有血条时放在血条数字（低缩放隐藏数字时为血条上沿）之上；没有血条时放在下缘内侧。
+  // 缩写只使用它上方的剩余空档，因此显示这两个新标记时不会被盖住。
+  const pools = Render.poolBadgeLayout(ctx, t, R);
+  if (pools) {
+    const anchor = bar ? (bar.showText && bar.digitTopY !== null ? bar.digitTopY : bar.topY) : (R - Math.min(pad, R * 0.5));
+    pools.bottomY = anchor - (bar ? 1.7 : 0);
+    pools.centerY = pools.bottomY - pools.height / 2;
+    pools.topY = pools.centerY - pools.height / 2;
+  }
   // ---- 缩写：不受缩放阈值影响，始终绘制。可缩进空档就缩，极低缩放下空档不够时按 R 比例居中兜底 ----
   let abbr = null;
   const abbrRaw = t.base.abbr || '';
@@ -561,13 +617,13 @@ Render.insideLayout = function (scene, t, r, s, px) {
     const origFs = R * (abbrRaw.length > 2 ? 0.62 : abbrRaw.length > 1 ? 0.82 : 1.05);
     const safePad = Math.min(pad, R * 0.5);
     const topBand = name ? (-R + pad + name.fs + Render.ABBR_NAME_GAP) : (-R + safePad);
-    const bottomBand = bar ? (bar.showText ? bar.digitTopY : bar.topY) : (R - safePad);
+    const bottomBand = pools ? pools.topY : bar ? (bar.showText ? bar.digitTopY : bar.topY) : (R - safePad);
     const room = bottomBand - topBand - Render.ABBR_BOTTOM_CLEARANCE;
     if (room > 0.5) abbr = { fs: Math.min(origFs, room), cy: (topBand + bottomBand) / 2, origFs: origFs, fallback: false };
     else abbr = { fs: Math.min(origFs, Math.max(0.5, R * Render.ABBR_FALLBACK_RATIO)), cy: 0, origFs: origFs, fallback: true };
   }
   ctx.restore();
-  return { name: name, bar: bar, abbr: abbr, pad: pad, R: R, shape: shape };
+  return { name: name, bar: bar, abbr: abbr, pools: pools, pad: pad, R: R, shape: shape };
 };
 
 // 每帧缓存一次内移布局：棋子本体（缩写）和覆盖层（名字、血条）共用，避免重复量文字。
@@ -708,6 +764,67 @@ function drawDeathTrack(ctx, t, g, x, y, bw, bh) {
   ctx.globalAlpha = 1;
 }
 
+// 圆角路径：供护盾 / 装甲的独立小徽标复用。
+function poolBadgePath(ctx, x, y, w, h, radius) {
+  const r = Math.min(radius, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// 护盾 / 装甲的专属矢量图标：护盾是尖底盾牌，装甲是带双肩的胸甲剪影。
+// 不依赖表情字体或外部资源，离线单文件与整场截图使用同一套绘制。
+function drawPoolIcon(ctx, poolId, cx, cy, z, ink) {
+  ctx.save();
+  ctx.fillStyle = ink;
+  ctx.beginPath();
+  if (poolId === 'armor') {
+    ctx.moveTo(cx - z * 0.56, cy - z * 0.34);
+    ctx.quadraticCurveTo(cx - z * 0.36, cy - z * 0.55, cx - z * 0.18, cy - z * 0.31);
+    ctx.lineTo(cx + z * 0.18, cy - z * 0.31);
+    ctx.quadraticCurveTo(cx + z * 0.36, cy - z * 0.55, cx + z * 0.56, cy - z * 0.34);
+    ctx.lineTo(cx + z * 0.45, cy + z * 0.46);
+    ctx.quadraticCurveTo(cx, cy + z * 0.64, cx - z * 0.45, cy + z * 0.46);
+  } else {
+    ctx.moveTo(cx - z * 0.48, cy - z * 0.50);
+    ctx.lineTo(cx + z * 0.48, cy - z * 0.50);
+    ctx.lineTo(cx + z * 0.48, cy + z * 0.02);
+    ctx.bezierCurveTo(cx + z * 0.45, cy + z * 0.30, cx + z * 0.22, cy + z * 0.52, cx, cy + z * 0.61);
+    ctx.bezierCurveTo(cx - z * 0.22, cy + z * 0.52, cx - z * 0.45, cy + z * 0.30, cx - z * 0.48, cy + z * 0.02);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+// 两个池各自画成一枚“图标＋数字”的徽标；只画余额为正的池，绝不按某个上限画填充比例。
+function drawPoolBadges(ctx, t, g, layout) {
+  const px = g.px, b = t.base, cy = b.y + layout.centerY * px;
+  layout.items.forEach(function (item) {
+    const def = Render.POOL_STYLES[item.id];
+    if (!def) return;
+    const left = b.x + item.left * px, top = cy - layout.height / 2 * px;
+    const w = item.width * px, hh = layout.height * px, fs = item.fs * px;
+    ctx.save();
+    poolBadgePath(ctx, left, top, w, hh, Math.min(hh * 0.32, fs * 0.34));
+    ctx.fillStyle = def.fill;
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.35 * px, fs * 0.11);
+    ctx.strokeStyle = 'rgba(0,0,0,0.84)';
+    ctx.stroke();
+    drawPoolIcon(ctx, item.id, b.x + item.iconDx * px, cy, item.iconSize * px, def.ink);
+    ctx.font = '800 ' + fs + 'px ' + FONT;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = def.ink;
+    ctx.fillText(item.text, b.x + item.textDx * px, cy + fs * 0.035);
+    ctx.restore();
+  });
+}
+
 function drawTokenOverlay(scene, t) {
   const ctx = Render.ctx, b = t.base, r = App.tokenRadius(scene, t), s = Render.cam.scale, px = 1 / s;
   ctx.save();
@@ -729,6 +846,7 @@ function drawTokenOverlay(scene, t) {
     if (fn && t.display[bind.target] !== false) fn(ctx, scene, t, bind, { r: r, s: s, px: px });
   });
   const g = { r: r, s: s, px: px };
+  if (inside && inside.pools) drawPoolBadges(ctx, t, g, inside.pools);
   const hasHit = t.data.hitMark === 'hit' || t.data.hitMark === 'miss';
   const hasDamage = Number.isSafeInteger(t.data.damageMark) && t.data.damageMark >= 0;
   if (hasHit && hasDamage) {

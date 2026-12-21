@@ -392,10 +392,11 @@ Tools.register({
 });
 
 // 伤害判定：输入减免前的伤害值，选择一种或两种不同的伤害类型与方形范围。
-// 与命中判定一样，浮动预览和判定参数只存在界面状态；点击时把应用抗性后的最终伤害写进 damageMark。
+// 与命中判定一样，浮动预览和判定参数只存在界面状态；点击时把应用全部有效抗性后的待处理总伤害写进 damageMark。
+// 有效抗性包含本体与余额为正的护盾 / 装甲附带抗性；这里只写标记，护盾、装甲和生命值等到“处理伤害”才变化。
 Tools.register({
   id: 'damage', label: '伤害', cursor: 'crosshair',
-  hint: '填写伤害值、类型和范围，左键点击挂起伤害标记；处理后扣血并清除。',
+  hint: '填写伤害值、类型和范围，左键点击挂起伤害标记；处理后依次扣护盾、装甲与生命值。',
   enter: function () {
     const ui = App.state.ui;
     ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
