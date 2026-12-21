@@ -396,10 +396,11 @@ Tools.register({
 // 有效抗性包含本体与余额为正的护盾 / 装甲附带抗性；这里只写标记，护盾、装甲和生命值等到“处理伤害”才变化。
 Tools.register({
   id: 'damage', label: '伤害', cursor: 'crosshair',
-  hint: '填写伤害值、类型和范围，左键点击挂起伤害标记；处理后依次扣护盾、装甲与生命值。',
+  hint: '填值选类型点地图；处理依序扣护盾、装甲、生命值。',
   enter: function () {
     const ui = App.state.ui;
     ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
+    ui.damageIgnore = false; ui.damageIgnoreValue = null;
     Tools.state = { cursor: null };
   },
   move: function (p) {

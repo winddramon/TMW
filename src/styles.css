@@ -44,7 +44,7 @@ button { cursor: pointer; }
 .save-status.saved { color: #8fd6a0; }
 .save-status.failed { color: #ffb4ae; border-color: #7d322d; background: #3a1c1a; }
 
-#tool-options { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+#tool-options { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 #tool-options .hint { color: var(--muted); }
 #tool-options input[type="range"] { width: 140px; }
 .hit-option { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -53,6 +53,8 @@ button { cursor: pointer; }
 #tool-options #hit-range { width: 74px; }
 #tool-options #damage-range { width: 74px; }
 #tool-options #damage-type, #tool-options #damage-type2 { width: 112px; }
+#tool-options .damage-ignore-group { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#tool-options #damage-ignore-value { width: 58px; }
 
 #main { display: grid; grid-template-columns: 272px minmax(0, 1fr) 308px; min-height: 0; }
 .side { background: var(--panel); overflow-y: auto; min-height: 0; }
@@ -97,6 +99,12 @@ textarea { resize: vertical; min-height: 46px; }
 .pool-res-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 6px; }
 .pool-res-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 11px; color: var(--muted); }
 .pool-res-field input { padding: 3px 5px; font-size: 12px; }
+
+/* 右侧“数据”区的九项本体抗性：一行三个框，把原来的九行压缩成三行。 */
+.data-res-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; margin-bottom: 8px; }
+.data-res-grid .field { gap: 2px; }
+.data-res-grid .field-label { font-size: 11px; }
+.data-res-grid input { padding: 3px 5px; font-size: 12px; }
 
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .list-item { display: flex; align-items: center; gap: 6px; padding: 5px 6px; background: var(--panel-2); border: 1px solid transparent; border-radius: 5px; }

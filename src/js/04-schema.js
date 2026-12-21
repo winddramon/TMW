@@ -78,6 +78,15 @@ Schema.effectiveResistance = function (token, typeId) {
   const value = Schema.effectiveResistances(token)[typeId];
   return U.isNum(value) ? value : 0;
 };
+// 伤害工具的“忽视抗性”：只在本次判定的减法里削减对应类型的正抗性，不改棋子数据。
+// 结果最低为 0：原本没有抗性、抗性已被降到 0 时不会继续减成负数；负抗性（弱点）原样保留，
+// 不会因为“忽视抗性”反而被减得更负（未填忽视值时也原样返回，保持既有的有符号抗性规则）。
+Schema.resistanceAfterIgnore = function (resistance, ignoreResistance) {
+  const base = U.isNum(resistance) ? resistance : 0;
+  const ignore = U.isNum(ignoreResistance) && ignoreResistance > 0 ? ignoreResistance : 0;
+  if (ignore <= 0 || base <= 0) return base;
+  return Math.max(0, base - ignore);
+};
 
 // 棋子字段注册表：字段有稳定 ID，界面名称只是显示用。
 // 后续规则模块可以在这里登记新字段，表格和右侧面板会自动出现对应控件。

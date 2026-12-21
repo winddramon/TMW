@@ -207,11 +207,21 @@ UI.renderToolOptions = function (force) {
       onchange: function (ev) { ui.damageRange = U.clamp(Math.round(Number(ev.target.value) || 1), 1, 5); Render.requestDraw(); }},
       [1, 2, 3, 4, 5].map(function (n) { return h('option', {value:String(n)}, n + ' 格'); }));
     damageRange.value = String(ui.damageRange);
+    // “忽视抗性”是本次伤害判定的可选参数：勾选后按数值把对应类型的有效抗性调低（最低 0）。
+    const damageIgnore = h('input', {type:'checkbox', id:'damage-ignore', checked: ui.damageIgnore,
+      onchange: function (ev) { ui.damageIgnore = ev.target.checked; }});
+    const damageIgnoreValue = h('input', {type:'number', id:'damage-ignore-value', class:'damage-ignore-value', min:'0', step:'1',
+      value: ui.damageIgnoreValue === null ? '' : ui.damageIgnoreValue, placeholder:'点数', 'aria-label':'忽视抗性值', autocomplete:'off',
+      title:'勾选后填写非负整数：对应伤害类型的正抗性先减去此值，最低为 0；没有抗性或负抗性（弱点）不会被降成更负',
+      oninput: function (ev) { ui.damageIgnoreValue = U.parseNum(ev.target.value); }});
     kids.push(
       h('label', {class:'hit-option', for:'damage-value'}, h('span', null, '伤害值'), damageValue),
       h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
       h('label', {class:'hit-option', for:'damage-type2'}, h('span', null, '第二类型'), damageType2),
       h('label', {class:'hit-option', for:'damage-range'}, h('span', null, '范围'), damageRange),
+      h('span', {class:'damage-ignore-group'},
+        h('label', {class:'hit-option', for:'damage-ignore', title:'勾选并填写非负整数后，对应伤害类型的正抗性先减去该值（最低为 0，不会变成负抗性；负抗性弱点原样保留）'}, damageIgnore, h('span', null, '忽视抗性')),
+        damageIgnoreValue),
       btn('处理伤害', function () { UI.processDamage(); }, {id:'btn-apply-damage', cls:'small primary', title:'把当前场景全部待处理伤害依次扣入护盾、装甲和生命值；耗尽的池清除附带抗性（可撤销）'}),
       btn('清除伤害标记', function () { UI.clearDamageMarks(); }, {id:'btn-clear-damage-marks', cls:'small', title:'只清除当前场景全部待处理伤害标记，不扣生命值、护盾或装甲（可撤销）'})
     );
@@ -315,11 +325,14 @@ UI.setPoolResistance = function (id, poolId, typeId, value) {
 UI.judgeDamage = function (square) {
   const ui = App.state.ui;
   const types = ui.damageType ? [ui.damageType].concat(ui.damageType2 ? [ui.damageType2] : []) : [];
-  const r = Actions.judgeDamage(ui.damageValue, types, square);
+  // 未勾选“忽视抗性”时无论数值框里有什么都不参与计算；勾选后交给动作层校验非负整数。
+  const ignore = ui.damageIgnore ? ui.damageIgnoreValue : 0;
+  const r = Actions.judgeDamage(ui.damageValue, types, square, ignore);
   if (!r.ok) {
     if (r.reason === 'invalid-damage') UI.toast('请先填写非负整数伤害值（抗性应用前的数值）', 'warn');
     else if (r.reason === 'duplicate-type') UI.toast('两种伤害类型不能相同', 'warn');
     else if (r.reason === 'invalid-type') UI.toast('请先选择一种伤害类型；双属性需选择第二种不同的类型', 'warn');
+    else if (r.reason === 'invalid-ignore') UI.toast('忽视抗性值必须填写非负整数（0 或留空表示不忽视）', 'warn');
     return r;
   }
   let msg;
@@ -328,6 +341,7 @@ UI.judgeDamage = function (square) {
     msg = '伤害判定：标记 ' + r.total + ' 枚';
     if (r.damaged) msg += '，' + r.damaged + ' 枚共 ' + r.totalDamage + ' 点待处理伤害';
     if (r.zero) msg += '，' + r.zero + ' 枚 ZERO（抗性后无伤害）';
+    if (r.ignoreResistance > 0) msg += '；本次忽视抗性 ' + r.ignoreResistance;
   }
   UI.toast(msg, r.total ? 'ok' : 'warn');
   return r;
@@ -845,7 +859,7 @@ function renderTokenPanel(scene, t) {
   // 护盾值和装甲值在上面的专用区域编辑，不再在下方“数据”里重复显示。
   const dataFields = Schema.FIELDS.filter(function (f) { return f.group === 'data' && !f.poolId; });
   const dataRows = [], usedDataFields = {};
-  let deathRowsAdded = false;
+  let deathRowsAdded = false, resGridAdded = false;
   const dataControl = function (f) {
     const v = Schema.getField(t, f.id);
     const input = f.type === 'number'
@@ -876,6 +890,16 @@ function renderTokenPanel(scene, t) {
   // 放在同一行，右侧面板不用为每个数字单独占一行；死阈仍然紧跟在生命值下面。
   dataFields.forEach(function (f) {
     if (usedDataFields[f.id]) return;
+    // 九项本体抗性不再各占一整行：集中放进一块 3 列网格（一行三个框），紧跟回避、在状态之前。
+    if (f.tableGroup === 'resistance') {
+      if (resGridAdded) return;
+      resGridAdded = true;
+      const resFields = dataFields.filter(function (x) { return x.tableGroup === 'resistance'; });
+      resFields.forEach(function (x) { usedDataFields[x.id] = true; });
+      dataRows.push(h('div', {class:'data-res-grid', 'data-res-grid':'body', role:'group', 'aria-label':'本体抗性'},
+        resFields.map(function (x) { return dataControl(x); })));
+      return;
+    }
     usedDataFields[f.id] = true;
     const pair = f.id.slice(-7) === 'Current' ? dataFields.find(function (x) { return x.id === f.id.slice(0, -7) + 'Max'; }) : null;
     if (pair && !usedDataFields[pair.id]) {

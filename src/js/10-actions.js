@@ -879,27 +879,32 @@ Actions.clearHitMarks = function () {
 // 判定时就把抗性算进标记：以收到的非负整数伤害值为基础，单一伤害类型减去有效抗性，
 // 双类型先分别算有效抗性总值，再取较小的那个（对受击者是更不利的结果）；结果最低为 0。
 // 有效抗性 = 本体 + 所有余额为正的护盾 / 装甲的附带抗性，按有符号整数相加。
+// 可选的第 4 个参数“忽视抗性”只在这条公式后把每种类型的正抗性减去该非负整数（下限 0，负抗性原样保留）。
 // 标记保存的是抗性之后、进入护盾 → 装甲 → 生命值之前尚待处理的总伤害（damageMark），
 // 与 hitMark 完全独立；判定只写标记，不扣任何池或生命值。标记一旦写下，后续改抗性 / 余额都不重算。
-Actions.judgeDamage = function (damageValue, damageTypes, square) {
+Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance) {
   const scene = App.scene();
   const fail = function (reason) {
-    return { ok: false, reason: reason, total: 0, marked: 0, damaged: 0, zero: 0, totalDamage: 0, types: [], changed: false };
+    return { ok: false, reason: reason, total: 0, marked: 0, damaged: 0, zero: 0, totalDamage: 0, types: [], ignoreResistance: 0, changed: false };
   };
   if (!scene || !square) return fail('no-scene');
   if (!Number.isSafeInteger(damageValue) || damageValue < 0) return fail('invalid-damage');
   const types = Array.isArray(damageTypes) ? damageTypes.filter(function (v) { return v !== null && v !== undefined && v !== ''; }) : [];
   if (types.length < 1 || types.length > 2 || types.some(function (id) { return !Schema.RESISTANCE_TYPE_MAP[id]; })) return fail('invalid-type');
   if (new Set(types).size !== types.length) return fail('duplicate-type');
+  // 忽视抗性可省略（按 0）；只接受非负安全整数，负数 / 小数 / 非数字一律拒绝，不写任何标记。
+  const ignore = ignoreResistance === undefined || ignoreResistance === null ? 0 : ignoreResistance;
+  if (!Number.isSafeInteger(ignore) || ignore < 0) return fail('invalid-ignore');
   const targets = Tools.areaTargets(scene, square);
   const tx = History.tx('伤害判定');
   let damaged = 0, zero = 0, totalDamage = 0;
   targets.forEach(function (t) {
     // Schema.effectiveResistance 已是整数：本体字段缺失按 0，只有余额为正的池才加入附带抗性。
     // 带负数的池会增大待处理伤害；它是否被本次伤害耗尽，不影响本次已经冻结的结果。
+    // 每个伤害类型分别应用“忽视抗性”（只削减正抗性，下限 0）后再取较小值，因此忽视不会把弱点进一步放大。
     let resist = Infinity;
     types.forEach(function (id) {
-      const value = Schema.effectiveResistance(t, id);
+      const value = Schema.resistanceAfterIgnore(Schema.effectiveResistance(t, id), ignore);
       if (value < resist) resist = value;
     });
     const net = Math.max(0, damageValue - resist);
@@ -908,7 +913,7 @@ Actions.judgeDamage = function (damageValue, damageTypes, square) {
   });
   const changed = tx.commit();
   if (changed) App.changed();
-  return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), changed: changed };
+  return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), ignoreResistance: ignore, changed: changed };
 };
 // 处理当前场景全部待处理伤害：对每枚棋子，把已经冻结的 D 依次交给护盾、装甲吸收，余数才扣生命值。
 // 这里只按当前余额抵扣，不再应用抗性；池在本次结算中首次归零时，其全部附带抗性在同一事务内清除。

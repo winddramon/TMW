@@ -43,6 +43,8 @@ let browser = null;
   const typeInput = () => page.locator('#damage-type');
   const type2Input = () => page.locator('#damage-type2');
   const rangeInput = () => page.locator('#damage-range');
+  const ignoreInput = () => page.locator('#damage-ignore');
+  const ignoreValueInput = () => page.locator('#damage-ignore-value');
   const clearToasts = () => ev(() => { document.getElementById('toast-root').replaceChildren(); });
   const toastText = () => page.locator('#toast-root').innerText();
   const marks = () => ev(() => {
@@ -85,12 +87,14 @@ let browser = null;
   }, { defs, RES_FIELDS });
   const tableInput = (id, field) => page.locator('#bottom-body tr[data-id="' + id + '"] input[data-field="' + field + '"]');
   const rightInput = label => page.locator('#right label.field:has(span.field-label:text-is("' + label + '"))').locator('input, textarea, select');
-  const prepareDamage = async (value, type1, type2, range) => {
+  const prepareDamage = async (value, type1, type2, range, ignore, ignoreValue) => {
     if ((await ev(() => __tmw.Tools.currentId)) !== 'damage') await tool('damage');
     await typeInput().selectOption(type1 || '');
     await type2Input().selectOption(type2 || '');
     await valueInput().fill(value === null ? '' : String(value));
     await rangeInput().selectOption(String(range || 1));
+    await ignoreInput().setChecked(!!ignore);
+    await ignoreValueInput().fill(ignoreValue === undefined || ignoreValue === null ? '' : String(ignoreValue));
     await frames();
   };
   const colorCount = (id, hex, canvasOffscreen) => ev(({ id, hex, canvasOffscreen }) => {
@@ -127,7 +131,7 @@ let browser = null;
       ui: { resistOpen: A.state.ui.tableResistOpen, manaOpen: A.state.ui.tableManaOpen }
     };
   });
-  check(boot.version === '1.2.2' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
+  check(boot.version === '1.2.3' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
     && boot.tools[7].text === '伤害' && boot.damageDef.label === '伤害' && boot.damageDef.cursor === 'crosshair',
     '“伤害”是排在“命中”之后的独立工具，提供伤害判定，光标为 crosshair：' + boot.tools.map(t => t.text).join('、'));
   const topbarStable = await ev(() => {
@@ -163,6 +167,13 @@ let browser = null;
       type2Options: Array.from(document.querySelectorAll('#damage-type2 option')).map(o => o.value + ':' + o.textContent),
       rangeOptions: Array.from(document.querySelectorAll('#damage-range option')).map(o => o.value + ':' + o.textContent),
       buttons: Array.from(box.querySelectorAll('button')).map(b => b.textContent),
+      ignore: (function () {
+        const c = document.getElementById('damage-ignore'), v = document.getElementById('damage-ignore-value');
+        return c && v ? { type: c.type, checked: c.checked, value: v.value, numType: v.type, min: v.getAttribute('min'), step: v.getAttribute('step'), aria: v.getAttribute('aria-label'), inBox: box.contains(c) && box.contains(v) } : null;
+      })(),
+      hint: box.querySelector('.hint').textContent,
+      rows: (function (cs) { return cs.length ? cs.filter(c => Math.abs(c - cs[0]) > 10).length + 1 : 0; })(Array.from(box.children).filter(el => el.getBoundingClientRect().width > 0).map(el => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)),
+      overflow: box.scrollWidth > box.clientWidth + 1,
       optionsTop: box.getBoundingClientRect().top, topbarBottom: document.getElementById('topbar').getBoundingClientRect().bottom,
       optionsHeight: Math.round(box.getBoundingClientRect().height)
     };
@@ -176,6 +187,12 @@ let browser = null;
   check(options.rangeOptions.join('|') === '1:1 格|2:2 格|3:3 格|4:4 格|5:5 格'
     && ['处理伤害', '清除伤害标记', '退出伤害工具'].every(t => options.buttons.includes(t)) && options.optionsTop >= options.topbarBottom - 1,
     '范围仍是 1～5 格；第二行同时提供处理伤害、清除伤害标记和退出工具');
+  check(options.ignore && options.ignore.type === 'checkbox' && options.ignore.checked === false && options.ignore.numType === 'number'
+    && options.ignore.min === '0' && options.ignore.step === '1' && options.ignore.value === '' && options.ignore.aria === '忽视抗性值' && options.ignore.inBox
+    && options.hint.startsWith('伤害：') && options.hint.length < 40,
+    '伤害工具条新增默认不勾选的“忽视抗性”复选框和对应的非负整数数值框（初始为空、step=1），最左侧提示语精简到 ' + options.hint.length + ' 个字符');
+  check(options.optionsHeight < 50 && options.rows === 1 && !options.overflow,
+    '1440×900 下压缩提示语腾出空间后，伤害工具条连同新增的忽视抗性控件仍保持单行（高 ' + options.optionsHeight + 'px）且不横向溢出');
 
   // ---------------------------------------------------------------
   step('抗性列折叠、手动编辑与 24 列布局');
@@ -193,6 +210,30 @@ let browser = null;
     '默认折叠时不渲染九项本体抗性的表头和输入框，也不占列宽：护盾 / 装甲余额两列始终显示，共 11 列');
   check(folded.right.length === 9 && folded.right.join('、') === '物理抗性、法术抗性、火焰抗性、寒冷抗性、雷电抗性、光耀抗性、暗蚀抗性、酸抗性、毒抗性',
     '右侧面板仍列出九项抗性的完整名称输入框');
+  const resGridLayout = await ev(() => {
+    const grid = document.querySelector('#right .data-res-grid');
+    if (!grid) return null;
+    const fields = Array.from(grid.querySelectorAll('label.field'));
+    const boxes = fields.map(el => {
+      const r = el.getBoundingClientRect(), input = el.querySelector('input');
+      return { label: el.querySelector('.field-label').textContent, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width),
+        num: !!input && input.type === 'number', field: input ? input.getAttribute('data-field') || '' : '' };
+    });
+    const rows = [];
+    boxes.forEach(b => { const row = rows.find(r => Math.abs(r.y - b.y) <= 1); if (row) row.items.push(b.label); else rows.push({ y: b.y, items: [b.label] }); });
+    const cs = getComputedStyle(grid), sec = grid.closest('.section');
+    const labels = Array.from(sec.querySelectorAll('.field-label')).map(s => s.textContent);
+    return { aria: grid.getAttribute('aria-label'), cols: cs.gridTemplateColumns.split(' ').length, columns: cs.gridTemplateColumns,
+      fields: boxes.map(b => b.label), widths: Array.from(new Set(boxes.map(b => b.w))).length, allNumber: boxes.every(b => b.num),
+      rows: rows.map(r => r.items), rowCount: rows.length, rowWrapped: Array.from(sec.querySelectorAll('.row .field-label')).filter(s => /抗性$/.test(s.textContent)).length,
+      order: labels.join('|'), statusAfter: labels.indexOf('状态/备注') > labels.indexOf('毒抗性') && labels.indexOf('毒抗性') === labels.length - 2 };
+  });
+  check(resGridLayout && resGridLayout.aria === '本体抗性' && resGridLayout.cols === 3 && resGridLayout.allNumber && resGridLayout.widths === 1
+    && resGridLayout.fields.length === 9 && resGridLayout.fields.join('、') === '物理抗性、法术抗性、火焰抗性、寒冷抗性、雷电抗性、光耀抗性、暗蚀抗性、酸抗性、毒抗性',
+    '棋子本体右侧“数据”区的九项抗性排成三列网格（CSS：' + (resGridLayout ? resGridLayout.columns : '') + '），九个数字框等宽、标签仍为完整名称');
+  check(resGridLayout && resGridLayout.rowCount === 3 && JSON.stringify(resGridLayout.rows) === JSON.stringify([['物理抗性', '法术抗性', '火焰抗性'], ['寒冷抗性', '雷电抗性', '光耀抗性'], ['暗蚀抗性', '酸抗性', '毒抗性']])
+    && resGridLayout.rowWrapped === 0 && resGridLayout.statusAfter,
+    '九项本体抗性不再各占一整行：一行三个框、共三行（原九行），位于回避之后、状态 / 备注之前');
   await page.locator('#btn-toggle-resistance').click();
   await frames();
   const unfolded = await ev(() => {
@@ -464,29 +505,38 @@ let browser = null;
   await frames();
   check((await ev(() => __tmw.Tools.state.cursor)) === null && (await canvasPixel(prev3.q.x + 8, prev3.q.y + 8)).join(',') === '0,0,0,255', '鼠标移出画布即收起预览，不残留色块');
   await moveMap(pointer.mx, pointer.my);
-  await prepareDamage(17, 'fire', 'cold', 5);
+  await prepareDamage(17, 'fire', 'cold', 5, true, 7);
   const paramState = await ev(() => ({ ui: { v: __tmw.state.ui.damageValue, t: __tmw.state.ui.damageType, t2: __tmw.state.ui.damageType2, r: __tmw.state.ui.damageRange },
-    dom: { v: document.getElementById('damage-value').value, t: document.getElementById('damage-type').value, t2: document.getElementById('damage-type2').value, r: document.getElementById('damage-range').value } }));
+    dom: { v: document.getElementById('damage-value').value, t: document.getElementById('damage-type').value, t2: document.getElementById('damage-type2').value, r: document.getElementById('damage-range').value },
+    ign: { uiOn: __tmw.state.ui.damageIgnore, uiVal: __tmw.state.ui.damageIgnoreValue, on: document.getElementById('damage-ignore').checked, val: document.getElementById('damage-ignore-value').value } }));
   check(paramState.ui.v === 17 && paramState.ui.t === 'fire' && paramState.ui.t2 === 'cold' && paramState.ui.r === 5
     && paramState.dom.v === '17' && paramState.dom.t === 'fire' && paramState.dom.t2 === 'cold' && paramState.dom.r === '5',
     '选择双属性火焰＋寒冷、伤害值 17、范围 5 后，工具状态与四个控件保持一致');
+  check(paramState.ign.uiOn === true && paramState.ign.uiVal === 7 && paramState.ign.on === true && paramState.ign.val === '7',
+    '勾选“忽视抗性”并填入 7 后，工具状态与复选框 / 数值框保持一致');
   await tool('pan');
   await tool('damage');
   const resetReselect = await ev(() => ({ ui: [__tmw.state.ui.damageValue, __tmw.state.ui.damageType, __tmw.state.ui.damageType2, __tmw.state.ui.damageRange],
     dom: [document.getElementById('damage-value').value, document.getElementById('damage-type').value, document.getElementById('damage-type2').value, document.getElementById('damage-range').value],
+    ignUi: [__tmw.state.ui.damageIgnore, __tmw.state.ui.damageIgnoreValue], ignDom: [document.getElementById('damage-ignore').checked, document.getElementById('damage-ignore-value').value],
     cursor: __tmw.Tools.state.cursor }));
   check(JSON.stringify(resetReselect.ui) === JSON.stringify([null, '', '', 1]) && JSON.stringify(resetReselect.dom) === JSON.stringify(['', '', '', '1']) && resetReselect.cursor === null,
     '退出后重新进入伤害判定，伤害值、两种类型、范围与悬浮位置全部复位');
-  await prepareDamage(23, 'radiant', 'necrotic', 4);
+  check(JSON.stringify(resetReselect.ignUi) === JSON.stringify([false, null]) && JSON.stringify(resetReselect.ignDom) === JSON.stringify([false, '']),
+    '重新进入伤害工具时，忽视抗性的勾选与数值也恢复为未勾选、空值');
+  await prepareDamage(23, 'radiant', 'necrotic', 4, true, 5);
   await ev(() => __tmw.flushSave());
   await page.reload();
   await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
   await frames();
   await tool('damage');
   const resetReload = await ev(() => ({ ui: [__tmw.state.ui.damageValue, __tmw.state.ui.damageType, __tmw.state.ui.damageType2, __tmw.state.ui.damageRange],
-    dom: [document.getElementById('damage-value').value, document.getElementById('damage-type').value, document.getElementById('damage-type2').value, document.getElementById('damage-range').value] }));
+    dom: [document.getElementById('damage-value').value, document.getElementById('damage-type').value, document.getElementById('damage-type2').value, document.getElementById('damage-range').value],
+    ignUi: [__tmw.state.ui.damageIgnore, __tmw.state.ui.damageIgnoreValue], ignDom: [document.getElementById('damage-ignore').checked, document.getElementById('damage-ignore-value').value] }));
   check(JSON.stringify(resetReload.ui) === JSON.stringify([null, '', '', 1]) && JSON.stringify(resetReload.dom) === JSON.stringify(['', '', '', '1']),
     '刷新页面后伤害判定参数同样复位；它们不随工程保存');
+  check(JSON.stringify(resetReload.ignUi) === JSON.stringify([false, null]) && JSON.stringify(resetReload.ignDom) === JSON.stringify([false, '']),
+    '刷新后忽视抗性的勾选与数值同样复位，不随工程保存或导出');
 
   // ---------------------------------------------------------------
   step('判定：标记时应用抗性、双属性取较小值、纯手动与只覆盖范围内标记');
@@ -687,6 +737,127 @@ let browser = null;
     '没有待处理伤害时点击处理只提示，不新增历史、不改任何数值');
   await page.click('#btn-undo');
   await frames();
+
+  // ---------------------------------------------------------------
+  step('忽视抗性：可选开关与数值框、正抗性下调到 0 为止、拒绝负值、双属性与有效池聚合');
+  {
+    await newProject();
+    const ignIds = await addTokens([
+      { name: '高抗', col: 4, row: 3, hpCurrent: 20, hpMax: 20, resFire: 10, resCold: 3 },
+      { name: '低抗', col: 3, row: 3, hpCurrent: 20, hpMax: 20, resFire: 3, resCold: 8 },
+      { name: '无抗', col: 5, row: 3, hpCurrent: 20, hpMax: 20 },
+      { name: '弱抗', col: 4, row: 4, hpCurrent: 20, hpMax: 20, resFire: -3, resCold: 5 },
+      { name: '远处', col: 9, row: 8, hpCurrent: 20, hpMax: 20, resFire: 6 }
+    ]);
+    const ignG = await ev(() => Object.assign({}, __tmw.scene().grid));
+    const ignCenter = { mx: ignG.offsetX + 4.5 * ignG.size, my: ignG.offsetY + 3.5 * ignG.size };
+    const ignBefore = await withoutMarks();
+    const ignPlain = { '高抗': 0, '低抗': 7, '无抗': 10, '弱抗': 13, '远处': null };
+
+    await prepareDamage(10, 'fire', '', 3, false, 5);
+    await clearToasts(); await clickMap(ignCenter.mx, ignCenter.my);
+    check(JSON.stringify(await marks()) === JSON.stringify(ignPlain) && (await ev(() => __tmw.state.ui.damageIgnoreValue)) === 5,
+      '未勾选“忽视抗性”时即使数值框填了 5 也不生效：10 点火焰按原抗性 10 / 3 / 0 / −3 得 0 / 7 / 10 / 13，范围外远处仍为空');
+
+    await prepareDamage(10, 'fire', '', 3, true, 4);
+    await clearToasts(); await clickMap(ignCenter.mx, ignCenter.my);
+    check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 4, '低抗': 10, '无抗': 10, '弱抗': 13, '远处': null })
+      && (await toastText()).includes('本次忽视抗性 4'),
+      '勾选并填 4 后：火焰 10→6 得 4；3 被降到 0 不再继续降成 −1，得 10；原本无抗性仍是 0 得 10；弱点 −3 保持原样得 13');
+    check(await withoutMarks() === ignBefore,
+      '忽视抗性只改变本次判定的待处理值：棋子的本体抗性、生命值和 HP / MP / 其它数据都不被改写');
+
+    await prepareDamage(10, 'fire', '', 3, true, 20);
+    await clickMap(ignCenter.mx, ignCenter.my);
+    check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 10, '低抗': 10, '无抗': 10, '弱抗': 13, '远处': null }),
+      '忽视值 20 大于高抗的 10 时抗性只降到 0（伤害 10 而不是 20），大于无抗性的 0 时也不会变成负抗性');
+
+    await prepareDamage(10, 'fire', '', 3, true, null);
+    await clickMap(ignCenter.mx, ignCenter.my);
+    const ignEmpty = await marks();
+    await prepareDamage(10, 'fire', '', 3, true, 0);
+    await clickMap(ignCenter.mx, ignCenter.my);
+    const ignZero = await marks();
+    check(JSON.stringify(ignEmpty) === JSON.stringify(ignPlain) && JSON.stringify(ignZero) === JSON.stringify(ignPlain),
+      '勾选但数值留空或填 0 时等同不忽视，伤害结果与未勾选时一致');
+
+    const ignHistBeforeInvalid = await historyInfo();
+    await prepareDamage(10, 'fire', '', 3, true, -1);
+    await clearToasts(); await clickMap(ignCenter.mx, ignCenter.my);
+    const ignNegToast = await toastText();
+    await prepareDamage(10, 'fire', '', 3, true, 2.5);
+    await clearToasts(); await clickMap(ignCenter.mx, ignCenter.my);
+    const ignDecToast = await toastText();
+    check(ignNegToast.includes('忽视抗性值必须填写非负整数') && ignDecToast.includes('忽视抗性值必须填写非负整数')
+      && JSON.stringify(await marks()) === JSON.stringify(ignPlain) && JSON.stringify(await historyInfo()) === JSON.stringify(ignHistBeforeInvalid),
+      '勾选后填负数 −1 或小数 2.5 都被拒绝并提示“忽视抗性值必须填写非负整数”，不覆盖旧标记、不新增历史');
+    const ignApiInvalid = await ev(() => {
+      const A = __tmw, g = A.scene().grid, sq = A.Tools.hitSquare(A.scene(), 3, g.offsetX + 4.5 * g.size, g.offsetY + 3.5 * g.size);
+      return [-1, 0.5, NaN, Infinity, '3'].map(v => { const r = A.actions.judgeDamage(10, ['fire'], sq, v); return r.ok + ':' + r.reason; });
+    });
+    check(ignApiInvalid.every(s => s === 'false:invalid-ignore') && JSON.stringify(await marks()) === JSON.stringify(ignPlain),
+      '动作层同样只接受非负安全整数：负数、小数、NaN、Infinity 与字符串都返回 invalid-ignore，不改任何标记');
+    const ignHelper = await ev(() => {
+      const f = __tmw.Schema.resistanceAfterIgnore;
+      return [f(10, 4), f(3, 4), f(0, 4), f(-3, 4), f(10, 0), f(10, null), f(-3, 0), f(-3, 99)].join('/');
+    });
+    check(ignHelper === '6/0/0/-3/10/10/-3/-3',
+      '忽视抗性的纯计算规则：正抗性减到 0 为止，无抗性与负抗性不变成负数；未填忽视值（0 / null）时原样返回原有符号（含弱点）');
+    const ignRoundTrip = await ev(() => {
+      const r = __tmw.actions.judgeDamage(10, ['fire'], __tmw.Tools.hitSquare(__tmw.scene(), 3, 0, 0), undefined);
+      return r.ignoreResistance;
+    });
+    check(ignRoundTrip === 0, '省略第 4 个参数调用旧接口时忽视抗性按 0 处理，已有调用方式保持兼容');
+
+    await prepareDamage(10, 'fire', 'cold', 3, false, 0);
+    await clickMap(ignCenter.mx, ignCenter.my);
+    check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 7, '低抗': 7, '无抗': 10, '弱抗': 13, '远处': null }),
+      '双属性未忽视时仍取较小的有符号有效抗性：高抗 min(10,3)=3 → 7，低抗 min(3,8)=3 → 7，弱抗 min(−3,5)=−3 → 13');
+    await prepareDamage(10, 'fire', 'cold', 3, true, 2);
+    await clickMap(ignCenter.mx, ignCenter.my);
+    check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 9, '低抗': 9, '无抗': 10, '弱抗': 13, '远处': null }),
+      '双属性各自先减忽视值再取较小值：火焰 10−2=8 与寒冷 3−2=1 取 1 → 9；另一枚 3−2=1 与 8−2=6 取 1 → 9，都不是相加或平均');
+    await prepareDamage(10, 'fire', 'cold', 3, true, 4);
+    await clickMap(ignCenter.mx, ignCenter.my);
+    check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 10, '低抗': 10, '无抗': 10, '弱抗': 13, '远处': null }),
+      '双属性的两种抗性都被忽视到 0 时待处理值为原伤害 10；弱点仍不被放大，保持 13');
+
+    const poolIgnId = (await addTokens([{ name: '池抗', col: 5, row: 4, hpCurrent: 30, hpMax: 30, resFire: 2 }]))[0];
+    await ev(id => {
+      const A = __tmw, s = A.Schema.defaultPoolResistances(), a = A.Schema.defaultPoolResistances();
+      s.fire = 4; a.fire = 3;
+      A.actions.updateToken(id, 'data', { shieldCurrent: 10, armorCurrent: 5, shieldResistances: s, armorResistances: a }, '测试准备');
+    }, poolIgnId);
+    await prepareDamage(10, 'fire', '', 3, true, 4);
+    await clickMap(ignCenter.mx, ignCenter.my);
+    const ignPoolState = await ev(id => {
+      const A = __tmw, t = A.findToken(id), d = t.data;
+      return { mark: d.damageMark, hp: d.hpCurrent, shield: d.shieldCurrent, armor: d.armorCurrent,
+        shieldFire: d.shieldResistances.fire, armorFire: d.armorResistances.fire, baseFire: d.resFire, effective: A.Schema.effectiveResistance(t, 'fire') };
+    }, poolIgnId);
+    check(ignPoolState.mark === 5 && ignPoolState.hp === 30 && ignPoolState.shield === 10 && ignPoolState.armor === 5
+      && ignPoolState.shieldFire === 4 && ignPoolState.armorFire === 3 && ignPoolState.baseFire === 2 && ignPoolState.effective === 9,
+      '多个来源的有效抗性先聚合（本体 2＋护盾 4＋装甲 3＝9）再减忽视 4 得 5 → 10 点火焰挂起 5；棋子抗性、护盾 / 装甲余额与附带抗性原样保留');
+    check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 4, '低抗': 10, '无抗': 10, '弱抗': 13, '远处': null, '池抗': 5 }),
+      '新增的池抗棋子与范围内其他棋子一起按各自的最终抗性计算，范围外远处仍不参与');
+    await prepareDamage(10, 'fire', '', 3, true, 20);
+    await clickMap(ignCenter.mx, ignCenter.my);
+    check((await marks())['池抗'] === 10, '忽视 20 超过聚合后的有效抗性 9 时，池抗棋子的抗性也只降到 0，挂起原伤害 10');
+
+    await prepareDamage(10, 'fire', '', 3, true, 4);
+    await clickMap(ignCenter.mx, ignCenter.my);
+    const ignFrozenMarks = await marks();
+    await prepareDamage(10, 'fire', '', 3, false, 0);   // 判定后改工具参数：只改临时参数，不点击，不重算旧标记
+    check(JSON.stringify(await marks()) === JSON.stringify(ignFrozenMarks) && ignFrozenMarks['高抗'] === 4 && ignFrozenMarks['池抗'] === 5,
+      '忽视抗性在点击判定时计入并冻结：之后取消勾选或改数值不会追溯重算已有伤害标记');
+    await page.locator('#btn-apply-damage').click();
+    await frames();
+    const ignProcessed = await ev(() => __tmw.scene().tokens.map(t => ({ name: t.base.name, hp: t.data.hpCurrent, mark: t.data.damageMark, shield: t.data.shieldCurrent, armor: t.data.armorCurrent })));
+    const ignBy = {}; ignProcessed.forEach(t => { ignBy[t.name] = t; });
+    check(ignBy['高抗'].hp === 16 && ignBy['低抗'].hp === 10 && ignBy['无抗'].hp === 10 && ignBy['弱抗'].hp === 7
+      && ignBy['池抗'].hp === 30 && ignBy['池抗'].shield === 5 && ignBy['池抗'].armor === 5 && ignProcessed.every(t => t.mark === null),
+      '“处理伤害”直接使用冻结的、已计忽视抗性的待处理值：高抗 / 低抗 / 无抗 / 弱抗分别扣 4 / 10 / 10 / 13 点生命值，池抗 5 点由护盾吸收且不重新应用当前抗性或忽视值');
+  }
 
   // 零伤害标记处理：只清除标记，不碰 HP；空 HP 的扣血规则也一并验证。
   await newProject();

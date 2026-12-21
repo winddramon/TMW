@@ -50,7 +50,7 @@ button { cursor: pointer; }
 .save-status.saved { color: #8fd6a0; }
 .save-status.failed { color: #ffb4ae; border-color: #7d322d; background: #3a1c1a; }
 
-#tool-options { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+#tool-options { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 #tool-options .hint { color: var(--muted); }
 #tool-options input[type="range"] { width: 140px; }
 .hit-option { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -59,6 +59,8 @@ button { cursor: pointer; }
 #tool-options #hit-range { width: 74px; }
 #tool-options #damage-range { width: 74px; }
 #tool-options #damage-type, #tool-options #damage-type2 { width: 112px; }
+#tool-options .damage-ignore-group { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#tool-options #damage-ignore-value { width: 58px; }
 
 #main { display: grid; grid-template-columns: 272px minmax(0, 1fr) 308px; min-height: 0; }
 .side { background: var(--panel); overflow-y: auto; min-height: 0; }
@@ -103,6 +105,12 @@ textarea { resize: vertical; min-height: 46px; }
 .pool-res-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 6px; }
 .pool-res-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 11px; color: var(--muted); }
 .pool-res-field input { padding: 3px 5px; font-size: 12px; }
+
+/* 右侧“数据”区的九项本体抗性：一行三个框，把原来的九行压缩成三行。 */
+.data-res-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; margin-bottom: 8px; }
+.data-res-grid .field { gap: 2px; }
+.data-res-grid .field-label { font-size: 11px; }
+.data-res-grid input { padding: 3px 5px; font-size: 12px; }
 
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .list-item { display: flex; align-items: center; gap: 6px; padding: 5px 6px; background: var(--panel-2); border: 1px solid transparent; border-radius: 5px; }
@@ -307,7 +315,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.2.2 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.2.3 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -346,7 +354,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.2.2","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自可手动设置的九种附带抗性；抗性与本体叠加，伤害依次扣护盾、装甲、生命值，池归零则清除其附带抗性。数据表、右侧面板和画布同步支持编辑与显示。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡不读取也不修改护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击“指示”展开，可选“测量”或“指示”；再次选择当前子工具回到选择工具。\n· 去除棋子边缘颜色内外的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的最终结果，选择 1～5 格居中方形范围；左键点击为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 棋子数据表新增“回避”列，可手动修改，绑定或重设角色卡时自动读取；HP / MP / SP 与回避的算式会计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值，选择单 / 双伤害类型与 1～5 格范围；左键点击按抗性标出 -N / ZERO（双属性取较小值，完全免伤为 ZERO），不改数值，可手动处理扣血或只清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定或重设角色卡时读取护甲、抗性与全抗（计入全部九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程自动合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑共享卡并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 棋子数据表高度可上下拖动，方便查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需要时手动展开。\n· “棋子与素材”改为素材库弹窗：侧栏保留快捷按钮与素材数量，弹窗内可看缩略图、按名称筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写始终显示；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.2.3","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”选项与数值框：勾选并填入非负整数后，对应伤害类型的正抗性先减去该值（最低 0，不变成负抗性）；双属性仍分别计算取较小值，数值不接受负数。精简提示语后工具条保持单行。\n· 棋子右侧“数据”区的九项本体抗性改为一行三个输入框，九行压缩为三行。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自可手动设置的九种附带抗性；抗性与本体叠加，伤害依次扣护盾、装甲、生命值，池归零则清除其附带抗性。数据表、右侧面板和画布同步支持编辑与显示。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡不读取也不修改护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击“指示”展开，可选“测量”或“指示”；再次选择当前子工具回到选择工具。\n· 去除棋子边缘颜色内外的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的最终结果，选择 1～5 格居中方形范围；左键点击为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 棋子数据表新增“回避”列，可手动修改，绑定或重设角色卡时自动读取；HP / MP / SP 与回避的算式会计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值，选择单 / 双伤害类型与 1～5 格范围；左键点击按抗性标出 -N / ZERO（双属性取较小值，完全免伤为 ZERO），不改数值，可手动处理扣血或只清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定或重设角色卡时读取护甲、抗性与全抗（计入全部九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程自动合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑共享卡并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 棋子数据表高度可上下拖动，方便查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需要时手动展开。\n· “棋子与素材”改为素材库弹窗：侧栏保留快捷按钮与素材数量，弹窗内可看缩略图、按名称筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写始终显示；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -873,6 +881,15 @@ Schema.effectiveResistances = function (token) {
 Schema.effectiveResistance = function (token, typeId) {
   const value = Schema.effectiveResistances(token)[typeId];
   return U.isNum(value) ? value : 0;
+};
+// 伤害工具的“忽视抗性”：只在本次判定的减法里削减对应类型的正抗性，不改棋子数据。
+// 结果最低为 0：原本没有抗性、抗性已被降到 0 时不会继续减成负数；负抗性（弱点）原样保留，
+// 不会因为“忽视抗性”反而被减得更负（未填忽视值时也原样返回，保持既有的有符号抗性规则）。
+Schema.resistanceAfterIgnore = function (resistance, ignoreResistance) {
+  const base = U.isNum(resistance) ? resistance : 0;
+  const ignore = U.isNum(ignoreResistance) && ignoreResistance > 0 ? ignoreResistance : 0;
+  if (ignore <= 0 || base <= 0) return base;
+  return Math.max(0, base - ignore);
 };
 
 // 棋子字段注册表：字段有稳定 ID，界面名称只是显示用。
@@ -4539,10 +4556,11 @@ Tools.register({
 // 有效抗性包含本体与余额为正的护盾 / 装甲附带抗性；这里只写标记，护盾、装甲和生命值等到“处理伤害”才变化。
 Tools.register({
   id: 'damage', label: '伤害', cursor: 'crosshair',
-  hint: '填写伤害值、类型和范围，左键点击挂起伤害标记；处理后依次扣护盾、装甲与生命值。',
+  hint: '填值选类型点地图；处理依序扣护盾、装甲、生命值。',
   enter: function () {
     const ui = App.state.ui;
     ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
+    ui.damageIgnore = false; ui.damageIgnoreValue = null;
     Tools.state = { cursor: null };
   },
   move: function (p) {
@@ -5455,27 +5473,32 @@ Actions.clearHitMarks = function () {
 // 判定时就把抗性算进标记：以收到的非负整数伤害值为基础，单一伤害类型减去有效抗性，
 // 双类型先分别算有效抗性总值，再取较小的那个（对受击者是更不利的结果）；结果最低为 0。
 // 有效抗性 = 本体 + 所有余额为正的护盾 / 装甲的附带抗性，按有符号整数相加。
+// 可选的第 4 个参数“忽视抗性”只在这条公式后把每种类型的正抗性减去该非负整数（下限 0，负抗性原样保留）。
 // 标记保存的是抗性之后、进入护盾 → 装甲 → 生命值之前尚待处理的总伤害（damageMark），
 // 与 hitMark 完全独立；判定只写标记，不扣任何池或生命值。标记一旦写下，后续改抗性 / 余额都不重算。
-Actions.judgeDamage = function (damageValue, damageTypes, square) {
+Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance) {
   const scene = App.scene();
   const fail = function (reason) {
-    return { ok: false, reason: reason, total: 0, marked: 0, damaged: 0, zero: 0, totalDamage: 0, types: [], changed: false };
+    return { ok: false, reason: reason, total: 0, marked: 0, damaged: 0, zero: 0, totalDamage: 0, types: [], ignoreResistance: 0, changed: false };
   };
   if (!scene || !square) return fail('no-scene');
   if (!Number.isSafeInteger(damageValue) || damageValue < 0) return fail('invalid-damage');
   const types = Array.isArray(damageTypes) ? damageTypes.filter(function (v) { return v !== null && v !== undefined && v !== ''; }) : [];
   if (types.length < 1 || types.length > 2 || types.some(function (id) { return !Schema.RESISTANCE_TYPE_MAP[id]; })) return fail('invalid-type');
   if (new Set(types).size !== types.length) return fail('duplicate-type');
+  // 忽视抗性可省略（按 0）；只接受非负安全整数，负数 / 小数 / 非数字一律拒绝，不写任何标记。
+  const ignore = ignoreResistance === undefined || ignoreResistance === null ? 0 : ignoreResistance;
+  if (!Number.isSafeInteger(ignore) || ignore < 0) return fail('invalid-ignore');
   const targets = Tools.areaTargets(scene, square);
   const tx = History.tx('伤害判定');
   let damaged = 0, zero = 0, totalDamage = 0;
   targets.forEach(function (t) {
     // Schema.effectiveResistance 已是整数：本体字段缺失按 0，只有余额为正的池才加入附带抗性。
     // 带负数的池会增大待处理伤害；它是否被本次伤害耗尽，不影响本次已经冻结的结果。
+    // 每个伤害类型分别应用“忽视抗性”（只削减正抗性，下限 0）后再取较小值，因此忽视不会把弱点进一步放大。
     let resist = Infinity;
     types.forEach(function (id) {
-      const value = Schema.effectiveResistance(t, id);
+      const value = Schema.resistanceAfterIgnore(Schema.effectiveResistance(t, id), ignore);
       if (value < resist) resist = value;
     });
     const net = Math.max(0, damageValue - resist);
@@ -5484,7 +5507,7 @@ Actions.judgeDamage = function (damageValue, damageTypes, square) {
   });
   const changed = tx.commit();
   if (changed) App.changed();
-  return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), changed: changed };
+  return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), ignoreResistance: ignore, changed: changed };
 };
 // 处理当前场景全部待处理伤害：对每枚棋子，把已经冻结的 D 依次交给护盾、装甲吸收，余数才扣生命值。
 // 这里只按当前余额抵扣，不再应用抗性；池在本次结算中首次归零时，其全部附带抗性在同一事务内清除。
@@ -5895,7 +5918,8 @@ App.state = {
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off',
     hitValue: null, hitRange: 1,   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
-    damageValue: null, damageType: '', damageType2: '', damageRange: 1   // 伤害判定的临时参数：重选工具或刷新后复位
+    damageValue: null, damageType: '', damageType2: '', damageRange: 1,   // 伤害判定的临时参数：重选工具或刷新后复位
+    damageIgnore: false, damageIgnoreValue: null   // “忽视抗性”勾选与数值：同样只是本次工具会话的临时参数
   }
 };
 App.pings = [];
@@ -6847,11 +6871,21 @@ UI.renderToolOptions = function (force) {
       onchange: function (ev) { ui.damageRange = U.clamp(Math.round(Number(ev.target.value) || 1), 1, 5); Render.requestDraw(); }},
       [1, 2, 3, 4, 5].map(function (n) { return h('option', {value:String(n)}, n + ' 格'); }));
     damageRange.value = String(ui.damageRange);
+    // “忽视抗性”是本次伤害判定的可选参数：勾选后按数值把对应类型的有效抗性调低（最低 0）。
+    const damageIgnore = h('input', {type:'checkbox', id:'damage-ignore', checked: ui.damageIgnore,
+      onchange: function (ev) { ui.damageIgnore = ev.target.checked; }});
+    const damageIgnoreValue = h('input', {type:'number', id:'damage-ignore-value', class:'damage-ignore-value', min:'0', step:'1',
+      value: ui.damageIgnoreValue === null ? '' : ui.damageIgnoreValue, placeholder:'点数', 'aria-label':'忽视抗性值', autocomplete:'off',
+      title:'勾选后填写非负整数：对应伤害类型的正抗性先减去此值，最低为 0；没有抗性或负抗性（弱点）不会被降成更负',
+      oninput: function (ev) { ui.damageIgnoreValue = U.parseNum(ev.target.value); }});
     kids.push(
       h('label', {class:'hit-option', for:'damage-value'}, h('span', null, '伤害值'), damageValue),
       h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
       h('label', {class:'hit-option', for:'damage-type2'}, h('span', null, '第二类型'), damageType2),
       h('label', {class:'hit-option', for:'damage-range'}, h('span', null, '范围'), damageRange),
+      h('span', {class:'damage-ignore-group'},
+        h('label', {class:'hit-option', for:'damage-ignore', title:'勾选并填写非负整数后，对应伤害类型的正抗性先减去该值（最低为 0，不会变成负抗性；负抗性弱点原样保留）'}, damageIgnore, h('span', null, '忽视抗性')),
+        damageIgnoreValue),
       btn('处理伤害', function () { UI.processDamage(); }, {id:'btn-apply-damage', cls:'small primary', title:'把当前场景全部待处理伤害依次扣入护盾、装甲和生命值；耗尽的池清除附带抗性（可撤销）'}),
       btn('清除伤害标记', function () { UI.clearDamageMarks(); }, {id:'btn-clear-damage-marks', cls:'small', title:'只清除当前场景全部待处理伤害标记，不扣生命值、护盾或装甲（可撤销）'})
     );
@@ -6955,11 +6989,14 @@ UI.setPoolResistance = function (id, poolId, typeId, value) {
 UI.judgeDamage = function (square) {
   const ui = App.state.ui;
   const types = ui.damageType ? [ui.damageType].concat(ui.damageType2 ? [ui.damageType2] : []) : [];
-  const r = Actions.judgeDamage(ui.damageValue, types, square);
+  // 未勾选“忽视抗性”时无论数值框里有什么都不参与计算；勾选后交给动作层校验非负整数。
+  const ignore = ui.damageIgnore ? ui.damageIgnoreValue : 0;
+  const r = Actions.judgeDamage(ui.damageValue, types, square, ignore);
   if (!r.ok) {
     if (r.reason === 'invalid-damage') UI.toast('请先填写非负整数伤害值（抗性应用前的数值）', 'warn');
     else if (r.reason === 'duplicate-type') UI.toast('两种伤害类型不能相同', 'warn');
     else if (r.reason === 'invalid-type') UI.toast('请先选择一种伤害类型；双属性需选择第二种不同的类型', 'warn');
+    else if (r.reason === 'invalid-ignore') UI.toast('忽视抗性值必须填写非负整数（0 或留空表示不忽视）', 'warn');
     return r;
   }
   let msg;
@@ -6968,6 +7005,7 @@ UI.judgeDamage = function (square) {
     msg = '伤害判定：标记 ' + r.total + ' 枚';
     if (r.damaged) msg += '，' + r.damaged + ' 枚共 ' + r.totalDamage + ' 点待处理伤害';
     if (r.zero) msg += '，' + r.zero + ' 枚 ZERO（抗性后无伤害）';
+    if (r.ignoreResistance > 0) msg += '；本次忽视抗性 ' + r.ignoreResistance;
   }
   UI.toast(msg, r.total ? 'ok' : 'warn');
   return r;
@@ -7485,7 +7523,7 @@ function renderTokenPanel(scene, t) {
   // 护盾值和装甲值在上面的专用区域编辑，不再在下方“数据”里重复显示。
   const dataFields = Schema.FIELDS.filter(function (f) { return f.group === 'data' && !f.poolId; });
   const dataRows = [], usedDataFields = {};
-  let deathRowsAdded = false;
+  let deathRowsAdded = false, resGridAdded = false;
   const dataControl = function (f) {
     const v = Schema.getField(t, f.id);
     const input = f.type === 'number'
@@ -7516,6 +7554,16 @@ function renderTokenPanel(scene, t) {
   // 放在同一行，右侧面板不用为每个数字单独占一行；死阈仍然紧跟在生命值下面。
   dataFields.forEach(function (f) {
     if (usedDataFields[f.id]) return;
+    // 九项本体抗性不再各占一整行：集中放进一块 3 列网格（一行三个框），紧跟回避、在状态之前。
+    if (f.tableGroup === 'resistance') {
+      if (resGridAdded) return;
+      resGridAdded = true;
+      const resFields = dataFields.filter(function (x) { return x.tableGroup === 'resistance'; });
+      resFields.forEach(function (x) { usedDataFields[x.id] = true; });
+      dataRows.push(h('div', {class:'data-res-grid', 'data-res-grid':'body', role:'group', 'aria-label':'本体抗性'},
+        resFields.map(function (x) { return dataControl(x); })));
+      return;
+    }
     usedDataFields[f.id] = true;
     const pair = f.id.slice(-7) === 'Current' ? dataFields.find(function (x) { return x.id === f.id.slice(0, -7) + 'Max'; }) : null;
     if (pair && !usedDataFields[pair.id]) {

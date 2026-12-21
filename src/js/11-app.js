@@ -8,7 +8,8 @@ App.state = {
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off',
     hitValue: null, hitRange: 1,   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
-    damageValue: null, damageType: '', damageType2: '', damageRange: 1   // 伤害判定的临时参数：重选工具或刷新后复位
+    damageValue: null, damageType: '', damageType2: '', damageRange: 1,   // 伤害判定的临时参数：重选工具或刷新后复位
+    damageIgnore: false, damageIgnoreValue: null   // “忽视抗性”勾选与数值：同样只是本次工具会话的临时参数
   }
 };
 App.pings = [];
