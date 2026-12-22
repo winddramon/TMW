@@ -618,10 +618,29 @@ let browser = null;
   check(['Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+D'].every(c => combos.includes(c)),
     '默认快捷键登记了撤销、两种重做、复制、剪切、粘贴和创建副本');
   check(keyInfo.text.includes('Ctrl+Z 撤销') && keyInfo.text.includes('Ctrl+Y/Ctrl+Shift+Z 重做') && keyInfo.text.includes('Ctrl+C 复制'), '快捷键说明面板会列出新增的编辑快捷键');
+  const mouseHint = await ev(() => {
+    const group = __tmw.Keys.list().find(g => g.group === '鼠标');
+    return group ? { group: group.group, items: group.items, bindingIds: __tmw.Keys.bindings.map(b => b.id) } : null;
+  });
+  check(mouseHint && mouseHint.items.length === 1 && mouseHint.items[0].id === 'mouse-middle-pan' && mouseHint.items[0].keys.join('/') === '鼠标中键'
+    && mouseHint.items[0].label === '按住拖动平移地图视角' && !mouseHint.bindingIds.includes('mouse-middle-pan'),
+    '快捷键说明数据在“鼠标”分组列出鼠标中键：按住拖动平移地图视角；它不是键盘事件，不占用 Keys.bindings');
   await page.click('#btn-keys');
   await page.locator('#modal-root .modal').waitFor();
   const helpText = (await page.locator('#modal-root .modal').innerText()).replace(/\s+/g, ' ');
   check(helpText.includes('Ctrl+Z') && helpText.includes('Ctrl+Y') && helpText.includes('Ctrl+C') && helpText.includes('Ctrl+V'), '顶栏“快捷键”弹窗实际显示这些组合键');
+  const mouseHelpRow = await ev(() => {
+    const groups = Array.from(document.querySelectorAll('#modal-root .modal .keys-group'));
+    for (const g of groups) {
+      for (const tr of Array.from(g.querySelectorAll('.keys-table tr'))) {
+        const keys = Array.from(tr.querySelectorAll('kbd')).map(k => k.textContent);
+        if (keys.includes('鼠标中键')) return { group: g.querySelector('.keys-group-title').textContent, keys, label: tr.lastElementChild.textContent };
+      }
+    }
+    return null;
+  });
+  check(mouseHelpRow && mouseHelpRow.group === '鼠标' && mouseHelpRow.keys.length === 1 && mouseHelpRow.label === '按住拖动平移地图视角',
+    '快捷键弹窗实际显示“鼠标中键 → 按住拖动平移地图视角”，与 Esc / Ctrl+Z 等同样是两列的快捷键表格式');
   await page.keyboard.press('Escape');
   check((await page.locator('#modal-root .modal').count()) === 0, 'Esc 可关闭快捷键说明弹窗');
   check((await info()).clip.has, '打开快捷键弹窗不破坏剪贴板');

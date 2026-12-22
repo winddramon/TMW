@@ -98,7 +98,7 @@ let browser = null;
       fresh: S.newToken({}), hitDef: { label: A.Tools.defs.hit.label, cursor: A.Tools.defs.hit.cursor }
     };
   });
-  check(boot.version === '1.2.3' && boot.button.includes('1.2.3') && boot.button.includes('更新履历'), '版本号更新为 1.2.3，顶栏版本按钮同步显示');
+  check(boot.version === '1.2.4' && boot.button.includes('1.2.4') && boot.button.includes('更新履历'), '版本号更新为 1.2.4，顶栏版本按钮同步显示');
   check(boot.tools.map(t => t.text).join('|') === '选择|移动|形状|地形|迷雾|指示|命中|伤害' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage' && boot.hitDef.label === '命中' && boot.hitDef.cursor === 'crosshair',
     '“命中”仍紧接在“指示”子菜单入口之后，“伤害”排在命中之后：' + boot.tools.map(t => t.text).join('、'));
   check(boot.fields.join('|') === 'name|initiative|hpCurrent|hpMax|shieldCurrent|armorCurrent|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status'

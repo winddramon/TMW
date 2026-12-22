@@ -115,6 +115,11 @@ Keys.handle = function (ev) {
 
 // 说明面板用：按登记顺序分组列出
 Keys.display = function (combo) { return String(combo).split('+').map(function (p) { return Keys.DISPLAY[p] || p; }).join('+'); };
+// 鼠标操作不是键盘事件，不能登记成按键绑定；作为说明项并入 Keys.list()，
+// 让“快捷键”弹窗同样按“按键列 + 功能说明”两列列出。
+Keys.POINTER_HINTS = [
+  { id: 'mouse-middle-pan', group: '鼠标', keys: ['鼠标中键'], label: '按住拖动平移地图视角' }
+];
 Keys.list = function () {
   const groups = [];
   Keys.bindings.forEach(function (b) {
@@ -122,6 +127,11 @@ Keys.list = function () {
     let g = groups.find(function (x) { return x.group === b.group; });
     if (!g) { g = { group: b.group, items: [] }; groups.push(g); }
     g.items.push({ id: b.id, label: b.label, keys: b.combos.map(function (c) { return Keys.display(c); }) });
+  });
+  Keys.POINTER_HINTS.forEach(function (hint) {
+    let g = groups.find(function (x) { return x.group === hint.group; });
+    if (!g) { g = { group: hint.group, items: [] }; groups.push(g); }
+    g.items.push({ id: hint.id, label: hint.label, keys: hint.keys.slice() });
   });
   return groups;
 };
