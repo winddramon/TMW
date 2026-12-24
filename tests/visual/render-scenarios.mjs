@@ -68,7 +68,8 @@ try {
       A.actions.setSceneProp('background', '#2c333e');
       A.actions.updateGrid({ size: CELL, opacity: 0.28 });
       for (const o of tokens) {
-        const t = A.actions.addToken({ name: o.name, abbr: o.abbr, color: o.color, shape: o.shape, x: (o.cx + 1) * CELL, y: o.cy * CELL, sizeCells: o.size || 1 });
+        // 显式给出边缘颜色：不跟着默认阵营“无”的灰边走，保持与旧快照可比。
+        const t = A.actions.addToken({ name: o.name, abbr: o.abbr, color: o.color, shape: o.shape, borderColor: A.util.shade(o.color, -0.35), x: (o.cx + 1) * CELL, y: o.cy * CELL, sizeCells: o.size || 1 });
         A.actions.updateToken(t.id, 'data', { hpCurrent: o.hp[0], hpMax: o.hp[1] }, '设置生命值');
       }
       A.select(null); A.History.clear(); A.changed();
@@ -136,7 +137,7 @@ try {
       A.project().assets['as_visual_token'] = { id: 'as_visual_token', name: '斥候', mime: 'image/png', w: 128, h: 128, dataUrl: 'data:image/png;base64,' + tokenPng, kind: 'token' };
       for (const o of tokens) {
         const sz = o.size || 1;
-        const t = A.actions.addToken({ name: o.name, abbr: o.abbr, color: o.color, shape: o.shape, assetId: o.image ? 'as_visual_token' : null, x: (o.col + sz / 2) * CELL, y: (o.row + sz / 2) * CELL, sizeCells: sz });
+        const t = A.actions.addToken({ name: o.name, abbr: o.abbr, color: o.color, shape: o.shape, borderColor: o.image ? '#ffffff' : A.util.shade(o.color, -0.35), assetId: o.image ? 'as_visual_token' : null, x: (o.col + sz / 2) * CELL, y: (o.row + sz / 2) * CELL, sizeCells: sz });
         if (o.hp[0] !== null || o.hp[1] !== null) A.actions.updateToken(t.id, 'data', { hpCurrent: o.hp[0], hpMax: o.hp[1] }, '设置生命值');
       }
       A.select(null); A.History.clear(); A.changed();

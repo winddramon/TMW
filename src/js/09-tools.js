@@ -361,6 +361,7 @@ Tools.register({
   enter: function () {
     const ui = App.state.ui;
     ui.hitValue = null; ui.hitRange = 1;
+    ui.hitFaction = ''; ui.hitFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };
   },
   move: function (p) {
@@ -401,6 +402,7 @@ Tools.register({
     const ui = App.state.ui;
     ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
     ui.damageIgnore = false; ui.damageIgnoreValue = null;
+    ui.damageFaction = ''; ui.damageFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };
   },
   move: function (p) {

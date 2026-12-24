@@ -61,6 +61,14 @@ button { cursor: pointer; }
 #tool-options #damage-type, #tool-options #damage-type2 { width: 112px; }
 #tool-options .damage-ignore-group { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 #tool-options #damage-ignore-value { width: 58px; }
+/* 命中 / 伤害工具的阵营目标过滤器：下拉框和“反转”复选框是一个整体，不在两者之间换行 */
+#tool-options .faction-filter-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#tool-options #hit-faction, #tool-options #damage-faction { width: 96px; }
+/* 伤害工具条在常见宽度下放不下全部控件：阵营过滤器连同操作按钮换到第二行；宽屏（≥1600px）仍是单行 */
+#tool-options .tool-options-break { display: none; }
+@media (max-width: 1599px) {
+  #tool-options .tool-options-break { display: block; flex: 0 0 100%; height: 0; margin: -4px 0; }
+}
 
 #main { display: grid; grid-template-columns: 272px minmax(0, 1fr) 308px; min-height: 0; }
 .side { background: var(--panel); overflow-y: auto; min-height: 0; }
@@ -168,6 +176,19 @@ textarea { resize: vertical; min-height: 46px; }
 .card-library-empty { padding: 22px 8px; text-align: center; line-height: 1.7; }
 .card-share-warning { margin-bottom: 10px; padding: 8px 10px; background: #2a2417; border: 1px solid #5d4a22; border-radius: 5px; color: #ffe0a3; font-size: 12px; line-height: 1.6; }
 .card-edit-text { min-height: 220px; }
+
+/* 阵营设置弹窗：每个阵营一行（外观示意 + 名称输入框 + 说明），底部新增阵营 */
+.faction-settings { display: flex; flex-direction: column; gap: 10px; }
+.faction-list { gap: 6px; }
+.faction-row { gap: 10px; padding: 7px 9px; }
+.faction-swatch { flex: 0 0 26px; width: 26px; height: 26px; border: 3px solid #7f8c8d; background: #2b313d; }
+.faction-swatch[data-shape="circle"] { border-radius: 50%; }
+.faction-swatch[data-shape="cut"] { clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+.faction-row .faction-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.faction-meta { white-space: nowrap; }
+.faction-add-row { display: flex; align-items: center; gap: 8px; }
+.faction-add-row .faction-new-name { flex: 1; min-width: 0; }
+.faction-note { line-height: 1.6; }
 
 /* 形状库：一级菜单 + 弹出式二级菜单 */
 .shape-menu { display: flex; flex-direction: column; gap: 4px; }
@@ -315,7 +336,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.2.4 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.2.5 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -354,7 +375,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.2.4","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”选项与数值框：勾选后填非负整数，对应伤害类型的正抗性先减该值（最低 0，不成负数），双属性取小，不接受负值；提示语精简后工具条保持单行。\n· 棋子右侧“数据”区九项本体抗性改为一行三个输入框（共三行）。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自九种可手动设置的附带抗性；与本体叠加，伤害依次扣护盾、装甲、生命值，池归零清附带抗性。数据表、右侧面板和画布同步支持。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡无关护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击展开可选“测量”或“指示”；再次选择子工具回到选择工具。\n· 去除棋子边缘的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的结果，选择 1～5 格方形范围；左键为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 数据表新增“回避”列，可手动修改，绑定 / 重设角色卡时自动读取；HP / MP / SP 与回避的算式计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值、单 / 双类型与 1～5 格范围；左键按抗性标出 -N / ZERO（双属性取小，完全免伤为 ZERO），不改数值，可手动处理扣血或清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定 / 重设角色卡时读取护甲、抗性与全抗（计入九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，便于查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需时展开。\n· “棋子与素材”改为素材库弹窗：侧栏只留快捷按钮与素材数，弹窗内可看缩略图、筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写常显；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.2.5","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增“阵营”：每枚棋子归属一个阵营（内置“无 / 盟友 / 敌人 / 第三方”），在右侧面板切换；改阵营会重设棋子外形和边缘颜色，不改填充，可撤销。\n· 阵营设置弹窗可改阵营名称、新增阵营；内置阵营不能删除。新棋子默认“无”阵营（方形、灰边）。\n· 命中、伤害工具各新增目标过滤器：阵营下拉框加“反转”复选框，只对所选阵营生效或避开它。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”选项与数值框：勾选后填非负整数，对应伤害类型的正抗性先减该值（最低 0，不成负数），双属性取小，不接受负值；提示语精简后工具条保持单行。\n· 棋子右侧“数据”区九项本体抗性改为一行三个输入框（共三行）。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自九种可手动设置的附带抗性；与本体叠加，伤害依次扣护盾、装甲、生命值，池归零清附带抗性。数据表、右侧面板和画布同步支持。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡无关护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击展开可选“测量”或“指示”；再次选择子工具回到选择工具。\n· 去除棋子边缘的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的结果，选择 1～5 格方形范围；左键为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 数据表新增“回避”列，可手动修改，绑定 / 重设角色卡时自动读取；HP / MP / SP 与回避的算式计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值、单 / 双类型与 1～5 格范围；左键按抗性标出 -N / ZERO（双属性取小，完全免伤为 ZERO），不改数值，可手动处理扣血或清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定 / 重设角色卡时读取护甲、抗性与全抗（计入九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，便于查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需时展开。\n· “棋子与素材”改为素材库弹窗：侧栏只留快捷按钮与素材数，弹窗内可看缩略图、筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写常显；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -985,6 +1006,110 @@ Schema.normalizeSize = function (size, map, gridSize) {
 // 棋子边缘颜色的默认值：纯色棋子取填充色的深色，图片棋子取白色
 Schema.defaultTokenEdge = function (base) { return base.assetId ? '#ffffff' : U.shade(base.color, -0.35); };
 
+// ---------- 阵营 ----------
+// 阵营表存在工程级 project.factions 里，棋子只保存阵营 id（token.data.faction），不保存名称，
+// 所以改阵营名不需要碰任何棋子。四个内置阵营用固定 id、不能删除，只能改名；
+// 新增阵营的外形和边缘颜色固定与“无”相同。shape / borderColor 是该阵营的默认外观：
+// 修改棋子阵营时一起写入 base.shape / base.borderColor，填充颜色 base.color 永远不动。
+Schema.FACTION_BUILTINS = [
+  { id: 'fac_none', name: '无', shape: 'square', borderColor: '#7f8c8d' },
+  { id: 'fac_ally', name: '盟友', shape: 'circle', borderColor: '#3498db' },
+  { id: 'fac_enemy', name: '敌人', shape: 'cut', borderColor: '#e74c3c' },
+  { id: 'fac_third', name: '第三方', shape: 'cut', borderColor: '#f1c40f' }
+];
+Schema.DEFAULT_FACTION_ID = 'fac_none';   // 新棋子和旧工程缺字段时使用的默认阵营
+Schema.FACTION_NAME_MAX = 20;             // 阵营名称最多字数
+Schema.NEW_FACTION_APPEARANCE = { shape: 'square', borderColor: '#7f8c8d' };
+Schema.isFactionShape = function (shape) {
+  return Schema.TOKEN_SHAPES.some(function (sh) { return sh.id === shape; });
+};
+// 新棋子没有工程上下文时的外观：内置阵营取自己的预设，其余按新增阵营的预设。
+Schema.factionLookOf = function (factionId) {
+  const b = Schema.FACTION_BUILTINS.find(function (f) { return f.id === factionId; });
+  return b ? { shape: b.shape, borderColor: b.borderColor }
+    : { shape: Schema.NEW_FACTION_APPEARANCE.shape, borderColor: Schema.NEW_FACTION_APPEARANCE.borderColor };
+};
+Schema.defaultFactions = function () {
+  const out = {};
+  Schema.FACTION_BUILTINS.forEach(function (f) {
+    out[f.id] = { id: f.id, name: f.name, shape: f.shape, borderColor: f.borderColor, builtin: true };
+  });
+  return out;
+};
+Schema.factionOf = function (p, id) {
+  if (!p || !p.factions || typeof id !== 'string' || !id || !Object.prototype.hasOwnProperty.call(p.factions, id)) return null;
+  return p.factions[id] || null;
+};
+// 棋子当前生效的阵营 id：字段缺失或指向已不存在的阵营（例如撤销了“新增阵营”）时按默认阵营“无”处理。
+Schema.tokenFactionId = function (p, token) {
+  const id = token && token.data ? token.data.faction : null;
+  return Schema.factionOf(p, id) ? id : Schema.DEFAULT_FACTION_ID;
+};
+// 展示顺序：内置阵营按固定顺序在前，其余按加入顺序。
+Schema.factionList = function (p) {
+  const table = p && p.factions && typeof p.factions === 'object' ? p.factions : {};
+  const out = [], seen = new Set();
+  Schema.FACTION_BUILTINS.forEach(function (b) { if (table[b.id]) { out.push(table[b.id]); seen.add(b.id); } });
+  Object.keys(table).forEach(function (k) { if (!seen.has(k) && table[k]) { out.push(table[k]); seen.add(k); } });
+  return out;
+};
+// 名称校验：去首尾空白后不能为空、不能超过 FACTION_NAME_MAX 个字、不能和别的阵营重名（英文不区分大小写）。
+Schema.checkFactionName = function (p, name, exceptId) {
+  const s = String(name === null || name === undefined ? '' : name).trim();
+  if (!s) return { ok: false, reason: 'empty', name: '' };
+  if (Array.from(s).length > Schema.FACTION_NAME_MAX) return { ok: false, reason: 'too-long', name: s };
+  const lower = s.toLowerCase();
+  if (Schema.factionList(p).some(function (f) { return f.id !== exceptId && String(f.name).toLowerCase() === lower; })) {
+    return { ok: false, reason: 'duplicate', name: s };
+  }
+  return { ok: true, name: s };
+};
+// 归一化阵营表：四个内置阵营始终存在（不能删除），其余条目结构损坏时丢弃；名称、形状、颜色非法时回退。
+Schema.normalizeFactions = function (p) {
+  const src = p.factions && typeof p.factions === 'object' && !Array.isArray(p.factions) ? p.factions : {};
+  const out = {}, used = new Set();
+  const uniqueName = function (name) {
+    let n = name, i = 2;
+    while (used.has(n.toLowerCase())) { n = name + ' ' + i; i++; }
+    used.add(n.toLowerCase());
+    return n;
+  };
+  const put = function (id, fallback) {
+    const raw = src[id];
+    const base = fallback || Schema.NEW_FACTION_APPEARANCE;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      if (fallback) out[id] = { id: id, name: uniqueName(fallback.name), shape: fallback.shape, borderColor: fallback.borderColor, builtin: true };
+      return;
+    }
+    let name = String(raw.name === null || raw.name === undefined ? '' : raw.name).trim().replace(/\s+/g, ' ');
+    if (!name) name = fallback ? fallback.name : '新阵营';
+    name = Array.from(name).slice(0, Schema.FACTION_NAME_MAX).join('');
+    out[id] = {
+      id: id, name: uniqueName(name),
+      shape: Schema.isFactionShape(raw.shape) ? raw.shape : base.shape,
+      borderColor: /^#[0-9a-f]{6}$/i.test(raw.borderColor) ? raw.borderColor : base.borderColor,
+      builtin: !!fallback
+    };
+  };
+  Schema.FACTION_BUILTINS.forEach(function (b) { put(b.id, b); });
+  Object.keys(src).forEach(function (k) { if (k && !out[k]) put(k, null); });
+  p.factions = out;
+  return out;
+};
+// 某阵营在各场景的使用情况：[{ sceneId, sceneName, count }]
+Schema.factionUsage = function (p, factionId) {
+  const list = [];
+  if (!p || !Array.isArray(p.scenes)) return list;
+  p.scenes.forEach(function (s) {
+    const n = (s.tokens || []).filter(function (t) { return t && Schema.tokenFactionId(p, t) === factionId; }).length;
+    if (n) list.push({ sceneId: s.id, sceneName: s.name, count: n });
+  });
+  return list;
+};
+Schema.factionUseCount = function (p, factionId) {
+  return Schema.factionUsage(p, factionId).reduce(function (n, u) { return n + u.count; }, 0);
+};
+
 // ---------- 角色卡 ----------
 // 角色卡是纯文本，统一存在工程级卡库 project.cards 里；棋子只保存 cardId 引用和各自的绑定时间，
 // 复制 / 粘贴 / 复制场景只复制引用，共享同一张卡（修改其一需要显式编辑共享卡或给该棋子更换新卡）。
@@ -1347,7 +1472,7 @@ Schema.newProject = function (name) {
   const scene = Schema.newScene('场景 1');
   return {
     id: U.uid('proj'), name: name || '未命名工程', version: Schema.VERSION, createdAt: now, updatedAt: now,
-    assets: {}, cards: {}, shapeLibrary: [], scenes: [scene], activeSceneId: scene.id,
+    assets: {}, cards: {}, factions: Schema.defaultFactions(), shapeLibrary: [], scenes: [scene], activeSceneId: scene.id,
     visualBindings: Schema.defaultBindings(), ext: {}
   };
 };
@@ -1364,18 +1489,21 @@ Schema.newToken = function (o) {
   o = o || {};
   const name = o.name || '棋子';
   const color = o.color || Schema.TOKEN_COLORS[0];
+  // 阵营默认是“无”；阵营决定新棋子的默认外形和边缘颜色，显式传入的 shape / borderColor 优先。
+  const factionId = typeof o.faction === 'string' && o.faction ? o.faction : Schema.DEFAULT_FACTION_ID;
+  const look = Schema.factionLookOf(factionId);
   return {
     id: U.uid('tk'),
     base: {
       name: name, abbr: o.abbr || U.makeAbbr(name), assetId: o.assetId || null,
-      color: color, borderColor: o.borderColor || (o.assetId ? '#ffffff' : U.shade(color, -0.35)), shape: o.shape || 'circle',
+      color: color, borderColor: o.borderColor || look.borderColor, shape: o.shape || look.shape,
       x: U.num(o.x, 0), y: U.num(o.y, 0), sizeCells: U.clamp(U.num(o.sizeCells, 1), Schema.TOKEN_SIZE_MIN, Schema.TOKEN_SIZE_MAX),
       snap: Grid.normalizeSnap(o.snap, Grid.DEFAULT_TOKEN_SNAP), visible: true, locked: false, z: 0, note: ''
     },
     data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, shieldCurrent: 0, armorCurrent: 0, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null,
       evasion: null, resPhysical: 0, resMagic: 0, resFire: 0, resCold: 0, resLightning: 0, resRadiant: 0, resNecrotic: 0, resAcid: 0, resPoison: 0,
       shieldResistances: Schema.defaultPoolResistances(), armorResistances: Schema.defaultPoolResistances(),
-      deathThreshold: null, status: '', hitMark: null, damageMark: null },
+      deathThreshold: null, status: '', hitMark: null, damageMark: null, faction: factionId },
     display: { label: true, hpBar: true },
     cardId: null, cardBoundAt: null,
     ext: {}
@@ -1495,6 +1623,7 @@ Schema.normalize = function (p) {
   if (U.isNum(p.version) && p.version < Schema.VERSION) Schema.migrate(p);   // 防御：直接 normalize 旧数据时也先升级
   p.ext = p.ext || {};
   if (!Array.isArray(p.visualBindings) || !p.visualBindings.length) p.visualBindings = Schema.defaultBindings();
+  Schema.normalizeFactions(p);   // 阵营表：旧工程没有这张表时补上四个内置阵营
   if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) p.cards = {};
   Object.keys(p.cards).forEach(function (k) {
     const c = Schema.normalizeCardEntry(p.cards[k], k);
@@ -1529,6 +1658,8 @@ Schema.normalize = function (p) {
       t.base.snap = Grid.normalizeSnap(t.base.snap, Grid.DEFAULT_TOKEN_SNAP);
       t.base.note = String(t.base.note || '');
       t.data = Object.assign({}, t.data);
+      // 阵营：旧工程没有这个字段，指向不存在阵营的引用也按默认阵营“无”处理；只补字段，不改旧棋子的外形和边缘色。
+      if (typeof t.data.faction !== 'string' || !p.factions[t.data.faction]) t.data.faction = Schema.DEFAULT_FACTION_ID;
       if (!U.isNum(t.data.initiativeOrder)) t.data.initiativeOrder = null;   // 内部先攻顺序标记：不给用户直接编辑，旧工程缺失时补 null
       if (!U.isNum(t.data.deathThreshold) || t.data.deathThreshold < 0) t.data.deathThreshold = null;   // 死阈：留空表示取最大生命值的一半
       Schema.FIELDS.forEach(function (f) {
@@ -4521,6 +4652,7 @@ Tools.register({
   enter: function () {
     const ui = App.state.ui;
     ui.hitValue = null; ui.hitRange = 1;
+    ui.hitFaction = ''; ui.hitFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };
   },
   move: function (p) {
@@ -4561,6 +4693,7 @@ Tools.register({
     const ui = App.state.ui;
     ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
     ui.damageIgnore = false; ui.damageIgnoreValue = null;
+    ui.damageFaction = ''; ui.damageFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };
   },
   move: function (p) {
@@ -5069,7 +5202,15 @@ function findFreeSpot(scene, x, y) {
 Actions.addToken = function (opts) {
   const scene = App.scene();
   if (!scene) return null;
-  const t = Schema.newToken(opts);
+  // 新棋子的阵营：显式指定且存在就用它，否则用默认阵营“无”。阵营决定默认外形和边缘颜色，显式传入的外观优先。
+  const o = Object.assign({}, opts || {});
+  const faction = Schema.factionOf(App.project(), o.faction) || Schema.factionOf(App.project(), Schema.DEFAULT_FACTION_ID);
+  if (faction) {
+    o.faction = faction.id;
+    if (o.shape === undefined || o.shape === null) o.shape = faction.shape;
+    if (o.borderColor === undefined || o.borderColor === null) o.borderColor = faction.borderColor;
+  }
+  const t = Schema.newToken(o);
   t.base.z = maxZ(scene.tokens, function (x) { return x.base.z; }) + 1;
   History.tx('添加棋子').insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, t).commit();
   App.select('token', t.id);
@@ -5277,6 +5418,49 @@ Actions.setTokenField = function (id, fieldId, value, flags) {
   App.changed(flags);
 };
 
+// ---------- 阵营 ----------
+// 修改棋子阵营：阵营、外形、边缘颜色写进同一条历史，一次撤销全部还原；填充颜色不动。
+// 外形和边缘颜色取该阵营的预设（内置阵营各不相同，新增阵营与“无”相同）。
+Actions.setTokenFaction = function (id, factionId, flags) {
+  const scene = App.scene();
+  const t = scene && scene.tokens.find(function (x) { return x.id === id; });
+  const faction = Schema.factionOf(App.project(), factionId);
+  if (!t) return { ok: false, reason: 'not-found', changed: false };
+  if (!faction) return { ok: false, reason: 'invalid-faction', changed: false };
+  const prefix = ['scene:' + scene.id, 'token:' + id];
+  const tx = History.tx('修改棋子阵营', 'faction:' + id);
+  if (t.data.faction !== faction.id) tx.set(prefix.concat(['data', 'faction']), faction.id);
+  if (t.base.shape !== faction.shape) tx.set(prefix.concat(['base', 'shape']), faction.shape);
+  if (t.base.borderColor !== faction.borderColor) tx.set(prefix.concat(['base', 'borderColor']), faction.borderColor);
+  const changed = tx.commit();
+  if (changed) App.changed(flags);
+  return { ok: true, changed: changed, faction: faction };
+};
+// 新增阵营：外观固定与“无”相同（方形、灰边）；名称不能为空、不能太长、不能重名。
+Actions.addFaction = function (name) {
+  const p = App.project();
+  if (!p || !p.factions) return { ok: false, reason: 'no-project', changed: false };
+  const check = Schema.checkFactionName(p, name, null);
+  if (!check.ok) return { ok: false, reason: check.reason, changed: false };
+  let id = U.uid('fac');
+  while (p.factions[id]) id = U.uid('fac');
+  const faction = { id: id, name: check.name, shape: Schema.NEW_FACTION_APPEARANCE.shape, borderColor: Schema.NEW_FACTION_APPEARANCE.borderColor, builtin: false };
+  const changed = History.tx('新增阵营').set(['factions', id], faction).commit();
+  if (changed) App.changed();
+  return { ok: true, changed: changed, faction: faction };
+};
+// 改阵营名称：只改阵营表里的名称。棋子只存阵营 id，所以不影响任何棋子的外观。
+Actions.renameFaction = function (id, name) {
+  const p = App.project(), faction = Schema.factionOf(p, id);
+  if (!faction) return { ok: false, reason: 'not-found', changed: false };
+  const check = Schema.checkFactionName(p, name, id);
+  if (!check.ok) return { ok: false, reason: check.reason, changed: false };
+  if (faction.name === check.name) return { ok: true, changed: false, faction: faction };
+  const changed = History.tx('重命名阵营', 'faction-name:' + id).set(['factions', id, 'name'], check.name).commit();
+  if (changed) App.changed();
+  return { ok: true, changed: changed, faction: Schema.factionOf(p, id) };
+};
+
 // ---------- 角色卡 ----------
 // 把角色卡里识别到的数据写到棋子上：名字 / 缩写，最大生命值 / 当前生命值，最大法力值 / 当前法力值，
 // 最大精神值 / 当前精神值；生命 / 法力 / 精神某一项没有识别到时保持原值，回避没有识别到时清空。
@@ -5438,11 +5622,25 @@ Actions.updateCard = function (cardId, text) {
 // ---------- 命中判定 ----------
 // 工具的方形范围只负责给出一块地图坐标矩形；这里只改被判定棋子的 hitMark（'hit' / 'miss' / null）。
 // 不清除范围外的旧标记；回避值不是有效数字的棋子不参与比较，原标记保持不变。
-Actions.judgeHit = function (hitValue, square) {
+// 可选的第 3 个参数是阵营目标过滤器 { factionId, invert }：只判定该阵营（invert 为真时避开它），被过滤的棋子原标记不动。
+function factionFiltered(targets, filter) {
+  const factionId = filter && typeof filter.factionId === 'string' ? filter.factionId : '';
+  if (!factionId) return { ok: true, targets: targets, filtered: 0 };
+  const p = App.project();
+  if (!Schema.factionOf(p, factionId)) return { ok: false, targets: [], filtered: 0 };
+  const kept = targets.filter(function (t) { return (Schema.tokenFactionId(p, t) === factionId) !== !!filter.invert; });
+  return { ok: true, targets: kept, filtered: targets.length - kept.length };
+}
+Actions.judgeHit = function (hitValue, square, filter) {
   const scene = App.scene();
-  if (!scene || !square) return { ok: false, reason: 'no-scene', total: 0, judged: 0, hit: 0, miss: 0, missing: [], changed: false };
-  if (!Number.isInteger(hitValue)) return { ok: false, reason: 'invalid-hit', total: 0, judged: 0, hit: 0, miss: 0, missing: [], changed: false };
-  const targets = Tools.hitTargets(scene, square);
+  const fail = function (reason) {
+    return { ok: false, reason: reason, total: 0, judged: 0, hit: 0, miss: 0, missing: [], filtered: 0, changed: false };
+  };
+  if (!scene || !square) return fail('no-scene');
+  if (!Number.isInteger(hitValue)) return fail('invalid-hit');
+  const picked = factionFiltered(Tools.hitTargets(scene, square), filter);
+  if (!picked.ok) return fail('invalid-faction');
+  const targets = picked.targets;
   const tx = History.tx('命中判定');
   let hit = 0, miss = 0;
   const missing = [];
@@ -5454,7 +5652,7 @@ Actions.judgeHit = function (hitValue, square) {
   });
   const changed = tx.commit();
   if (changed) App.changed();
-  return { ok: true, total: targets.length, judged: hit + miss, hit: hit, miss: miss, missing: missing, changed: changed };
+  return { ok: true, total: targets.length, judged: hit + miss, hit: hit, miss: miss, missing: missing, filtered: picked.filtered, changed: changed };
 };
 // 手动清除：只清当前场景全部棋子的命中 / 未命中标记，其他字段不动；整批一条可撤销历史。
 Actions.clearHitMarks = function () {
@@ -5476,10 +5674,11 @@ Actions.clearHitMarks = function () {
 // 可选的第 4 个参数“忽视抗性”只在这条公式后把每种类型的正抗性减去该非负整数（下限 0，负抗性原样保留）。
 // 标记保存的是抗性之后、进入护盾 → 装甲 → 生命值之前尚待处理的总伤害（damageMark），
 // 与 hitMark 完全独立；判定只写标记，不扣任何池或生命值。标记一旦写下，后续改抗性 / 余额都不重算。
-Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance) {
+// 可选的第 5 个参数是阵营目标过滤器 { factionId, invert }，规则与命中判定相同。
+Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance, filter) {
   const scene = App.scene();
   const fail = function (reason) {
-    return { ok: false, reason: reason, total: 0, marked: 0, damaged: 0, zero: 0, totalDamage: 0, types: [], ignoreResistance: 0, changed: false };
+    return { ok: false, reason: reason, total: 0, marked: 0, damaged: 0, zero: 0, totalDamage: 0, types: [], ignoreResistance: 0, filtered: 0, changed: false };
   };
   if (!scene || !square) return fail('no-scene');
   if (!Number.isSafeInteger(damageValue) || damageValue < 0) return fail('invalid-damage');
@@ -5489,7 +5688,9 @@ Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistan
   // 忽视抗性可省略（按 0）；只接受非负安全整数，负数 / 小数 / 非数字一律拒绝，不写任何标记。
   const ignore = ignoreResistance === undefined || ignoreResistance === null ? 0 : ignoreResistance;
   if (!Number.isSafeInteger(ignore) || ignore < 0) return fail('invalid-ignore');
-  const targets = Tools.areaTargets(scene, square);
+  const picked = factionFiltered(Tools.areaTargets(scene, square), filter);
+  if (!picked.ok) return fail('invalid-faction');
+  const targets = picked.targets;
   const tx = History.tx('伤害判定');
   let damaged = 0, zero = 0, totalDamage = 0;
   targets.forEach(function (t) {
@@ -5507,7 +5708,7 @@ Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistan
   });
   const changed = tx.commit();
   if (changed) App.changed();
-  return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), ignoreResistance: ignore, changed: changed };
+  return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), ignoreResistance: ignore, filtered: picked.filtered, changed: changed };
 };
 // 处理当前场景全部待处理伤害：对每枚棋子，把已经冻结的 D 依次交给护盾、装甲吸收，余数才扣生命值。
 // 这里只按当前余额抵扣，不再应用抗性；池在本次结算中首次归零时，其全部附带抗性在同一事务内清除。
@@ -5918,8 +6119,10 @@ App.state = {
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off',
     hitValue: null, hitRange: 1,   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
+    hitFaction: '', hitFactionInvert: false,   // 命中工具的阵营目标过滤器：空字符串表示不过滤
     damageValue: null, damageType: '', damageType2: '', damageRange: 1,   // 伤害判定的临时参数：重选工具或刷新后复位
-    damageIgnore: false, damageIgnoreValue: null   // “忽视抗性”勾选与数值：同样只是本次工具会话的临时参数
+    damageIgnore: false, damageIgnoreValue: null,   // “忽视抗性”勾选与数值：同样只是本次工具会话的临时参数
+    damageFaction: '', damageFactionInvert: false   // 伤害工具的阵营目标过滤器：空字符串表示不过滤
   }
 };
 App.pings = [];
@@ -6132,6 +6335,7 @@ App.refresh = function (flags) {
   if (flags.right !== false) UI.renderRight();
   if (flags.table !== false) UI.renderTable();
   if (UI.refreshCardLibrary) UI.refreshCardLibrary();   // 角色卡库弹窗开着时原地同步（新建 / 绑定 / 编辑 / 撤销等）
+  if (UI.refreshFactionSettings) UI.refreshFactionSettings();   // 阵营设置弹窗开着时原地同步（改名 / 新增 / 撤销等）
   UI.updateStatus();
 };
 // 数据已修改：刷新界面并安排自动保存
@@ -6805,10 +7009,32 @@ UI.renderToolbar = function () {
 };
 
 UI._optTool = null;
+UI._optFactionSig = null;
+// 命中 / 伤害工具条里的阵营下拉要跟着工程里的阵营表走：阵营新增、改名或被撤销后，即使工具没切换也重画一次。
+function factionSignature() {
+  return Schema.factionList(App.project()).map(function (f) { return f.id + '\u0001' + f.name; }).join('\u0002');
+}
+// 阵营目标过滤器：阵营下拉框 + “反转”复选框。选项来自工程级阵营表，第一项“全部阵营”表示不过滤；
+// 不勾选反转时只对所选阵营生效，勾选后避开所选阵营。只是工具临时参数，不写工程、历史和剪贴板。
+function factionFilterGroup(prefix) {
+  const ui = App.state.ui;
+  const list = Schema.factionList(App.project());
+  const current = ui[prefix + 'Faction'] || '';
+  const options = [{ id: '', label: '全部阵营' }].concat(list.map(function (f) { return { id: f.id, label: f.name }; }));
+  if (current && !list.some(function (f) { return f.id === current; })) options.push({ id: current, label: '（已失效的阵营）' });
+  const select = selectInput(current, options, function (v) { ui[prefix + 'Faction'] = v; });
+  select.id = prefix + '-faction'; select.setAttribute('aria-label', '目标阵营');
+  const invert = h('input', {type:'checkbox', id: prefix + '-faction-invert', checked: !!ui[prefix + 'FactionInvert'],
+    onchange: function (ev) { ui[prefix + 'FactionInvert'] = ev.target.checked; }});
+  return h('span', {class:'faction-filter-group'},
+    h('label', {class:'hit-option', for: select.id}, h('span', null, '阵营'), select),
+    h('label', {class:'hit-option', for: invert.id, title:'不勾选：只对所选阵营生效；勾选：避开所选阵营'}, invert, h('span', null, '反转')));
+}
 UI.renderToolOptions = function (force) {
   const box = $('tool-options'), id = Tools.currentId, tool = Tools.current();
-  if (!tool || (!force && UI._optTool === id)) return;
-  UI._optTool = id;
+  const sig = id === 'hit' || id === 'damage' ? factionSignature() : '';
+  if (!tool || (!force && UI._optTool === id && UI._optFactionSig === sig)) return;
+  UI._optTool = id; UI._optFactionSig = sig;
   const ui = App.state.ui;
   const kids = [h('span', {class:'hint'}, tool.label + '：' + (tool.hint || ''))];
   if (id === 'select') {
@@ -6861,6 +7087,7 @@ UI.renderToolOptions = function (force) {
     kids.push(
       h('label', {class:'hit-option', for:'hit-value'}, h('span', null, '命中值'), hitValue),
       h('label', {class:'hit-option', for:'hit-range'}, h('span', null, '命中范围'), hitRange),
+      factionFilterGroup('hit'),
       btn('清除命中标记', function () { UI.clearHitMarks(); }, {id:'btn-clear-hit-marks', cls:'small', title:'清除当前场景全部棋子的 HIT! / MISS 标记（可撤销；不修改任何数值）'})
     );
   } else if (id === 'damage') {
@@ -6893,6 +7120,8 @@ UI.renderToolOptions = function (force) {
       h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
       h('label', {class:'hit-option', for:'damage-type2'}, h('span', null, '第二类型'), damageType2),
       h('label', {class:'hit-option', for:'damage-range'}, h('span', null, '范围'), damageRange),
+      h('span', {class:'tool-options-break', 'aria-hidden':'true'}),   // 常见宽度下让过滤器连同操作按钮换到第二行
+      factionFilterGroup('damage'),
       h('span', {class:'damage-ignore-group'},
         h('label', {class:'hit-option', for:'damage-ignore', title:'勾选并填写非负整数后，对应伤害类型的正抗性先减去该值（最低为 0，不会变成负抗性；负抗性弱点原样保留）'}, damageIgnore, h('span', null, '忽视抗性')),
         damageIgnoreValue),
@@ -6954,9 +7183,11 @@ UI.closeToolMenu = function () {
 };
 
 UI.judgeHit = function (square) {
-  const r = Actions.judgeHit(App.state.ui.hitValue, square);
+  const ui = App.state.ui;
+  const r = Actions.judgeHit(ui.hitValue, square, { factionId: ui.hitFaction, invert: ui.hitFactionInvert });
   if (!r.ok) {
     if (r.reason === 'invalid-hit') UI.toast('请先填写整数命中值（d20＋全部加值后的最终结果）', 'warn');
+    else if (r.reason === 'invalid-faction') UI.toast('所选阵营已不存在，请重新选择目标阵营', 'warn');
     return r;
   }
   let msg;
@@ -6964,6 +7195,7 @@ UI.judgeHit = function (square) {
   else if (!r.judged) msg = '命中范围内的棋子都没有填写回避值，未作判定';
   else msg = '命中判定：HIT! ' + r.hit + ' 枚，MISS ' + r.miss + ' 枚';
   if (r.missing.length) msg += '；' + r.missing.join('、') + ' 的回避值为空，不参与比较、原标记保持不变';
+  if (r.filtered) msg += '；已按阵营过滤 ' + r.filtered + ' 枚，原标记保持不变';
   UI.toast(msg, r.missing.length || !r.judged ? 'warn' : 'ok');
   return r;
 };
@@ -7001,12 +7233,13 @@ UI.judgeDamage = function (square) {
   const types = ui.damageType ? [ui.damageType].concat(ui.damageType2 ? [ui.damageType2] : []) : [];
   // 未勾选“忽视抗性”时无论数值框里有什么都不参与计算；勾选后交给动作层校验非负整数。
   const ignore = ui.damageIgnore ? ui.damageIgnoreValue : 0;
-  const r = Actions.judgeDamage(ui.damageValue, types, square, ignore);
+  const r = Actions.judgeDamage(ui.damageValue, types, square, ignore, { factionId: ui.damageFaction, invert: ui.damageFactionInvert });
   if (!r.ok) {
     if (r.reason === 'invalid-damage') UI.toast('请先填写非负整数伤害值（抗性应用前的数值）', 'warn');
     else if (r.reason === 'duplicate-type') UI.toast('两种伤害类型不能相同', 'warn');
     else if (r.reason === 'invalid-type') UI.toast('请先选择一种伤害类型；双属性需选择第二种不同的类型', 'warn');
     else if (r.reason === 'invalid-ignore') UI.toast('忽视抗性值必须填写非负整数（0 或留空表示不忽视）', 'warn');
+    else if (r.reason === 'invalid-faction') UI.toast('所选阵营已不存在，请重新选择目标阵营', 'warn');
     return r;
   }
   let msg;
@@ -7016,6 +7249,7 @@ UI.judgeDamage = function (square) {
     if (r.damaged) msg += '，' + r.damaged + ' 枚共 ' + r.totalDamage + ' 点待处理伤害';
     if (r.zero) msg += '，' + r.zero + ' 枚 ZERO（抗性后无伤害）';
     if (r.ignoreResistance > 0) msg += '；本次忽视抗性 ' + r.ignoreResistance;
+    if (r.filtered) msg += '；已按阵营过滤 ' + r.filtered + ' 枚，原标记保持不变';
   }
   UI.toast(msg, r.total ? 'ok' : 'warn');
   return r;
@@ -7254,6 +7488,11 @@ UI.renderLeft = function () {
     btn('角色卡库（' + cardCount + '）', function () { UI.openCardLibrary(); }, {id:'btn-open-cards', cls:'small', title:'打开角色卡库：查看原文、使用情况和编辑共享角色卡', attrs:{'aria-haspopup':'dialog'}})
   ]));
 
+  // 阵营只在弹窗里管理：改名、新增阵营；棋子上的阵营在右侧面板切换。
+  els.push(section('阵营', [
+    btn('阵营设置（' + Schema.factionList(p).length + '）', function () { UI.openFactionSettings(); }, {id:'btn-open-factions', cls:'small', title:'打开阵营设置：修改阵营名称或新增阵营', attrs:{'aria-haspopup':'dialog'}})
+  ]));
+
   const v = scene.view;
   els.push(section('显示', null, h('div', null,
     checkbox('网格', scene.grid.visible, function (val) { Actions.updateGrid({ visible: val }); }),
@@ -7337,6 +7576,87 @@ UI.openAssetLibrary = function () {
   UI._assetLib = { handle: handle, root: root, refresh: refresh, getQuery: function () { return query; } };
   refresh();
   setTimeout(function () { if (filter.isConnected) filter.focus(); }, 0);
+  return handle;
+};
+
+// ---------- 阵营设置弹窗 ----------
+// 阵营名称和新增阵营都在这里改：改名直接改输入框（失焦或按 Enter 提交），新增在底部填名称后点“新增阵营”。
+// 弹窗只是界面，阵营表本身通过 Actions 写入工程和撤销历史；弹窗开着时由 App.refresh 原地刷新。
+UI._factionSettings = null;
+UI.factionSettingsOpen = function () { return !!(UI._factionSettings && UI._factionSettings.root.isConnected); };
+UI.refreshFactionSettings = function () { if (UI.factionSettingsOpen()) UI._factionSettings.refresh(); };
+UI.factionNameError = function (reason) {
+  if (reason === 'empty') return '阵营名称不能为空';
+  if (reason === 'too-long') return '阵营名称最多 ' + Schema.FACTION_NAME_MAX + ' 个字';
+  if (reason === 'duplicate') return '已经有同名的阵营';
+  return '阵营不存在';
+};
+UI.renameFaction = function (id, name) {
+  const r = Actions.renameFaction(id, name);
+  if (!r.ok) { UI.toast(UI.factionNameError(r.reason), 'warn'); UI.refreshFactionSettings(); return r; }   // 失败时把输入框恢复成原名
+  if (r.changed) UI.toast('已改名为“' + r.faction.name + '”（可撤销）', 'ok');
+  return r;
+};
+UI.addFaction = function (name) {
+  const r = Actions.addFaction(name);
+  if (!r.ok) { UI.toast(UI.factionNameError(r.reason), 'warn'); return r; }
+  const input = $('faction-new-name');
+  if (input) input.value = '';
+  UI.toast('已新增阵营“' + r.faction.name + '”（可撤销）', 'ok');
+  return r;
+};
+UI.openFactionSettings = function () {
+  if (UI.factionSettingsOpen()) {
+    const input = $('faction-new-name');
+    if (input) input.focus();
+    return UI._factionSettings.handle;
+  }
+  const count = h('span', {class:'muted small-text faction-count', 'aria-live':'polite'});
+  const listBox = h('div', {class:'faction-list-box'});
+  const newName = h('input', {type:'text', id:'faction-new-name', class:'faction-new-name', maxlength: Schema.FACTION_NAME_MAX,
+    placeholder:'新阵营名称', 'aria-label':'新阵营名称', autocomplete:'off',
+    onkeydown: function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); UI.addFaction(newName.value); } }});
+  const root = h('div', {class:'faction-settings', id:'faction-settings'},
+    count,
+    listBox,
+    h('div', {class:'faction-add-row'},
+      newName,
+      btn('新增阵营', function () { UI.addFaction(newName.value); }, {id:'btn-add-faction', cls:'small primary'})),
+    h('div', {class:'muted small-text faction-note'},
+      '内置阵营不能删除，只能改名；新增阵营的外形和边缘颜色与“无”相同。改名称不会改动任何棋子。'));
+  const shapeLabel = function (shape) {
+    const def = Schema.TOKEN_SHAPES.find(function (sh) { return sh.id === shape; });
+    return def ? def.label : shape;
+  };
+  const refresh = function () {
+    if (!root.isConnected) return;
+    const p = App.project(), list = Schema.factionList(p);
+    count.textContent = '共 ' + list.length + ' 个阵营';
+    listBox.replaceChildren(h('ul', {class:'list faction-list'}, list.map(function (f) {
+      const uses = Schema.factionUseCount(p, f.id);
+      const nameInput = h('input', {type:'text', value: f.name, maxlength: Schema.FACTION_NAME_MAX, 'data-faction-name': f.id,
+        'aria-label': '阵营名称', autocomplete:'off',
+        onkeydown: function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); } },   // Enter 提交：失焦触发 change
+        onchange: function (ev) { UI.renameFaction(f.id, ev.target.value); }});
+      return h('li', {class:'list-item faction-row', 'data-faction-id': f.id},
+        h('span', {class:'faction-swatch', 'data-shape': f.shape, style:{borderColor: f.borderColor},
+          title: shapeLabel(f.shape) + ' · 边缘 ' + f.borderColor, 'aria-hidden':'true'}),
+        h('div', {class:'faction-info'},
+          nameInput,
+          h('div', {class:'faction-meta muted small-text'},
+            (f.builtin ? '内置 · ' : '') + shapeLabel(f.shape) + ' · ' + (uses ? '使用 ' + uses + ' 枚棋子' : '未被使用'))));
+    })));
+  };
+  const handle = UI.modal({
+    title: '阵营设置', width: '520px', content: root,
+    actions: [{label:'关闭', kind:'primary'}],
+    onClose: function () { if (UI._factionSettings && UI._factionSettings.handle === handle) UI._factionSettings = null; }
+  });
+  handle.box.classList.add('faction-settings-modal');
+  handle.box.setAttribute('data-modal', 'factions');
+  UI._factionSettings = { handle: handle, root: root, refresh: refresh };
+  refresh();
+  setTimeout(function () { if (newName.isConnected) newName.focus(); }, 0);
   return handle;
 };
 
@@ -7470,11 +7790,22 @@ function renderPoolEditor(t, pool) {
   return h('div', {class:'pool-editor pool-' + pool.id + (active ? ' active' : ' inactive'), 'data-pool': pool.id}, children);
 }
 
+// 右侧面板改阵营：成功后重建右侧面板（外形、边缘颜色两个控件要显示新值）；阵营已失效时提示并恢复下拉框。
+UI.setTokenFaction = function (id, factionId) {
+  const r = Actions.setTokenFaction(id, factionId, { left: false });
+  if (!r.ok) { UI.toast('所选阵营已不存在，请重新选择', 'warn'); UI.renderRight(); }
+  return r;
+};
+
 function renderTokenPanel(scene, t) {
   const b = t.base, id = t.id;
   const live = { left: false, right: false };     // 实时编辑时不重建面板，避免输入框失去焦点
   const set = function (group, patch, label, flags) { Actions.updateToken(id, group, patch, label, flags || live); };
   const asset = b.assetId ? App.project().assets[b.assetId] : null;
+  // 阵营下拉：改阵营会重设外形和边缘颜色（不改填充），所以提交后要重建面板，让下面两个控件显示新值。
+  const factionSelect = selectInput(Schema.tokenFactionId(App.project(), t), Schema.factionList(App.project()).map(function (f) { return { id: f.id, label: f.name }; }),
+    function (v) { UI.setTokenFaction(id, v); });
+  factionSelect.id = 'token-faction';
   const els = [];
 
   els.push(section('棋子',
@@ -7490,6 +7821,8 @@ function renderTokenPanel(scene, t) {
       set('base', { sizeCells: U.clamp(Math.round(v), Schema.TOKEN_SIZE_MIN, Schema.TOKEN_SIZE_MAX) }, '修改棋子尺寸', { left: false });
     }, {min: Schema.TOKEN_SIZE_MIN, max: Schema.TOKEN_SIZE_MAX, step: 1})),
         labeled('外形', selectInput(b.shape, Schema.TOKEN_SHAPES, function (v) { set('base', { shape: v }, '修改棋子外形', { left: false }); }))),
+    row(labeled('阵营', factionSelect)),
+    h('div', {class:'muted small-text', style:{marginBottom:'6px'}}, '改阵营会重设外形和边缘颜色，不改填充颜色。'),
     row(labeled('填充颜色', colorInput(b.color, function (ev) { set('base', { color: ev.target.value }, '修改棋子填充颜色'); })),
         labeled('边缘颜色', colorInput(b.borderColor, function (ev) { set('base', { borderColor: ev.target.value }, '修改棋子边缘颜色'); }))),
     h('div', {class:'muted small-text', style:{marginBottom:'6px'}}, asset ? ('图片：' + asset.name + '（填充颜色被图片覆盖）') : '纯色指示物（未设置图片）'),

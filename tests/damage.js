@@ -131,7 +131,7 @@ let browser = null;
       ui: { resistOpen: A.state.ui.tableResistOpen, manaOpen: A.state.ui.tableManaOpen }
     };
   });
-  check(boot.version === '1.2.4' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
+  check(boot.version === '1.2.5' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
     && boot.tools[7].text === '伤害' && boot.damageDef.label === '伤害' && boot.damageDef.cursor === 'crosshair',
     '“伤害”是排在“命中”之后的独立工具，提供伤害判定，光标为 crosshair：' + boot.tools.map(t => t.text).join('、'));
   const topbarStable = await ev(() => {
@@ -172,7 +172,18 @@ let browser = null;
         return c && v ? { type: c.type, checked: c.checked, value: v.value, numType: v.type, min: v.getAttribute('min'), step: v.getAttribute('step'), aria: v.getAttribute('aria-label'), inBox: box.contains(c) && box.contains(v) } : null;
       })(),
       hint: box.querySelector('.hint').textContent,
-      rows: (function (cs) { return cs.length ? cs.filter(c => Math.abs(c - cs[0]) > 10).length + 1 : 0; })(Array.from(box.children).filter(el => el.getBoundingClientRect().width > 0).map(el => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)),
+      filter: (function () {
+        const s = document.getElementById('damage-faction'), c = document.getElementById('damage-faction-invert');
+        return s && c ? { options: Array.from(s.querySelectorAll('option')).map(o => o.value + ':' + o.textContent), value: s.value, checked: c.checked,
+          inBox: box.contains(s) && box.contains(c), group: !!s.closest('.faction-filter-group') } : null;
+      })(),
+      lines: (function () {
+        const centers = Array.from(box.children).filter(el => el.getBoundingClientRect().width > 0 && !el.classList.contains('tool-options-break'))
+          .map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+        const groups = [];
+        centers.forEach(c => { if (!groups.some(g => Math.abs(g - c) <= 10)) groups.push(c); });
+        return groups.length;
+      })(),
       overflow: box.scrollWidth > box.clientWidth + 1,
       optionsTop: box.getBoundingClientRect().top, topbarBottom: document.getElementById('topbar').getBoundingClientRect().bottom,
       optionsHeight: Math.round(box.getBoundingClientRect().height)
@@ -191,8 +202,20 @@ let browser = null;
     && options.ignore.min === '0' && options.ignore.step === '1' && options.ignore.value === '' && options.ignore.aria === '忽视抗性值' && options.ignore.inBox
     && options.hint.startsWith('伤害：') && options.hint.length < 40,
     '伤害工具条新增默认不勾选的“忽视抗性”复选框和对应的非负整数数值框（初始为空、step=1），最左侧提示语精简到 ' + options.hint.length + ' 个字符');
-  check(options.optionsHeight < 50 && options.rows === 1 && !options.overflow,
-    '1440×900 下压缩提示语腾出空间后，伤害工具条连同新增的忽视抗性控件仍保持单行（高 ' + options.optionsHeight + 'px）且不横向溢出');
+  check(options.filter && options.filter.value === '' && options.filter.checked === false && options.filter.inBox && options.filter.group
+    && options.filter.options.join('|') === ':全部阵营|fac_none:无|fac_ally:盟友|fac_enemy:敌人|fac_third:第三方',
+    '伤害工具条新增阵营目标过滤器：阵营下拉框默认“全部阵营”（不过滤）并列出四个内置阵营，“反转”复选框默认不勾选');
+  check(options.optionsHeight < 100 && options.lines === 2 && !options.overflow,
+    '1440×900 下伤害工具条分成两行：第一行是判定参数，第二行是阵营过滤器、忽视抗性、处理 / 清除与退出（高 ' + options.optionsHeight + 'px），不横向溢出');
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await frames();
+  const wide = await ev(() => {
+    const box = document.getElementById('tool-options'), br = box.querySelector('.tool-options-break');
+    return { height: Math.round(box.getBoundingClientRect().height), overflow: box.scrollWidth > box.clientWidth + 1, breakShown: !!br && getComputedStyle(br).display !== 'none' };
+  });
+  check(wide.height < 50 && !wide.overflow && !wide.breakShown, '宽屏（1920×900）下伤害工具条恢复单行（高 ' + wide.height + 'px）且不横向溢出');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await frames();
 
   // ---------------------------------------------------------------
   step('抗性列折叠、手动编辑与 24 列布局');
@@ -506,25 +529,37 @@ let browser = null;
   check((await ev(() => __tmw.Tools.state.cursor)) === null && (await canvasPixel(prev3.q.x + 8, prev3.q.y + 8)).join(',') === '0,0,0,255', '鼠标移出画布即收起预览，不残留色块');
   await moveMap(pointer.mx, pointer.my);
   await prepareDamage(17, 'fire', 'cold', 5, true, 7);
+  await page.locator('#damage-faction').selectOption('fac_enemy');
+  await page.locator('#damage-faction-invert').check();
+  await frames();
   const paramState = await ev(() => ({ ui: { v: __tmw.state.ui.damageValue, t: __tmw.state.ui.damageType, t2: __tmw.state.ui.damageType2, r: __tmw.state.ui.damageRange },
     dom: { v: document.getElementById('damage-value').value, t: document.getElementById('damage-type').value, t2: document.getElementById('damage-type2').value, r: document.getElementById('damage-range').value },
-    ign: { uiOn: __tmw.state.ui.damageIgnore, uiVal: __tmw.state.ui.damageIgnoreValue, on: document.getElementById('damage-ignore').checked, val: document.getElementById('damage-ignore-value').value } }));
+    ign: { uiOn: __tmw.state.ui.damageIgnore, uiVal: __tmw.state.ui.damageIgnoreValue, on: document.getElementById('damage-ignore').checked, val: document.getElementById('damage-ignore-value').value },
+    fac: { ui: [__tmw.state.ui.damageFaction, __tmw.state.ui.damageFactionInvert], dom: [document.getElementById('damage-faction').value, document.getElementById('damage-faction-invert').checked] } }));
   check(paramState.ui.v === 17 && paramState.ui.t === 'fire' && paramState.ui.t2 === 'cold' && paramState.ui.r === 5
     && paramState.dom.v === '17' && paramState.dom.t === 'fire' && paramState.dom.t2 === 'cold' && paramState.dom.r === '5',
     '选择双属性火焰＋寒冷、伤害值 17、范围 5 后，工具状态与四个控件保持一致');
   check(paramState.ign.uiOn === true && paramState.ign.uiVal === 7 && paramState.ign.on === true && paramState.ign.val === '7',
     '勾选“忽视抗性”并填入 7 后，工具状态与复选框 / 数值框保持一致');
+  check(JSON.stringify(paramState.fac.ui) === JSON.stringify(['fac_enemy', true]) && JSON.stringify(paramState.fac.dom) === JSON.stringify(['fac_enemy', true]),
+    '阵营过滤器选“敌人”并勾选“反转”后，工具状态与下拉框 / 复选框保持一致');
   await tool('pan');
   await tool('damage');
   const resetReselect = await ev(() => ({ ui: [__tmw.state.ui.damageValue, __tmw.state.ui.damageType, __tmw.state.ui.damageType2, __tmw.state.ui.damageRange],
     dom: [document.getElementById('damage-value').value, document.getElementById('damage-type').value, document.getElementById('damage-type2').value, document.getElementById('damage-range').value],
     ignUi: [__tmw.state.ui.damageIgnore, __tmw.state.ui.damageIgnoreValue], ignDom: [document.getElementById('damage-ignore').checked, document.getElementById('damage-ignore-value').value],
+    facUi: [__tmw.state.ui.damageFaction, __tmw.state.ui.damageFactionInvert], facDom: [document.getElementById('damage-faction').value, document.getElementById('damage-faction-invert').checked],
     cursor: __tmw.Tools.state.cursor }));
   check(JSON.stringify(resetReselect.ui) === JSON.stringify([null, '', '', 1]) && JSON.stringify(resetReselect.dom) === JSON.stringify(['', '', '', '1']) && resetReselect.cursor === null,
     '退出后重新进入伤害判定，伤害值、两种类型、范围与悬浮位置全部复位');
   check(JSON.stringify(resetReselect.ignUi) === JSON.stringify([false, null]) && JSON.stringify(resetReselect.ignDom) === JSON.stringify([false, '']),
     '重新进入伤害工具时，忽视抗性的勾选与数值也恢复为未勾选、空值');
+  check(JSON.stringify(resetReselect.facUi) === JSON.stringify(['', false]) && JSON.stringify(resetReselect.facDom) === JSON.stringify(['', false]),
+    '重新进入伤害工具时，阵营过滤器也恢复为“全部阵营”、不反转');
   await prepareDamage(23, 'radiant', 'necrotic', 4, true, 5);
+  await page.locator('#damage-faction').selectOption('fac_ally');
+  await page.locator('#damage-faction-invert').check();
+  await frames();
   await ev(() => __tmw.flushSave());
   await page.reload();
   await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
@@ -532,11 +567,14 @@ let browser = null;
   await tool('damage');
   const resetReload = await ev(() => ({ ui: [__tmw.state.ui.damageValue, __tmw.state.ui.damageType, __tmw.state.ui.damageType2, __tmw.state.ui.damageRange],
     dom: [document.getElementById('damage-value').value, document.getElementById('damage-type').value, document.getElementById('damage-type2').value, document.getElementById('damage-range').value],
-    ignUi: [__tmw.state.ui.damageIgnore, __tmw.state.ui.damageIgnoreValue], ignDom: [document.getElementById('damage-ignore').checked, document.getElementById('damage-ignore-value').value] }));
+    ignUi: [__tmw.state.ui.damageIgnore, __tmw.state.ui.damageIgnoreValue], ignDom: [document.getElementById('damage-ignore').checked, document.getElementById('damage-ignore-value').value],
+    facUi: [__tmw.state.ui.damageFaction, __tmw.state.ui.damageFactionInvert], facDom: [document.getElementById('damage-faction').value, document.getElementById('damage-faction-invert').checked] }));
   check(JSON.stringify(resetReload.ui) === JSON.stringify([null, '', '', 1]) && JSON.stringify(resetReload.dom) === JSON.stringify(['', '', '', '1']),
     '刷新页面后伤害判定参数同样复位；它们不随工程保存');
   check(JSON.stringify(resetReload.ignUi) === JSON.stringify([false, null]) && JSON.stringify(resetReload.ignDom) === JSON.stringify([false, '']),
     '刷新后忽视抗性的勾选与数值同样复位，不随工程保存或导出');
+  check(JSON.stringify(resetReload.facUi) === JSON.stringify(['', false]) && JSON.stringify(resetReload.facDom) === JSON.stringify(['', false]),
+    '刷新后阵营过滤器同样复位为“全部阵营”、不反转，不随工程保存或导出');
 
   // ---------------------------------------------------------------
   step('判定：标记时应用抗性、双属性取较小值、纯手动与只覆盖范围内标记');

@@ -8,8 +8,10 @@ App.state = {
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off',
     hitValue: null, hitRange: 1,   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
+    hitFaction: '', hitFactionInvert: false,   // 命中工具的阵营目标过滤器：空字符串表示不过滤
     damageValue: null, damageType: '', damageType2: '', damageRange: 1,   // 伤害判定的临时参数：重选工具或刷新后复位
-    damageIgnore: false, damageIgnoreValue: null   // “忽视抗性”勾选与数值：同样只是本次工具会话的临时参数
+    damageIgnore: false, damageIgnoreValue: null,   // “忽视抗性”勾选与数值：同样只是本次工具会话的临时参数
+    damageFaction: '', damageFactionInvert: false   // 伤害工具的阵营目标过滤器：空字符串表示不过滤
   }
 };
 App.pings = [];
@@ -222,6 +224,7 @@ App.refresh = function (flags) {
   if (flags.right !== false) UI.renderRight();
   if (flags.table !== false) UI.renderTable();
   if (UI.refreshCardLibrary) UI.refreshCardLibrary();   // 角色卡库弹窗开着时原地同步（新建 / 绑定 / 编辑 / 撤销等）
+  if (UI.refreshFactionSettings) UI.refreshFactionSettings();   // 阵营设置弹窗开着时原地同步（改名 / 新增 / 撤销等）
   UI.updateStatus();
 };
 // 数据已修改：刷新界面并安排自动保存

@@ -475,7 +475,15 @@ function findFreeSpot(scene, x, y) {
 Actions.addToken = function (opts) {
   const scene = App.scene();
   if (!scene) return null;
-  const t = Schema.newToken(opts);
+  // 新棋子的阵营：显式指定且存在就用它，否则用默认阵营“无”。阵营决定默认外形和边缘颜色，显式传入的外观优先。
+  const o = Object.assign({}, opts || {});
+  const faction = Schema.factionOf(App.project(), o.faction) || Schema.factionOf(App.project(), Schema.DEFAULT_FACTION_ID);
+  if (faction) {
+    o.faction = faction.id;
+    if (o.shape === undefined || o.shape === null) o.shape = faction.shape;
+    if (o.borderColor === undefined || o.borderColor === null) o.borderColor = faction.borderColor;
+  }
+  const t = Schema.newToken(o);
   t.base.z = maxZ(scene.tokens, function (x) { return x.base.z; }) + 1;
   History.tx('添加棋子').insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, t).commit();
   App.select('token', t.id);
@@ -683,6 +691,49 @@ Actions.setTokenField = function (id, fieldId, value, flags) {
   App.changed(flags);
 };
 
+// ---------- 阵营 ----------
+// 修改棋子阵营：阵营、外形、边缘颜色写进同一条历史，一次撤销全部还原；填充颜色不动。
+// 外形和边缘颜色取该阵营的预设（内置阵营各不相同，新增阵营与“无”相同）。
+Actions.setTokenFaction = function (id, factionId, flags) {
+  const scene = App.scene();
+  const t = scene && scene.tokens.find(function (x) { return x.id === id; });
+  const faction = Schema.factionOf(App.project(), factionId);
+  if (!t) return { ok: false, reason: 'not-found', changed: false };
+  if (!faction) return { ok: false, reason: 'invalid-faction', changed: false };
+  const prefix = ['scene:' + scene.id, 'token:' + id];
+  const tx = History.tx('修改棋子阵营', 'faction:' + id);
+  if (t.data.faction !== faction.id) tx.set(prefix.concat(['data', 'faction']), faction.id);
+  if (t.base.shape !== faction.shape) tx.set(prefix.concat(['base', 'shape']), faction.shape);
+  if (t.base.borderColor !== faction.borderColor) tx.set(prefix.concat(['base', 'borderColor']), faction.borderColor);
+  const changed = tx.commit();
+  if (changed) App.changed(flags);
+  return { ok: true, changed: changed, faction: faction };
+};
+// 新增阵营：外观固定与“无”相同（方形、灰边）；名称不能为空、不能太长、不能重名。
+Actions.addFaction = function (name) {
+  const p = App.project();
+  if (!p || !p.factions) return { ok: false, reason: 'no-project', changed: false };
+  const check = Schema.checkFactionName(p, name, null);
+  if (!check.ok) return { ok: false, reason: check.reason, changed: false };
+  let id = U.uid('fac');
+  while (p.factions[id]) id = U.uid('fac');
+  const faction = { id: id, name: check.name, shape: Schema.NEW_FACTION_APPEARANCE.shape, borderColor: Schema.NEW_FACTION_APPEARANCE.borderColor, builtin: false };
+  const changed = History.tx('新增阵营').set(['factions', id], faction).commit();
+  if (changed) App.changed();
+  return { ok: true, changed: changed, faction: faction };
+};
+// 改阵营名称：只改阵营表里的名称。棋子只存阵营 id，所以不影响任何棋子的外观。
+Actions.renameFaction = function (id, name) {
+  const p = App.project(), faction = Schema.factionOf(p, id);
+  if (!faction) return { ok: false, reason: 'not-found', changed: false };
+  const check = Schema.checkFactionName(p, name, id);
+  if (!check.ok) return { ok: false, reason: check.reason, changed: false };
+  if (faction.name === check.name) return { ok: true, changed: false, faction: faction };
+  const changed = History.tx('重命名阵营', 'faction-name:' + id).set(['factions', id, 'name'], check.name).commit();
+  if (changed) App.changed();
+  return { ok: true, changed: changed, faction: Schema.factionOf(p, id) };
+};
+
 // ---------- 角色卡 ----------
 // 把角色卡里识别到的数据写到棋子上：名字 / 缩写，最大生命值 / 当前生命值，最大法力值 / 当前法力值，
 // 最大精神值 / 当前精神值；生命 / 法力 / 精神某一项没有识别到时保持原值，回避没有识别到时清空。
@@ -844,11 +895,25 @@ Actions.updateCard = function (cardId, text) {
 // ---------- 命中判定 ----------
 // 工具的方形范围只负责给出一块地图坐标矩形；这里只改被判定棋子的 hitMark（'hit' / 'miss' / null）。
 // 不清除范围外的旧标记；回避值不是有效数字的棋子不参与比较，原标记保持不变。
-Actions.judgeHit = function (hitValue, square) {
+// 可选的第 3 个参数是阵营目标过滤器 { factionId, invert }：只判定该阵营（invert 为真时避开它），被过滤的棋子原标记不动。
+function factionFiltered(targets, filter) {
+  const factionId = filter && typeof filter.factionId === 'string' ? filter.factionId : '';
+  if (!factionId) return { ok: true, targets: targets, filtered: 0 };
+  const p = App.project();
+  if (!Schema.factionOf(p, factionId)) return { ok: false, targets: [], filtered: 0 };
+  const kept = targets.filter(function (t) { return (Schema.tokenFactionId(p, t) === factionId) !== !!filter.invert; });
+  return { ok: true, targets: kept, filtered: targets.length - kept.length };
+}
+Actions.judgeHit = function (hitValue, square, filter) {
   const scene = App.scene();
-  if (!scene || !square) return { ok: false, reason: 'no-scene', total: 0, judged: 0, hit: 0, miss: 0, missing: [], changed: false };
-  if (!Number.isInteger(hitValue)) return { ok: false, reason: 'invalid-hit', total: 0, judged: 0, hit: 0, miss: 0, missing: [], changed: false };
-  const targets = Tools.hitTargets(scene, square);
+  const fail = function (reason) {
+    return { ok: false, reason: reason, total: 0, judged: 0, hit: 0, miss: 0, missing: [], filtered: 0, changed: false };
+  };
+  if (!scene || !square) return fail('no-scene');
+  if (!Number.isInteger(hitValue)) return fail('invalid-hit');
+  const picked = factionFiltered(Tools.hitTargets(scene, square), filter);
+  if (!picked.ok) return fail('invalid-faction');
+  const targets = picked.targets;
   const tx = History.tx('命中判定');
   let hit = 0, miss = 0;
   const missing = [];
@@ -860,7 +925,7 @@ Actions.judgeHit = function (hitValue, square) {
   });
   const changed = tx.commit();
   if (changed) App.changed();
-  return { ok: true, total: targets.length, judged: hit + miss, hit: hit, miss: miss, missing: missing, changed: changed };
+  return { ok: true, total: targets.length, judged: hit + miss, hit: hit, miss: miss, missing: missing, filtered: picked.filtered, changed: changed };
 };
 // 手动清除：只清当前场景全部棋子的命中 / 未命中标记，其他字段不动；整批一条可撤销历史。
 Actions.clearHitMarks = function () {
@@ -882,10 +947,11 @@ Actions.clearHitMarks = function () {
 // 可选的第 4 个参数“忽视抗性”只在这条公式后把每种类型的正抗性减去该非负整数（下限 0，负抗性原样保留）。
 // 标记保存的是抗性之后、进入护盾 → 装甲 → 生命值之前尚待处理的总伤害（damageMark），
 // 与 hitMark 完全独立；判定只写标记，不扣任何池或生命值。标记一旦写下，后续改抗性 / 余额都不重算。
-Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance) {
+// 可选的第 5 个参数是阵营目标过滤器 { factionId, invert }，规则与命中判定相同。
+Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance, filter) {
   const scene = App.scene();
   const fail = function (reason) {
-    return { ok: false, reason: reason, total: 0, marked: 0, damaged: 0, zero: 0, totalDamage: 0, types: [], ignoreResistance: 0, changed: false };
+    return { ok: false, reason: reason, total: 0, marked: 0, damaged: 0, zero: 0, totalDamage: 0, types: [], ignoreResistance: 0, filtered: 0, changed: false };
   };
   if (!scene || !square) return fail('no-scene');
   if (!Number.isSafeInteger(damageValue) || damageValue < 0) return fail('invalid-damage');
@@ -895,7 +961,9 @@ Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistan
   // 忽视抗性可省略（按 0）；只接受非负安全整数，负数 / 小数 / 非数字一律拒绝，不写任何标记。
   const ignore = ignoreResistance === undefined || ignoreResistance === null ? 0 : ignoreResistance;
   if (!Number.isSafeInteger(ignore) || ignore < 0) return fail('invalid-ignore');
-  const targets = Tools.areaTargets(scene, square);
+  const picked = factionFiltered(Tools.areaTargets(scene, square), filter);
+  if (!picked.ok) return fail('invalid-faction');
+  const targets = picked.targets;
   const tx = History.tx('伤害判定');
   let damaged = 0, zero = 0, totalDamage = 0;
   targets.forEach(function (t) {
@@ -913,7 +981,7 @@ Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistan
   });
   const changed = tx.commit();
   if (changed) App.changed();
-  return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), ignoreResistance: ignore, changed: changed };
+  return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), ignoreResistance: ignore, filtered: picked.filtered, changed: changed };
 };
 // 处理当前场景全部待处理伤害：对每枚棋子，把已经冻结的 D 依次交给护盾、装甲吸收，余数才扣生命值。
 // 这里只按当前余额抵扣，不再应用抗性；池在本次结算中首次归零时，其全部附带抗性在同一事务内清除。

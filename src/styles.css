@@ -55,6 +55,14 @@ button { cursor: pointer; }
 #tool-options #damage-type, #tool-options #damage-type2 { width: 112px; }
 #tool-options .damage-ignore-group { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 #tool-options #damage-ignore-value { width: 58px; }
+/* 命中 / 伤害工具的阵营目标过滤器：下拉框和“反转”复选框是一个整体，不在两者之间换行 */
+#tool-options .faction-filter-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#tool-options #hit-faction, #tool-options #damage-faction { width: 96px; }
+/* 伤害工具条在常见宽度下放不下全部控件：阵营过滤器连同操作按钮换到第二行；宽屏（≥1600px）仍是单行 */
+#tool-options .tool-options-break { display: none; }
+@media (max-width: 1599px) {
+  #tool-options .tool-options-break { display: block; flex: 0 0 100%; height: 0; margin: -4px 0; }
+}
 
 #main { display: grid; grid-template-columns: 272px minmax(0, 1fr) 308px; min-height: 0; }
 .side { background: var(--panel); overflow-y: auto; min-height: 0; }
@@ -162,6 +170,19 @@ textarea { resize: vertical; min-height: 46px; }
 .card-library-empty { padding: 22px 8px; text-align: center; line-height: 1.7; }
 .card-share-warning { margin-bottom: 10px; padding: 8px 10px; background: #2a2417; border: 1px solid #5d4a22; border-radius: 5px; color: #ffe0a3; font-size: 12px; line-height: 1.6; }
 .card-edit-text { min-height: 220px; }
+
+/* 阵营设置弹窗：每个阵营一行（外观示意 + 名称输入框 + 说明），底部新增阵营 */
+.faction-settings { display: flex; flex-direction: column; gap: 10px; }
+.faction-list { gap: 6px; }
+.faction-row { gap: 10px; padding: 7px 9px; }
+.faction-swatch { flex: 0 0 26px; width: 26px; height: 26px; border: 3px solid #7f8c8d; background: #2b313d; }
+.faction-swatch[data-shape="circle"] { border-radius: 50%; }
+.faction-swatch[data-shape="cut"] { clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+.faction-row .faction-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.faction-meta { white-space: nowrap; }
+.faction-add-row { display: flex; align-items: center; gap: 8px; }
+.faction-add-row .faction-new-name { flex: 1; min-width: 0; }
+.faction-note { line-height: 1.6; }
 
 /* 形状库：一级菜单 + 弹出式二级菜单 */
 .shape-menu { display: flex; flex-direction: column; gap: 4px; }

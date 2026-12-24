@@ -181,6 +181,110 @@ Schema.normalizeSize = function (size, map, gridSize) {
 // 棋子边缘颜色的默认值：纯色棋子取填充色的深色，图片棋子取白色
 Schema.defaultTokenEdge = function (base) { return base.assetId ? '#ffffff' : U.shade(base.color, -0.35); };
 
+// ---------- 阵营 ----------
+// 阵营表存在工程级 project.factions 里，棋子只保存阵营 id（token.data.faction），不保存名称，
+// 所以改阵营名不需要碰任何棋子。四个内置阵营用固定 id、不能删除，只能改名；
+// 新增阵营的外形和边缘颜色固定与“无”相同。shape / borderColor 是该阵营的默认外观：
+// 修改棋子阵营时一起写入 base.shape / base.borderColor，填充颜色 base.color 永远不动。
+Schema.FACTION_BUILTINS = [
+  { id: 'fac_none', name: '无', shape: 'square', borderColor: '#7f8c8d' },
+  { id: 'fac_ally', name: '盟友', shape: 'circle', borderColor: '#3498db' },
+  { id: 'fac_enemy', name: '敌人', shape: 'cut', borderColor: '#e74c3c' },
+  { id: 'fac_third', name: '第三方', shape: 'cut', borderColor: '#f1c40f' }
+];
+Schema.DEFAULT_FACTION_ID = 'fac_none';   // 新棋子和旧工程缺字段时使用的默认阵营
+Schema.FACTION_NAME_MAX = 20;             // 阵营名称最多字数
+Schema.NEW_FACTION_APPEARANCE = { shape: 'square', borderColor: '#7f8c8d' };
+Schema.isFactionShape = function (shape) {
+  return Schema.TOKEN_SHAPES.some(function (sh) { return sh.id === shape; });
+};
+// 新棋子没有工程上下文时的外观：内置阵营取自己的预设，其余按新增阵营的预设。
+Schema.factionLookOf = function (factionId) {
+  const b = Schema.FACTION_BUILTINS.find(function (f) { return f.id === factionId; });
+  return b ? { shape: b.shape, borderColor: b.borderColor }
+    : { shape: Schema.NEW_FACTION_APPEARANCE.shape, borderColor: Schema.NEW_FACTION_APPEARANCE.borderColor };
+};
+Schema.defaultFactions = function () {
+  const out = {};
+  Schema.FACTION_BUILTINS.forEach(function (f) {
+    out[f.id] = { id: f.id, name: f.name, shape: f.shape, borderColor: f.borderColor, builtin: true };
+  });
+  return out;
+};
+Schema.factionOf = function (p, id) {
+  if (!p || !p.factions || typeof id !== 'string' || !id || !Object.prototype.hasOwnProperty.call(p.factions, id)) return null;
+  return p.factions[id] || null;
+};
+// 棋子当前生效的阵营 id：字段缺失或指向已不存在的阵营（例如撤销了“新增阵营”）时按默认阵营“无”处理。
+Schema.tokenFactionId = function (p, token) {
+  const id = token && token.data ? token.data.faction : null;
+  return Schema.factionOf(p, id) ? id : Schema.DEFAULT_FACTION_ID;
+};
+// 展示顺序：内置阵营按固定顺序在前，其余按加入顺序。
+Schema.factionList = function (p) {
+  const table = p && p.factions && typeof p.factions === 'object' ? p.factions : {};
+  const out = [], seen = new Set();
+  Schema.FACTION_BUILTINS.forEach(function (b) { if (table[b.id]) { out.push(table[b.id]); seen.add(b.id); } });
+  Object.keys(table).forEach(function (k) { if (!seen.has(k) && table[k]) { out.push(table[k]); seen.add(k); } });
+  return out;
+};
+// 名称校验：去首尾空白后不能为空、不能超过 FACTION_NAME_MAX 个字、不能和别的阵营重名（英文不区分大小写）。
+Schema.checkFactionName = function (p, name, exceptId) {
+  const s = String(name === null || name === undefined ? '' : name).trim();
+  if (!s) return { ok: false, reason: 'empty', name: '' };
+  if (Array.from(s).length > Schema.FACTION_NAME_MAX) return { ok: false, reason: 'too-long', name: s };
+  const lower = s.toLowerCase();
+  if (Schema.factionList(p).some(function (f) { return f.id !== exceptId && String(f.name).toLowerCase() === lower; })) {
+    return { ok: false, reason: 'duplicate', name: s };
+  }
+  return { ok: true, name: s };
+};
+// 归一化阵营表：四个内置阵营始终存在（不能删除），其余条目结构损坏时丢弃；名称、形状、颜色非法时回退。
+Schema.normalizeFactions = function (p) {
+  const src = p.factions && typeof p.factions === 'object' && !Array.isArray(p.factions) ? p.factions : {};
+  const out = {}, used = new Set();
+  const uniqueName = function (name) {
+    let n = name, i = 2;
+    while (used.has(n.toLowerCase())) { n = name + ' ' + i; i++; }
+    used.add(n.toLowerCase());
+    return n;
+  };
+  const put = function (id, fallback) {
+    const raw = src[id];
+    const base = fallback || Schema.NEW_FACTION_APPEARANCE;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      if (fallback) out[id] = { id: id, name: uniqueName(fallback.name), shape: fallback.shape, borderColor: fallback.borderColor, builtin: true };
+      return;
+    }
+    let name = String(raw.name === null || raw.name === undefined ? '' : raw.name).trim().replace(/\s+/g, ' ');
+    if (!name) name = fallback ? fallback.name : '新阵营';
+    name = Array.from(name).slice(0, Schema.FACTION_NAME_MAX).join('');
+    out[id] = {
+      id: id, name: uniqueName(name),
+      shape: Schema.isFactionShape(raw.shape) ? raw.shape : base.shape,
+      borderColor: /^#[0-9a-f]{6}$/i.test(raw.borderColor) ? raw.borderColor : base.borderColor,
+      builtin: !!fallback
+    };
+  };
+  Schema.FACTION_BUILTINS.forEach(function (b) { put(b.id, b); });
+  Object.keys(src).forEach(function (k) { if (k && !out[k]) put(k, null); });
+  p.factions = out;
+  return out;
+};
+// 某阵营在各场景的使用情况：[{ sceneId, sceneName, count }]
+Schema.factionUsage = function (p, factionId) {
+  const list = [];
+  if (!p || !Array.isArray(p.scenes)) return list;
+  p.scenes.forEach(function (s) {
+    const n = (s.tokens || []).filter(function (t) { return t && Schema.tokenFactionId(p, t) === factionId; }).length;
+    if (n) list.push({ sceneId: s.id, sceneName: s.name, count: n });
+  });
+  return list;
+};
+Schema.factionUseCount = function (p, factionId) {
+  return Schema.factionUsage(p, factionId).reduce(function (n, u) { return n + u.count; }, 0);
+};
+
 // ---------- 角色卡 ----------
 // 角色卡是纯文本，统一存在工程级卡库 project.cards 里；棋子只保存 cardId 引用和各自的绑定时间，
 // 复制 / 粘贴 / 复制场景只复制引用，共享同一张卡（修改其一需要显式编辑共享卡或给该棋子更换新卡）。
@@ -543,7 +647,7 @@ Schema.newProject = function (name) {
   const scene = Schema.newScene('场景 1');
   return {
     id: U.uid('proj'), name: name || '未命名工程', version: Schema.VERSION, createdAt: now, updatedAt: now,
-    assets: {}, cards: {}, shapeLibrary: [], scenes: [scene], activeSceneId: scene.id,
+    assets: {}, cards: {}, factions: Schema.defaultFactions(), shapeLibrary: [], scenes: [scene], activeSceneId: scene.id,
     visualBindings: Schema.defaultBindings(), ext: {}
   };
 };
@@ -560,18 +664,21 @@ Schema.newToken = function (o) {
   o = o || {};
   const name = o.name || '棋子';
   const color = o.color || Schema.TOKEN_COLORS[0];
+  // 阵营默认是“无”；阵营决定新棋子的默认外形和边缘颜色，显式传入的 shape / borderColor 优先。
+  const factionId = typeof o.faction === 'string' && o.faction ? o.faction : Schema.DEFAULT_FACTION_ID;
+  const look = Schema.factionLookOf(factionId);
   return {
     id: U.uid('tk'),
     base: {
       name: name, abbr: o.abbr || U.makeAbbr(name), assetId: o.assetId || null,
-      color: color, borderColor: o.borderColor || (o.assetId ? '#ffffff' : U.shade(color, -0.35)), shape: o.shape || 'circle',
+      color: color, borderColor: o.borderColor || look.borderColor, shape: o.shape || look.shape,
       x: U.num(o.x, 0), y: U.num(o.y, 0), sizeCells: U.clamp(U.num(o.sizeCells, 1), Schema.TOKEN_SIZE_MIN, Schema.TOKEN_SIZE_MAX),
       snap: Grid.normalizeSnap(o.snap, Grid.DEFAULT_TOKEN_SNAP), visible: true, locked: false, z: 0, note: ''
     },
     data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, shieldCurrent: 0, armorCurrent: 0, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null,
       evasion: null, resPhysical: 0, resMagic: 0, resFire: 0, resCold: 0, resLightning: 0, resRadiant: 0, resNecrotic: 0, resAcid: 0, resPoison: 0,
       shieldResistances: Schema.defaultPoolResistances(), armorResistances: Schema.defaultPoolResistances(),
-      deathThreshold: null, status: '', hitMark: null, damageMark: null },
+      deathThreshold: null, status: '', hitMark: null, damageMark: null, faction: factionId },
     display: { label: true, hpBar: true },
     cardId: null, cardBoundAt: null,
     ext: {}
@@ -691,6 +798,7 @@ Schema.normalize = function (p) {
   if (U.isNum(p.version) && p.version < Schema.VERSION) Schema.migrate(p);   // 防御：直接 normalize 旧数据时也先升级
   p.ext = p.ext || {};
   if (!Array.isArray(p.visualBindings) || !p.visualBindings.length) p.visualBindings = Schema.defaultBindings();
+  Schema.normalizeFactions(p);   // 阵营表：旧工程没有这张表时补上四个内置阵营
   if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) p.cards = {};
   Object.keys(p.cards).forEach(function (k) {
     const c = Schema.normalizeCardEntry(p.cards[k], k);
@@ -725,6 +833,8 @@ Schema.normalize = function (p) {
       t.base.snap = Grid.normalizeSnap(t.base.snap, Grid.DEFAULT_TOKEN_SNAP);
       t.base.note = String(t.base.note || '');
       t.data = Object.assign({}, t.data);
+      // 阵营：旧工程没有这个字段，指向不存在阵营的引用也按默认阵营“无”处理；只补字段，不改旧棋子的外形和边缘色。
+      if (typeof t.data.faction !== 'string' || !p.factions[t.data.faction]) t.data.faction = Schema.DEFAULT_FACTION_ID;
       if (!U.isNum(t.data.initiativeOrder)) t.data.initiativeOrder = null;   // 内部先攻顺序标记：不给用户直接编辑，旧工程缺失时补 null
       if (!U.isNum(t.data.deathThreshold) || t.data.deathThreshold < 0) t.data.deathThreshold = null;   // 死阈：留空表示取最大生命值的一半
       Schema.FIELDS.forEach(function (f) {

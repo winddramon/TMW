@@ -866,12 +866,11 @@ let browser = null;
   st = await state();
   check(st.size.cols === 20 && st.size.rows === 15 && st.size.auto && st.grid.size === 64 && st.fog.cols === 20, '全部撤销后恢复为 20×15 格、格子 64 像素');
 
-  // 棋子：外形三种、尺寸 1～5 格、填充颜色与边缘颜色分开设置
+  // 棋子：默认属于“无”阵营（方形、灰色边缘）；外形三种、尺寸 1～5 格、填充颜色与边缘颜色分开设置
   st = await state();
   const imgTok = st.tokens[3], mage0 = st.tokens.find(t => t.id === mageTok.id);
-  const plainEdge = await ev((c) => __tmw.util.shade(c, -0.35), st.tokens[0].color);
-  check(st.tokens[0].edge === plainEdge, '纯色棋子的默认边缘颜色是填充色的深色：' + st.tokens[0].edge);
-  check(imgTok.edge === '#ffffff' && imgTok.shape === 'circle' && imgTok.sizeCells === 1 && mage0.shape === 'circle', '图片棋子默认圆形、白色边缘、1 格');
+  check(st.tokens[0].edge === '#7f8c8d' && st.tokens[0].shape === 'square', '纯色棋子默认属于“无”阵营：方形、灰色边缘：' + st.tokens[0].edge);
+  check(imgTok.edge === '#7f8c8d' && imgTok.shape === 'square' && imgTok.sizeCells === 1 && mage0.shape === 'square', '图片棋子默认同样是“无”阵营：方形、灰色边缘、1 格');
   await row(mageTok.id).locator('td.idx').click();
   check((await field('#right', '外形').locator('option').count()) === 3, '外形有三种可选');
   await field('#right', '填充颜色').fill('#123456');
@@ -1996,7 +1995,7 @@ let browser = null;
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.2.4' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(expectedVersion === '1.2.5' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));
@@ -2009,9 +2008,9 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.2.4') && historyText.includes('鼠标中键') && historyText.includes('平移地图视角') && historyText.includes('版本 1.2.3') && historyText.includes('忽视抗性') && historyText.includes('一行三个') && historyText.includes('版本 1.2.2') && historyText.includes('护盾') && historyText.includes('装甲') && historyText.includes('版本 1.2.1') && historyText.includes('子菜单') && historyText.includes('黑色描边') && historyText.includes('版本 1.2.0') && historyText.includes('命中') && historyText.includes('HIT! / MISS') && historyText.includes('回避') && historyText.includes('“伤害”工具') && historyText.includes('ZERO') && historyText.includes('“抗性”组') && historyText.includes('全抗') && historyText.includes('版本 1.1.4') && historyText.includes('共享卡库') && historyText.includes('角色卡库') && historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
-    && expectedChangelog.length < 2050 && expectedChangelog.indexOf('【本次') < 0,
-    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，包含 1.2.4 的快捷键窗格鼠标中键说明、1.2.3 的忽视抗性与右侧三列抗性、1.2.2 的护盾与装甲、1.2.1 的指示子菜单与去除棋子黑边，以及 1.2.0 的命中、伤害判定、抗性、回避与数值表达式说明');
+  check(historyText.includes('版本 1.2.5') && historyText.includes('阵营') && historyText.includes('阵营设置') && historyText.includes('反转') && historyText.includes('版本 1.2.4') && historyText.includes('鼠标中键') && historyText.includes('平移地图视角') && historyText.includes('版本 1.2.3') && historyText.includes('忽视抗性') && historyText.includes('一行三个') && historyText.includes('版本 1.2.2') && historyText.includes('护盾') && historyText.includes('装甲') && historyText.includes('版本 1.2.1') && historyText.includes('子菜单') && historyText.includes('黑色描边') && historyText.includes('版本 1.2.0') && historyText.includes('命中') && historyText.includes('HIT! / MISS') && historyText.includes('回避') && historyText.includes('“伤害”工具') && historyText.includes('ZERO') && historyText.includes('“抗性”组') && historyText.includes('全抗') && historyText.includes('版本 1.1.4') && historyText.includes('共享卡库') && historyText.includes('角色卡库') && historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
+    && expectedChangelog.length < 2300 && expectedChangelog.indexOf('【本次') < 0,
+    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，包含 1.2.5 的阵营、阵营设置与目标过滤器，1.2.4 的快捷键窗格鼠标中键说明，1.2.3 的忽视抗性与右侧三列抗性，1.2.2 的护盾与装甲，1.2.1 的指示子菜单与去除棋子黑边，以及 1.2.0 的命中、伤害判定、抗性、回避与数值表达式说明');
   const history114 = historyText.slice(historyText.indexOf('版本 1.1.4'), historyText.indexOf('版本 1.1.3'));
   check(history114.length > 0 && history114.length < 260 && history114.includes('共享卡库') && history114.includes('角色卡库'), '1.1.4 的更新履历保持简略（' + history114.trim().length + ' 字符），只写共享卡库与角色卡库弹窗的要点');
   const history112 = historyText.slice(historyText.indexOf('版本 1.1.2'), historyText.indexOf('版本 1.1.1'));
