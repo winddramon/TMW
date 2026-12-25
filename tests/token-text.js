@@ -63,11 +63,11 @@ let browser = null;
     const proto = CanvasRenderingContext2D.prototype;
     const origFill = proto.fillText, origStroke = proto.strokeText;
     proto.fillText = function (text, x, y, maxWidth) {
-      window.__txtLog.fill.push({ text: String(text), x: x, y: y, font: this.font, baseline: this.textBaseline, align: this.textAlign });
+      window.__txtLog.fill.push({ text: String(text), x: x, y: y, font: this.font, baseline: this.textBaseline, align: this.textAlign, alpha: this.globalAlpha });
       return origFill.apply(this, arguments);
     };
     proto.strokeText = function (text, x, y, maxWidth) {
-      window.__txtLog.stroke.push({ text: String(text), x: x, y: y, font: this.font, baseline: this.textBaseline, align: this.textAlign });
+      window.__txtLog.stroke.push({ text: String(text), x: x, y: y, font: this.font, baseline: this.textBaseline, align: this.textAlign, alpha: this.globalAlpha });
       return origStroke.apply(this, arguments);
     };
   });
@@ -308,6 +308,77 @@ let browser = null;
   });
   check(reloaded.keys.indexOf('barNumberPos') < 0 && reloaded.tokens === 7 && reloaded.minScale === 0.5 && reloaded.barMinScale === 0.75 && reloaded.labels === true && reloaded.bars === true,
     '刷新后工程与 7 枚棋子恢复，视图设置不含 barNumberPos，两档阈值仍为 50% / 75%');
+
+  console.log('\n棋子填充 / 边框透明度渲染');
+  const opacityFx = await ev(() => {
+    const A = __tmw, a = A.actions;
+    const pure = a.addToken({ name: '透明纯色', x: 150, y: 336, color: '#ff0000', borderColor: '#00ff00', shape: 'square' });
+    a.updateToken(pure.id, 'base', { abbr: '', fillOpacity: 0.5, borderOpacity: 0 }, '设置填充透明度');
+    const edge = a.addToken({ name: '透明边框', x: 350, y: 336, color: '#ff0000', borderColor: '#00ff00', shape: 'square' });
+    a.updateToken(edge.id, 'base', { abbr: '', fillOpacity: 0, borderOpacity: 0.5 }, '设置边框透明度');
+    const text = a.addToken({ name: '透明文字', x: 550, y: 336, color: '#ff0000', borderColor: '#00ff00', shape: 'square' });
+    a.updateToken(text.id, 'base', { abbr: '透', fillOpacity: 0, borderOpacity: 0 }, '设置透明文字');
+    const c = document.createElement('canvas'); c.width = 2; c.height = 2;
+    const g = c.getContext('2d'); g.fillStyle = '#0088ff'; g.fillRect(0, 0, 2, 2);
+    const aid = 'as_render_opacity';
+    const asset = { id: aid, name: '透明度渲染图', mime: 'image/png', w: 2, h: 2, dataUrl: c.toDataURL('image/png'), kind: 'token' };
+    A.History.tx('导入透明度测试图').set(['assets', aid], asset).commit();
+    const img = a.addToken({ name: '透明图片', x: 750, y: 336, assetId: aid, color: '#123456', borderColor: '#00ff00', shape: 'square' });
+    a.updateToken(img.id, 'base', { fillOpacity: 0.5, borderOpacity: 0 }, '设置图片透明度');
+    A.History.clear();
+    A.select(null);
+    A.changed();
+    return { pure: pure.id, edge: edge.id, text: text.id, img: img.id, assetId: aid };
+  });
+  await page.waitForFunction((aid) => {
+    const e = __tmw.Render.image(__tmw.project().assets[aid]);
+    return e.ready || e.error;
+  }, opacityFx.assetId);
+  // 刷新会清空页面内的测试钩子；重新记录文字绘制时的 globalAlpha，确认文字不受填充透明度影响。
+  await ev(() => {
+    window.__txtLog = { fill: [], stroke: [] };
+    const proto = CanvasRenderingContext2D.prototype;
+    const origFill = proto.fillText, origStroke = proto.strokeText;
+    proto.fillText = function (text, x, y, maxWidth) {
+      window.__txtLog.fill.push({ text: String(text), alpha: this.globalAlpha });
+      return origFill.apply(this, arguments);
+    };
+    proto.strokeText = function (text, x, y, maxWidth) {
+      window.__txtLog.stroke.push({ text: String(text), alpha: this.globalAlpha });
+      return origStroke.apply(this, arguments);
+    };
+  });
+  const hexRgb = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const mixRgb = (fg, bg, alpha) => fg.map((v, i) => v * alpha + bg[i] * (1 - alpha));
+  const bgRgb = hexRgb(await ev(() => __tmw.scene().background));
+  const opacityLog = await drawAt(1, 0, 0);
+  const purePx = await mapPixel(150, 336);
+  const expectedFill = mixRgb([255, 0, 0], bgRgb, 0.5);
+  check(purePx.every((v, i) => Math.abs(v - expectedFill[i]) <= 2),
+    '纯色棋子 50% 填充与下方背景按半透明混合：' + purePx.join(',') + '（应约为 ' + expectedFill.map(v => Math.round(v)).join(',') + '）');
+  const edgeCenter = await mapPixel(350, 336);
+  const edgePx = await mapPixel(382, 336);
+  const expectedBorder = mixRgb([0, 255, 0], bgRgb, 0.5);
+  check(edgeCenter.every((v, i) => v === bgRgb[i]), '填充透明度 0% 时棋子内部透出完整背景');
+  check(edgePx.every((v, i) => Math.abs(v - expectedBorder[i]) <= 4),
+    '边框透明度 50% 只让轮廓描边与背景半透明混合：' + edgePx.join(',') + '（应约为 ' + expectedBorder.map(v => Math.round(v)).join(',') + '）');
+  const imgPx = await mapPixel(750, 336);
+  const expectedImage = mixRgb([0, 136, 255], bgRgb, 0.5);
+  check(imgPx.every((v, i) => Math.abs(v - expectedImage[i]) <= 2),
+    '图片棋子的填充透明度同样控制图片本体：' + imgPx.join(',') + '（应约为 ' + expectedImage.map(v => Math.round(v)).join(',') + '）');
+  const ink = opacityLog.fill.filter(e => e.text === '透');
+  const nameLabel = opacityLog.fill.find(e => e.text === '透明纯色');
+  check(ink.length === 1 && ink[0].alpha === 1 && nameLabel && nameLabel.alpha === 1,
+    '填充 0% 时纯色棋子的缩写仍以不透明文字绘制，上缘名称标签也不受影响');
+  const capturePx = await ev(async ([mx, my]) => {
+    const A = __tmw, R = A.Render, plan = R.capturePlan(), out = await R.renderCapture(plan);
+    const c = out.canvas.getContext('2d');
+    const p = c.getImageData(Math.round((mx - plan.bounds.x) * plan.scale * plan.dpr),
+      Math.round((my - plan.bounds.y) * plan.scale * plan.dpr), 1, 1).data;
+    return [p[0], p[1], p[2]];
+  }, [150, 336]);
+  check(capturePx.every((v, i) => Math.abs(v - purePx[i]) <= 1),
+    '整场截图沿用同一填充透明度，半透明填充像素与编辑画布一致：' + capturePx.join(','));
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

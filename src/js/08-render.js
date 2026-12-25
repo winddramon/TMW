@@ -637,6 +637,8 @@ function tokenInsideLayout(scene, t, r) {
 
 function drawTokenBody(scene, t) {
   const ctx = Render.ctx, b = t.base, r = App.tokenRadius(scene, t), px = 1 / Render.cam.scale;
+  const fillOpacity = U.clamp(U.num(b.fillOpacity, 1), 0, 1);
+  const borderOpacity = U.clamp(U.num(b.borderOpacity, 1), 0, 1);
   ctx.save();
   let drew = false;
   if (b.assetId) {
@@ -647,6 +649,7 @@ function drawTokenBody(scene, t) {
         const side = Math.min(asset.w, asset.h);
         ctx.save();
         tokenPath(ctx, b.x, b.y, r, b.shape); ctx.clip();
+        ctx.globalAlpha = fillOpacity;
         ctx.drawImage(e.img, (asset.w - side) / 2, (asset.h - side) / 2, side, side, b.x - r, b.y - r, r * 2, r * 2);
         ctx.restore();
         drew = true;
@@ -655,7 +658,10 @@ function drawTokenBody(scene, t) {
   }
   if (!drew) {
     tokenPath(ctx, b.x, b.y, r, b.shape);
+    ctx.save();
+    ctx.globalAlpha = fillOpacity;
     ctx.fillStyle = b.color; ctx.fill();
+    ctx.restore();
     // 纯色棋子的名字缩写始终绘制（不受显示比例、名称标签开关影响）；图片棋子不画缩写。
     const abbr = b.abbr || '';
     if (abbr) {
@@ -670,9 +676,12 @@ function drawTokenBody(scene, t) {
     }
   }
   // 只描设置的边缘颜色；不再先描一圈更宽的半透明黑边，避免边缘色内外各露出一层黑边。
+  ctx.save();
+  ctx.globalAlpha = borderOpacity;
   tokenPath(ctx, b.x, b.y, r, b.shape);
   ctx.lineWidth = Math.max(1.5 * px, r * 0.07);
   ctx.strokeStyle = b.borderColor || (drew ? '#ffffff' : U.shade(b.color, -0.35)); ctx.stroke();
+  ctx.restore();
   if (App.isDead(t)) {
     // 生命值突破死阈（死亡）：压暗并打叉，但不删除棋子。濒死（进入死阈但未死亡）不打叉，由血条下方的死阈条表示
     tokenPath(ctx, b.x, b.y, r, b.shape);

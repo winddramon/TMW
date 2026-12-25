@@ -805,10 +805,14 @@ function renderMultiSelection(selected) {
   if (tokens) parts.push('棋子 ' + tokens);
   if (areas) parts.push('形状 ' + areas);
   if (terrains) parts.push('地形 ' + terrains);
+  const lockedCount = selected.filter(function (x) { return App.itemLocked(x.type, x.item); }).length;
+  const unlockedCount = selected.length - lockedCount;
   const actions = [
     btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制所选对象到应用内剪贴板（Ctrl+C）'}),
     btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'把所选对象放入剪贴板并移除原对象（Ctrl+X）'}),
     btn('创建副本', function () { Actions.createCopies(); }, {cls:'small', title:'立即向右下创建一批独立副本（Ctrl+D）'}),
+    btn('锁定', function () { UI.setSelectionLocked(true); }, {cls:'small', disabled: unlockedCount === 0, title:'锁定选区内尚未锁定的对象（可撤销）'}),
+    btn('解锁', function () { UI.setSelectionLocked(false); }, {cls:'small', disabled: lockedCount === 0, title:'解除选区内已锁定对象的锁定（可撤销）'}),
     btn('删除', function () { Actions.deleteSelection(); }, {cls:'small danger', title:'删除所有所选对象（Delete，可撤销）'})
   ];
   if (Clipboard.hasData()) actions.push(btn('粘贴', function () { Clipboard.paste(); }, {cls:'small', title:'粘贴剪贴板中的对象（Ctrl+V）'}));
@@ -822,6 +826,16 @@ function renderMultiSelection(selected) {
       h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, '剪贴板只保留在当前工程和本次页面会话中，不写入工程文件。'))
   ];
 }
+
+// 多选批量锁定 / 解锁的界面入口：动作与历史都走 Actions，这里只负责提示。
+UI.setSelectionLocked = function (locked) {
+  const result = Actions.setSelectionLocked(locked);
+  if (!result.changed) {
+    UI.toast(locked ? '所选对象已全部锁定' : '选区内没有已锁定的对象');
+    return;
+  }
+  UI.toast((locked ? '已锁定 ' : '已解锁 ') + result.changed + ' 个对象（可撤销）');
+};
 
 function renderScenePanel(scene) {
   const p = App.project(), g = scene.grid, sid = scene.id;
@@ -947,7 +961,8 @@ function renderTokenPanel(scene, t) {
     h('div', {class:'muted small-text', style:{marginBottom:'6px'}}, '改阵营会重设外形和边缘颜色，不改填充颜色。'),
     row(labeled('填充颜色', colorInput(b.color, function (ev) { set('base', { color: ev.target.value }, '修改棋子填充颜色'); })),
         labeled('边缘颜色', colorInput(b.borderColor, function (ev) { set('base', { borderColor: ev.target.value }, '修改棋子边缘颜色'); }))),
-    h('div', {class:'muted small-text', style:{marginBottom:'6px'}}, asset ? ('图片：' + asset.name + '（填充颜色被图片覆盖）') : '纯色指示物（未设置图片）'),
+    row(tokenOpacityControl(id, b, 'fill', '填充透明度'), tokenOpacityControl(id, b, 'border', '边框透明度')),
+    h('div', {class:'muted small-text', style:{marginBottom:'6px'}}, asset ? ('图片：' + asset.name + '（图片随填充透明度显示，填充颜色保留）') : '纯色指示物（未设置图片）'),
     row(btn(asset ? '更换图片' : '设置图片', function () { App.state.ui.tokenImageTarget = id; $('file-token-image').click(); }, {cls:'small'}),
       asset ? btn('移除图片', function () { set('base', { assetId: null }, '移除棋子图片', { left: false }); }, {cls:'small'}) : null),
     row(labeled('吸附', selectInput(b.snap, Grid.TOKEN_SNAP_MODES, function (v) { set('base', { snap: v }, '修改吸附', { left: false }); }))),
@@ -1041,6 +1056,21 @@ function renderTokenPanel(scene, t) {
   });
   els.push(section('数据', null, dataRows));
   return els;
+}
+
+// 棋子填充 / 边框透明度：拖动时实时预览，提交后刷新控件；单位与形状一致，100% 为完全不透明。
+function tokenOpacityControl(id, b, kind, label) {
+  const field = kind === 'fill' ? 'fillOpacity' : 'borderOpacity';
+  const input = rangeInput(b[field], 0, 1, 0.05, function (v) {
+    rowLabel.setLabel(label + ' ' + Math.round(v * 100) + '%');
+    const patch = {};
+    patch[field] = v;
+    Actions.updateToken(id, 'base', patch, '修改棋子' + label, { left: false, right: false });
+  }, function () { UI.renderRight(); });
+  input.id = 'token-' + kind + '-opacity';
+  input.setAttribute('data-token-opacity', kind);
+  const rowLabel = labeled(label + ' ' + Math.round(b[field] * 100) + '%', input);
+  return rowLabel;
 }
 
 // 把九项抗性压缩成非零项摘要；全抗已在解析时计入各类型，这里只展示最终抗性。
@@ -1850,7 +1880,8 @@ UI.showMenu = function (x, y, items) {
   UI.hideMenu();
   const menu = h('div', {class:'ctx-menu'}, items.map(function (it) {
     if (it.sep) return h('div', {class:'ctx-sep'});
-    return h('button', {type:'button', class:'ctx-item' + (it.danger ? ' danger' : ''), onclick: function () { UI.hideMenu(); it.action(); }}, it.label);
+    return h('button', {type:'button', class:'ctx-item' + (it.danger ? ' danger' : ''), disabled: it.disabled,
+      onclick: it.disabled ? null : function () { UI.hideMenu(); it.action(); }}, it.label);
   }));
   $('menu-root').appendChild(menu);
   const w = menu.offsetWidth, hgt = menu.offsetHeight;
@@ -1861,10 +1892,15 @@ UI.hideMenu = function () { $('menu-root').replaceChildren(); };
 
 function selectionMenuItems() {
   const n = App.state.selected.length;
+  const selected = App.selectedItems();
+  const locked = selected.filter(function (x) { return App.itemLocked(x.type, x.item); }).length;
   const items = [
     {label:'创建副本', action: function () { Actions.createCopies(); }},
     {label:'复制', action: function () { Clipboard.copySelection(); }},
     {label:'剪切', action: function () { Clipboard.cutSelection(); }},
+    {sep: true},
+    {label:'锁定', disabled: locked === selected.length, action: function () { UI.setSelectionLocked(true); }},
+    {label:'解锁', disabled: locked === 0, action: function () { UI.setSelectionLocked(false); }},
     {sep: true},
     {label:'删除所选对象（' + n + '）', danger: true, action: function () { Actions.deleteSelection(); }}
   ];

@@ -52,6 +52,33 @@ Actions.deleteSelection = function (refs) {
   return true;
 };
 
+// 多选批量锁定 / 解锁：只改当前选区中状态不同的对象，整批一条历史，无实际变化不写历史。
+Actions.setSelectionLocked = function (locked, refs) {
+  const scene = App.scene();
+  if (!scene) return { changed: 0 };
+  locked = !!locked;
+  refs = (refs || selectedRefs()).slice();
+  const tx = History.tx(locked ? '锁定所选对象' : '解锁所选对象');
+  let changed = 0;
+  refs.forEach(function (ref) {
+    if (!ref) return;
+    if (ref.type === 'token') {
+      const t = App.findToken(ref.id);
+      if (!t || !!t.base.locked === locked) return;
+      tx.set(['scene:' + scene.id, 'token:' + ref.id, 'base', 'locked'], locked);
+      changed++;
+    } else if (ref.type === 'shape') {
+      const s = App.findShape(ref.id);
+      if (!s || !!s.locked === locked) return;
+      tx.set(['scene:' + scene.id, 'shape:' + ref.id, 'locked'], locked);
+      changed++;
+    }
+  });
+  if (!changed || !tx.commit()) return { changed: 0 };
+  App.changed();
+  return { changed: changed };
+};
+
 // “创建副本”：立即在当前场景生成独立对象；与剪贴板的“复制”分开。
 Actions.createCopies = function (refs) {
   refs = (refs || selectedRefs()).slice();

@@ -2,6 +2,7 @@
 // 运行方式与 acceptance.js 相同；另需把 Playwright 的 NODE_PATH 指向安装位置。
 const { chromium } = require('playwright');
 const path = require('path');
+const fs = require('fs');
 
 const FILE = 'file://' + path.resolve(__dirname, '../dist/tabletop-map-workbench.html');
 const ASSETS = path.resolve(__dirname, 'assets');
@@ -50,6 +51,7 @@ let browser = null;
     return {
       projectId: A.project().id, sceneId: s.id,
       tokens: s.tokens.map(t => ({ id: t.id, name: t.base.name, x: t.base.x, y: t.base.y, z: t.base.z, locked: t.base.locked,
+        fillOpacity: t.base.fillOpacity, borderOpacity: t.base.borderOpacity, color: t.base.color, borderColor: t.base.borderColor,
         assetId: t.base.assetId, data: t.data, cardId: t.cardId, cardBoundAt: t.cardBoundAt,
         card: (function (c) { return c ? { id: c.id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp } : null; })(A.Schema.cardOfToken(A.project(), t)), ext: t.ext })),
       shapes: s.shapes.map(x => ({ id: x.id, kind: x.kind, name: x.name, x: x.x, y: x.y, z: x.z, templateId: x.templateId,
@@ -697,6 +699,255 @@ let browser = null;
     return !!(hit && hit.type === 'token' && hit.id === id);
   }, shotFix.outside);
   check(!!offStillInEditor, '截图裁剪只作用于输出图片：主画布仍可看到、点击和移回战场外对象');
+
+  console.log('\n多选批量锁定 / 解锁');
+  const lockFix = await ev((insideId) => {
+    const A = __tmw, a = A.actions;
+    const t2 = a.addToken({ name: '锁定乙', x: 320, y: 200, color: '#e0a040' });
+    const area = a.addShape('tpl_builtin_square', { size: 1 }, 256, 320, 0);
+    A.History.clear();
+    A.setSelection([{ type: 'token', id: insideId }, { type: 'token', id: t2.id }, { type: 'shape', id: area.id }], { source: 'canvas' });
+    A.changed();
+    return { t1: insideId, t2: t2.id, area: area.id };
+  }, shotFix.inside);
+  await frames();
+  const rightLock = () => page.locator('#right .section-actions button:text-is("锁定")');
+  const rightUnlock = () => page.locator('#right .section-actions button:text-is("解锁")');
+  const openGroupMenu = async () => {
+    const p = await mapToPage(200, 200);
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await page.locator('.ctx-menu').waitFor();
+  };
+  const lockStates = (s) => [findToken(s, lockFix.t1).locked, findToken(s, lockFix.t2).locked, findShape(s, lockFix.area).locked];
+  const allSelected = (s) => sameSet(s.selected, ['token:' + lockFix.t1, 'token:' + lockFix.t2, 'shape:' + lockFix.area]);
+  const batchLock0 = await info();
+  check((await rightLock().count()) === 1 && (await rightUnlock().count()) === 1
+    && !(await rightLock().isDisabled()) && (await rightUnlock().isDisabled()),
+    '多选右侧“选区”同时提供“锁定”“解锁”，全未锁定时仅“锁定”可用');
+  await openGroupMenu();
+  check((await page.locator('.ctx-menu .ctx-item:text-is("锁定")').count()) === 1
+    && (await page.locator('.ctx-menu .ctx-item:text-is("解锁")').count()) === 1
+    && !(await page.locator('.ctx-menu .ctx-item:text-is("锁定")').isDisabled())
+    && (await page.locator('.ctx-menu .ctx-item:text-is("解锁")').isDisabled()),
+    '多选右键菜单同样提供两条命令，并按当前状态禁用无可执行对象的命令');
+  await page.keyboard.press('Escape');
+
+  await rightLock().click();
+  await frames();
+  let lockStateInfo = await info();
+  check(lockStates(lockStateInfo).every(Boolean) && lockStateInfo.undo === batchLock0.undo + 1 && lockStateInfo.undoLabel === '锁定所选对象'
+    && allSelected(lockStateInfo) && lockStateInfo.toast.includes('已锁定 3 个对象'),
+  '右侧“锁定”一次锁定混合选区全部三个对象，保留选区并只记一条历史');
+  check((await rightLock().isDisabled()) && !(await rightUnlock().isDisabled()), '全部锁定后“锁定”禁用、“解锁”可用，面板状态原地同步');
+  const serializedLocks = await ev((ids) => {
+    const A = __tmw, p = A.Schema.deserialize(A.Schema.serialize(A.project())), s = p.scenes.find(x => x.id === A.scene().id);
+    return {
+      t1: s.tokens.find(t => t.id === ids.t1).base.locked, t2: s.tokens.find(t => t.id === ids.t2).base.locked,
+      area: s.shapes.find(x => x.id === ids.area).locked
+    };
+  }, lockFix);
+  check(serializedLocks.t1 && serializedLocks.t2 && serializedLocks.area, '批量锁定后的状态经工程序列化往返保留');
+
+  const lockedPositions = await info();
+  await dragMap(200, 200, 232, 232);
+  lockStateInfo = await info();
+  check(findToken(lockStateInfo, lockFix.t1).x === findToken(lockedPositions, lockFix.t1).x
+    && findToken(lockStateInfo, lockFix.t2).x === findToken(lockedPositions, lockFix.t2).x
+    && findShape(lockStateInfo, lockFix.area).x === findShape(lockedPositions, lockFix.area).x
+    && lockStateInfo.undo === lockedPositions.undo && lockStateInfo.toast.includes('锁定'),
+  '批量锁定后仍保留选区，但整组拖动被拦下且不新增历史');
+
+  await page.keyboard.press('Control+z');
+  await frames();
+  let lockUndo = await info();
+  check(lockStates(lockUndo).every(v => !v) && lockUndo.undo === batchLock0.undo && allSelected(lockUndo),
+    '一次撤销恢复批量锁定前的全部状态并保留选区');
+  await page.keyboard.press('Control+y');
+  await frames();
+  check(lockStates(await info()).every(Boolean), '一次重做再次锁定整批对象');
+  await page.keyboard.press('Control+z');
+  await frames();
+
+  await ev((ids) => {
+    const A = __tmw;
+    A.actions.updateToken(ids.t2, 'base', { locked: true }, '锁定棋子');
+    A.actions.updateShape(ids.area, { locked: true }, '锁定形状');
+    A.History.clear();
+    A.changed();
+  }, lockFix);
+  await frames();
+  let mixedInfo = await info();
+  check(lockStates(mixedInfo).join() === 'false,true,true' && (await rightLock().isEnabled()) && (await rightUnlock().isEnabled()),
+    '混合锁定状态同时启用“锁定”和“解锁”');
+  await openGroupMenu();
+  await page.locator('.ctx-menu .ctx-item:text-is("锁定")').click();
+  await frames();
+  lockStateInfo = await info();
+  check(lockStates(lockStateInfo).every(Boolean) && lockStateInfo.undo === 1 && lockStateInfo.undoLabel === '锁定所选对象',
+    '混合选区从右键菜单执行“锁定”只补齐尚未锁定的对象');
+  await page.keyboard.press('Control+z');
+  await frames();
+  check(lockStates(await info()).join() === 'false,true,true', '撤销混合选区锁定只还原本次改动的成员，原本已锁定的仍锁定');
+  await openGroupMenu();
+  await page.locator('.ctx-menu .ctx-item:text-is("解锁")').click();
+  await frames();
+  lockStateInfo = await info();
+  check(lockStates(lockStateInfo).every(v => !v) && lockStateInfo.undo === 1 && lockStateInfo.undoLabel === '解锁所选对象' && allSelected(lockStateInfo),
+    '混合选区执行“解锁”只解除原先锁定的对象，其余成员不受影响，并记一条历史');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+y');
+  await frames();
+  check(lockStates(await info()).every(v => !v), '混合选区的批量解锁可撤销并完整重做');
+  const noopLock0 = await info();
+  await ev(() => __tmw.UI.setSelectionLocked(false));
+  const noopLock1 = await info();
+  check(noopLock1.undo === noopLock0.undo && lockStates(noopLock1).every(v => !v) && noopLock1.toast.includes('没有已锁定'),
+    '没有可解锁对象时不写历史，只提示原因');
+
+  console.log('\n棋子填充 / 边框透明度：数据与面板');
+  const opacityDefaults = await ev(() => {
+    const A = __tmw, fresh = A.Schema.newToken({}).base;
+    const legacy = A.Schema.deserialize(A.Schema.serialize(A.project()));
+    legacy.scenes.forEach(s => s.tokens.forEach(t => { delete t.base.fillOpacity; delete t.base.borderOpacity; }));
+    A.Schema.normalize(legacy);
+    const old = legacy.scenes[0].tokens.map(t => [t.base.fillOpacity, t.base.borderOpacity]);
+    const bad = A.Schema.deserialize(A.Schema.serialize(A.project()));
+    bad.scenes[0].tokens[0].base.fillOpacity = -2;
+    bad.scenes[0].tokens[0].base.borderOpacity = 7;
+    bad.scenes[0].tokens[1].base.fillOpacity = '0.4';
+    bad.scenes[0].tokens[1].base.borderOpacity = null;
+    A.Schema.normalize(bad);
+    return {
+      fresh: [fresh.fillOpacity, fresh.borderOpacity], old: old,
+      clamped: [bad.scenes[0].tokens[0].base.fillOpacity, bad.scenes[0].tokens[0].base.borderOpacity],
+      fallback: [bad.scenes[0].tokens[1].base.fillOpacity, bad.scenes[0].tokens[1].base.borderOpacity]
+    };
+  });
+  check(opacityDefaults.fresh.join() === '1,1' && opacityDefaults.old.every(v => v.join() === '1,1'),
+    '新棋子默认填充、边框均 100% 不透明；旧工程缺字段时归一化补 100%，不改变原外观');
+  check(opacityDefaults.clamped.join() === '0,1' && opacityDefaults.fallback.join() === '1,1',
+    '导入的越界透明度收敛到 0%～100%，非法值按 100% 处理');
+
+  await ev((id) => {
+    const A = __tmw;
+    A.select('token', id, { source: 'canvas' });
+    A.History.clear();
+    A.changed();
+  }, lockFix.t1);
+  await frames();
+  const opacityControls = await ev(() => {
+    const read = (id) => {
+      const el = document.getElementById(id), box = el && el.closest('label'), label = box && box.querySelector('.field-label');
+      return el ? { value: el.value, min: el.min, max: el.max, step: el.step, type: el.type, label: label && label.textContent } : null;
+    };
+    return { fill: read('token-fill-opacity'), border: read('token-border-opacity') };
+  });
+  check(opacityControls.fill && opacityControls.border
+    && opacityControls.fill.type === 'range' && opacityControls.border.type === 'range'
+    && opacityControls.fill.min === '0' && opacityControls.fill.max === '1' && opacityControls.fill.step === '0.05'
+    && opacityControls.border.min === '0' && opacityControls.border.max === '1' && opacityControls.border.step === '0.05'
+    && opacityControls.fill.value === '1' && opacityControls.border.value === '1'
+    && opacityControls.fill.label === '填充透明度 100%' && opacityControls.border.label === '边框透明度 100%',
+  '单枚棋子面板提供独立的填充 / 边框透明度滑块，范围 0～100%（5% 一格），默认均 100%');
+
+  const setRange = async (selector, value) => {
+    await page.locator(selector).evaluate((el, v) => {
+      el.value = String(v);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+    await frames();
+  };
+  let opacity0 = await info(), token0 = findToken(opacity0, lockFix.t1);
+  await setRange('#token-fill-opacity', 0.5);
+  let opacity1 = await info(), token1 = findToken(opacity1, lockFix.t1);
+  check(near(token1.fillOpacity, 0.5) && token1.borderOpacity === 1 && token1.color === token0.color && token1.borderColor === token0.borderColor
+    && opacity1.undo === opacity0.undo + 1 && opacity1.undoLabel === '修改棋子填充透明度',
+  '调低填充透明度只改填充值，不改变边框、颜色，并记一条可撤销的修改');
+  const fillLabel = await page.locator('#right label.field:has(#token-fill-opacity) .field-label').innerText();
+  check(fillLabel === '填充透明度 50%', '拖动后标签实时显示 50%');
+  await page.keyboard.press('Control+z');
+  await frames();
+  check(findToken(await info(), lockFix.t1).fillOpacity === 1, '撤销恢复填充 100% 不透明');
+  await page.keyboard.press('Control+y');
+  await frames();
+  check(near(findToken(await info(), lockFix.t1).fillOpacity, 0.5), '重做恢复填充 50%');
+  await page.waitForTimeout(1600);
+  await setRange('#token-border-opacity', 0.25);
+  let opacity2 = await info(), token2 = findToken(opacity2, lockFix.t1);
+  check(near(token2.fillOpacity, 0.5) && near(token2.borderOpacity, 0.25) && opacity2.undo === opacity1.undo + 1
+    && opacity2.undoLabel === '修改棋子边框透明度',
+  '边框透明度独立于填充设置，两值分别保存并各自进入撤销历史');
+  await page.keyboard.press('Control+z');
+  await frames();
+  let opacityUndo = await info();
+  check(near(findToken(opacityUndo, lockFix.t1).fillOpacity, 0.5) && findToken(opacityUndo, lockFix.t1).borderOpacity === 1,
+    '撤销边框透明度只恢复边框，保留已有填充透明度');
+  await page.keyboard.press('Control+y');
+  await frames();
+
+  await ev((id) => {
+    const A = __tmw;
+    A.actions.updateToken(id, 'base', { color: '#123456', borderColor: '#abcdef' }, '修改棋子颜色');
+    A.actions.setTokenFaction(id, 'fac_enemy');
+  }, lockFix.t1);
+  await frames();
+  let styled = await info(), styledToken = findToken(styled, lockFix.t1);
+  check(near(styledToken.fillOpacity, 0.5) && near(styledToken.borderOpacity, 0.25) && styledToken.borderColor === '#e74c3c',
+    '改填充 / 边缘颜色或切换阵营只重设对应外观，不重置两个透明度');
+
+  const imageOpacity = await ev(() => {
+    const A = __tmw, a = A.actions;
+    const c = document.createElement('canvas'); c.width = 2; c.height = 2;
+    const g = c.getContext('2d'); g.fillStyle = '#0088ff'; g.fillRect(0, 0, 2, 2);
+    const aid = 'as_opacity_' + Date.now();
+    const asset = { id: aid, name: '透明度测试图', mime: 'image/png', w: 2, h: 2, dataUrl: c.toDataURL('image/png'), kind: 'token' };
+    A.History.tx('导入测试素材').set(['assets', aid], asset).commit();
+    const t = a.addToken({ name: '图片透明测试', x: 600, y: 400, assetId: aid, color: '#123456', borderColor: '#abcdef', shape: 'square' });
+    a.updateToken(t.id, 'base', { fillOpacity: 0.4, borderOpacity: 0.6 }, '设置图片棋子透明度');
+    A.History.clear();
+    A.select('token', t.id, { source: 'canvas' });
+    A.changed();
+    return { id: t.id, assetId: aid };
+  });
+  await page.waitForFunction((aid) => {
+    const e = __tmw.Render.image(__tmw.project().assets[aid]);
+    return e.ready || e.error;
+  }, imageOpacity.assetId);
+  let imageInfo = await info(), imageStyleToken = findToken(imageInfo, imageOpacity.id);
+  check(imageStyleToken.assetId === imageOpacity.assetId && near(imageStyleToken.fillOpacity, 0.4) && near(imageStyleToken.borderOpacity, 0.6),
+    '图片棋子同样保存独立的填充 / 边框透明度');
+  await ev(({ id, assetId }) => {
+    const A = __tmw;
+    A.actions.updateToken(id, 'base', { assetId: null }, '移除棋子图片');
+    A.actions.updateToken(id, 'base', { assetId: assetId }, '恢复棋子图片');
+  }, { id: imageOpacity.id, assetId: imageOpacity.assetId });
+  await frames();
+  imageInfo = await info(); imageStyleToken = findToken(imageInfo, imageOpacity.id);
+  check(imageStyleToken.assetId === imageOpacity.assetId && near(imageStyleToken.fillOpacity, 0.4) && near(imageStyleToken.borderOpacity, 0.6),
+    '移除或重新设置图片不重置图片棋子的透明度');
+  const imageSnapshot = await ev((id) => {
+    const A = __tmw;
+    A.Clipboard.copySelection();
+    const t = A.Clipboard.data && A.Clipboard.data.tokens.find(x => x.id === id);
+    return t ? { fill: t.base.fillOpacity, border: t.base.borderOpacity, assetId: t.base.assetId } : null;
+  }, imageOpacity.id);
+  check(imageSnapshot && near(imageSnapshot.fill, 0.4) && near(imageSnapshot.border, 0.6) && imageSnapshot.assetId === imageOpacity.assetId,
+    '复制快照深拷贝图片棋子的两个透明度');
+  const pastedOpacity = await ev(() => {
+    const A = __tmw;
+    A.Clipboard.paste();
+    const t = A.selectedItems()[0].item;
+    return { id: t.id, fill: t.base.fillOpacity, border: t.base.borderOpacity, assetId: t.base.assetId, count: A.scene().tokens.length };
+  });
+  check(pastedOpacity.id !== imageOpacity.id && near(pastedOpacity.fill, 0.4) && near(pastedOpacity.border, 0.6) && pastedOpacity.assetId === imageOpacity.assetId,
+    '粘贴出的图片棋子带独立的相同透明度值，不共享样式对象');
+  const opacityRoundtrip = await ev((id) => {
+    const A = __tmw, p = A.Schema.deserialize(A.Schema.serialize(A.project()));
+    const t = p.scenes.find(s => s.id === A.scene().id).tokens.find(x => x.id === id);
+    return t ? [t.base.fillOpacity, t.base.borderOpacity] : null;
+  }, imageOpacity.id);
+  check(opacityRoundtrip && near(opacityRoundtrip[0], 0.4) && near(opacityRoundtrip[1], 0.6), '两个透明度随工程序列化往返保留');
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

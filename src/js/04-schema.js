@@ -671,7 +671,9 @@ Schema.newToken = function (o) {
     id: U.uid('tk'),
     base: {
       name: name, abbr: o.abbr || U.makeAbbr(name), assetId: o.assetId || null,
-      color: color, borderColor: o.borderColor || look.borderColor, shape: o.shape || look.shape,
+      color: color, borderColor: o.borderColor || look.borderColor,
+      fillOpacity: U.clamp(U.num(o.fillOpacity, 1), 0, 1), borderOpacity: U.clamp(U.num(o.borderOpacity, 1), 0, 1),
+      shape: o.shape || look.shape,
       x: U.num(o.x, 0), y: U.num(o.y, 0), sizeCells: U.clamp(U.num(o.sizeCells, 1), Schema.TOKEN_SIZE_MIN, Schema.TOKEN_SIZE_MAX),
       snap: Grid.normalizeSnap(o.snap, Grid.DEFAULT_TOKEN_SNAP), visible: true, locked: false, z: 0, note: ''
     },
@@ -821,10 +823,14 @@ Schema.normalize = function (p) {
       const hadResistance = Schema.RESISTANCE_TYPES.some(function (r) {
         return Object.prototype.hasOwnProperty.call(t.data || {}, r.field);
       });
-      t.base = Object.assign({ name: '棋子', abbr: '', assetId: null, color: Schema.TOKEN_COLORS[0], borderColor: null, shape: 'circle', x: 0, y: 0, sizeCells: 1, snap: Grid.DEFAULT_TOKEN_SNAP, visible: true, locked: false, z: 0, note: '' }, t.base);
+      t.base = Object.assign({ name: '棋子', abbr: '', assetId: null, color: Schema.TOKEN_COLORS[0], borderColor: null,
+        fillOpacity: 1, borderOpacity: 1, shape: 'circle', x: 0, y: 0, sizeCells: 1, snap: Grid.DEFAULT_TOKEN_SNAP, visible: true, locked: false, z: 0, note: '' }, t.base);
       t.base.name = String(t.base.name || '棋子');
       t.base.abbr = String(t.base.abbr || U.makeAbbr(t.base.name)).slice(0, 3);
       t.base.borderColor = /^#[0-9a-f]{6}$/i.test(t.base.borderColor) ? t.base.borderColor : Schema.defaultTokenEdge(t.base);
+      // 棋子样式透明度：缺失或非法按完全不透明，数值收敛到 0～1；不改旧棋子的默认外观。
+      t.base.fillOpacity = U.clamp(U.num(t.base.fillOpacity, 1), 0, 1);
+      t.base.borderOpacity = U.clamp(U.num(t.base.borderOpacity, 1), 0, 1);
       t.base.shape = Schema.TOKEN_SHAPES.some(function (sh) { return sh.id === t.base.shape; }) ? t.base.shape : 'circle';
       // 旧工程里超出 1～5 格的尺寸保持原样，直到用户在面板里重新设置
       t.base.sizeCells = U.clamp(U.num(t.base.sizeCells, 1), 0.5, 20);

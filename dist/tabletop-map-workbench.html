@@ -336,7 +336,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.2.5 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.2.6 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -375,7 +375,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.2.5","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增“阵营”：每枚棋子归属一个阵营（内置“无 / 盟友 / 敌人 / 第三方”），在右侧面板切换；改阵营会重设棋子外形和边缘颜色，不改填充，可撤销。\n· 阵营设置弹窗可改阵营名称、新增阵营；内置阵营不能删除。新棋子默认“无”阵营（方形、灰边）。\n· 命中、伤害工具各新增目标过滤器：阵营下拉框加“反转”复选框，只对所选阵营生效或避开它。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”选项与数值框：勾选后填非负整数，对应伤害类型的正抗性先减该值（最低 0，不成负数），双属性取小，不接受负值；提示语精简后工具条保持单行。\n· 棋子右侧“数据”区九项本体抗性改为一行三个输入框（共三行）。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自九种可手动设置的附带抗性；与本体叠加，伤害依次扣护盾、装甲、生命值，池归零清附带抗性。数据表、右侧面板和画布同步支持。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡无关护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击展开可选“测量”或“指示”；再次选择子工具回到选择工具。\n· 去除棋子边缘的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的结果，选择 1～5 格方形范围；左键为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 数据表新增“回避”列，可手动修改，绑定 / 重设角色卡时自动读取；HP / MP / SP 与回避的算式计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值、单 / 双类型与 1～5 格范围；左键按抗性标出 -N / ZERO（双属性取小，完全免伤为 ZERO），不改数值，可手动处理扣血或清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定 / 重设角色卡时读取护甲、抗性与全抗（计入九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，便于查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需时展开。\n· “棋子与素材”改为素材库弹窗：侧栏只留快捷按钮与素材数，弹窗内可看缩略图、筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写常显；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.2.6","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 多选后可在右侧“选区”或右键菜单批量锁定 / 解锁，混合选区只处理需要改变的对象，可撤销。\n· 棋子新增填充透明度和边框透明度（0%～100%）；图片棋子随填充一起变透明，设置随工程保存。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增“阵营”：每枚棋子归属一个阵营（内置“无 / 盟友 / 敌人 / 第三方”），在右侧面板切换；改阵营会重设棋子外形和边缘颜色，不改填充，可撤销。\n· 阵营设置弹窗可改阵营名称、新增阵营；内置阵营不能删除。新棋子默认“无”阵营（方形、灰边）。\n· 命中、伤害工具各新增目标过滤器：阵营下拉框加“反转”复选框，只对所选阵营生效或避开它。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”选项与数值框：勾选后填非负整数，对应伤害类型的正抗性先减该值（最低 0，不成负数），双属性取小，不接受负值；提示语精简后工具条保持单行。\n· 棋子右侧“数据”区九项本体抗性改为一行三个输入框（共三行）。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自九种可手动设置的附带抗性；与本体叠加，伤害依次扣护盾、装甲、生命值，池归零清附带抗性。数据表、右侧面板和画布同步支持。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡无关护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击展开可选“测量”或“指示”；再次选择子工具回到选择工具。\n· 去除棋子边缘的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的结果，选择 1～5 格方形范围；左键为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 数据表新增“回避”列，可手动修改，绑定 / 重设角色卡时自动读取；HP / MP / SP 与回避的算式计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值、单 / 双类型与 1～5 格范围；左键按抗性标出 -N / ZERO（双属性取小，完全免伤为 ZERO），不改数值，可手动处理扣血或清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定 / 重设角色卡时读取护甲、抗性与全抗（计入九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，便于查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需时展开。\n· “棋子与素材”改为素材库弹窗：侧栏只留快捷按钮与素材数，弹窗内可看缩略图、筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写常显；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -1496,7 +1496,9 @@ Schema.newToken = function (o) {
     id: U.uid('tk'),
     base: {
       name: name, abbr: o.abbr || U.makeAbbr(name), assetId: o.assetId || null,
-      color: color, borderColor: o.borderColor || look.borderColor, shape: o.shape || look.shape,
+      color: color, borderColor: o.borderColor || look.borderColor,
+      fillOpacity: U.clamp(U.num(o.fillOpacity, 1), 0, 1), borderOpacity: U.clamp(U.num(o.borderOpacity, 1), 0, 1),
+      shape: o.shape || look.shape,
       x: U.num(o.x, 0), y: U.num(o.y, 0), sizeCells: U.clamp(U.num(o.sizeCells, 1), Schema.TOKEN_SIZE_MIN, Schema.TOKEN_SIZE_MAX),
       snap: Grid.normalizeSnap(o.snap, Grid.DEFAULT_TOKEN_SNAP), visible: true, locked: false, z: 0, note: ''
     },
@@ -1646,10 +1648,14 @@ Schema.normalize = function (p) {
       const hadResistance = Schema.RESISTANCE_TYPES.some(function (r) {
         return Object.prototype.hasOwnProperty.call(t.data || {}, r.field);
       });
-      t.base = Object.assign({ name: '棋子', abbr: '', assetId: null, color: Schema.TOKEN_COLORS[0], borderColor: null, shape: 'circle', x: 0, y: 0, sizeCells: 1, snap: Grid.DEFAULT_TOKEN_SNAP, visible: true, locked: false, z: 0, note: '' }, t.base);
+      t.base = Object.assign({ name: '棋子', abbr: '', assetId: null, color: Schema.TOKEN_COLORS[0], borderColor: null,
+        fillOpacity: 1, borderOpacity: 1, shape: 'circle', x: 0, y: 0, sizeCells: 1, snap: Grid.DEFAULT_TOKEN_SNAP, visible: true, locked: false, z: 0, note: '' }, t.base);
       t.base.name = String(t.base.name || '棋子');
       t.base.abbr = String(t.base.abbr || U.makeAbbr(t.base.name)).slice(0, 3);
       t.base.borderColor = /^#[0-9a-f]{6}$/i.test(t.base.borderColor) ? t.base.borderColor : Schema.defaultTokenEdge(t.base);
+      // 棋子样式透明度：缺失或非法按完全不透明，数值收敛到 0～1；不改旧棋子的默认外观。
+      t.base.fillOpacity = U.clamp(U.num(t.base.fillOpacity, 1), 0, 1);
+      t.base.borderOpacity = U.clamp(U.num(t.base.borderOpacity, 1), 0, 1);
       t.base.shape = Schema.TOKEN_SHAPES.some(function (sh) { return sh.id === t.base.shape; }) ? t.base.shape : 'circle';
       // 旧工程里超出 1～5 格的尺寸保持原样，直到用户在面板里重新设置
       t.base.sizeCells = U.clamp(U.num(t.base.sizeCells, 1), 0.5, 20);
@@ -3739,6 +3745,8 @@ function tokenInsideLayout(scene, t, r) {
 
 function drawTokenBody(scene, t) {
   const ctx = Render.ctx, b = t.base, r = App.tokenRadius(scene, t), px = 1 / Render.cam.scale;
+  const fillOpacity = U.clamp(U.num(b.fillOpacity, 1), 0, 1);
+  const borderOpacity = U.clamp(U.num(b.borderOpacity, 1), 0, 1);
   ctx.save();
   let drew = false;
   if (b.assetId) {
@@ -3749,6 +3757,7 @@ function drawTokenBody(scene, t) {
         const side = Math.min(asset.w, asset.h);
         ctx.save();
         tokenPath(ctx, b.x, b.y, r, b.shape); ctx.clip();
+        ctx.globalAlpha = fillOpacity;
         ctx.drawImage(e.img, (asset.w - side) / 2, (asset.h - side) / 2, side, side, b.x - r, b.y - r, r * 2, r * 2);
         ctx.restore();
         drew = true;
@@ -3757,7 +3766,10 @@ function drawTokenBody(scene, t) {
   }
   if (!drew) {
     tokenPath(ctx, b.x, b.y, r, b.shape);
+    ctx.save();
+    ctx.globalAlpha = fillOpacity;
     ctx.fillStyle = b.color; ctx.fill();
+    ctx.restore();
     // 纯色棋子的名字缩写始终绘制（不受显示比例、名称标签开关影响）；图片棋子不画缩写。
     const abbr = b.abbr || '';
     if (abbr) {
@@ -3772,9 +3784,12 @@ function drawTokenBody(scene, t) {
     }
   }
   // 只描设置的边缘颜色；不再先描一圈更宽的半透明黑边，避免边缘色内外各露出一层黑边。
+  ctx.save();
+  ctx.globalAlpha = borderOpacity;
   tokenPath(ctx, b.x, b.y, r, b.shape);
   ctx.lineWidth = Math.max(1.5 * px, r * 0.07);
   ctx.strokeStyle = b.borderColor || (drew ? '#ffffff' : U.shade(b.color, -0.35)); ctx.stroke();
+  ctx.restore();
   if (App.isDead(t)) {
     // 生命值突破死阈（死亡）：压暗并打叉，但不删除棋子。濒死（进入死阈但未死亡）不打叉，由血条下方的死阈条表示
     tokenPath(ctx, b.x, b.y, r, b.shape);
@@ -5947,6 +5962,33 @@ Actions.deleteSelection = function (refs) {
   return true;
 };
 
+// 多选批量锁定 / 解锁：只改当前选区中状态不同的对象，整批一条历史，无实际变化不写历史。
+Actions.setSelectionLocked = function (locked, refs) {
+  const scene = App.scene();
+  if (!scene) return { changed: 0 };
+  locked = !!locked;
+  refs = (refs || selectedRefs()).slice();
+  const tx = History.tx(locked ? '锁定所选对象' : '解锁所选对象');
+  let changed = 0;
+  refs.forEach(function (ref) {
+    if (!ref) return;
+    if (ref.type === 'token') {
+      const t = App.findToken(ref.id);
+      if (!t || !!t.base.locked === locked) return;
+      tx.set(['scene:' + scene.id, 'token:' + ref.id, 'base', 'locked'], locked);
+      changed++;
+    } else if (ref.type === 'shape') {
+      const s = App.findShape(ref.id);
+      if (!s || !!s.locked === locked) return;
+      tx.set(['scene:' + scene.id, 'shape:' + ref.id, 'locked'], locked);
+      changed++;
+    }
+  });
+  if (!changed || !tx.commit()) return { changed: 0 };
+  App.changed();
+  return { changed: changed };
+};
+
 // “创建副本”：立即在当前场景生成独立对象；与剪贴板的“复制”分开。
 Actions.createCopies = function (refs) {
   refs = (refs || selectedRefs()).slice();
@@ -7683,10 +7725,14 @@ function renderMultiSelection(selected) {
   if (tokens) parts.push('棋子 ' + tokens);
   if (areas) parts.push('形状 ' + areas);
   if (terrains) parts.push('地形 ' + terrains);
+  const lockedCount = selected.filter(function (x) { return App.itemLocked(x.type, x.item); }).length;
+  const unlockedCount = selected.length - lockedCount;
   const actions = [
     btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制所选对象到应用内剪贴板（Ctrl+C）'}),
     btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'把所选对象放入剪贴板并移除原对象（Ctrl+X）'}),
     btn('创建副本', function () { Actions.createCopies(); }, {cls:'small', title:'立即向右下创建一批独立副本（Ctrl+D）'}),
+    btn('锁定', function () { UI.setSelectionLocked(true); }, {cls:'small', disabled: unlockedCount === 0, title:'锁定选区内尚未锁定的对象（可撤销）'}),
+    btn('解锁', function () { UI.setSelectionLocked(false); }, {cls:'small', disabled: lockedCount === 0, title:'解除选区内已锁定对象的锁定（可撤销）'}),
     btn('删除', function () { Actions.deleteSelection(); }, {cls:'small danger', title:'删除所有所选对象（Delete，可撤销）'})
   ];
   if (Clipboard.hasData()) actions.push(btn('粘贴', function () { Clipboard.paste(); }, {cls:'small', title:'粘贴剪贴板中的对象（Ctrl+V）'}));
@@ -7700,6 +7746,16 @@ function renderMultiSelection(selected) {
       h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, '剪贴板只保留在当前工程和本次页面会话中，不写入工程文件。'))
   ];
 }
+
+// 多选批量锁定 / 解锁的界面入口：动作与历史都走 Actions，这里只负责提示。
+UI.setSelectionLocked = function (locked) {
+  const result = Actions.setSelectionLocked(locked);
+  if (!result.changed) {
+    UI.toast(locked ? '所选对象已全部锁定' : '选区内没有已锁定的对象');
+    return;
+  }
+  UI.toast((locked ? '已锁定 ' : '已解锁 ') + result.changed + ' 个对象（可撤销）');
+};
 
 function renderScenePanel(scene) {
   const p = App.project(), g = scene.grid, sid = scene.id;
@@ -7825,7 +7881,8 @@ function renderTokenPanel(scene, t) {
     h('div', {class:'muted small-text', style:{marginBottom:'6px'}}, '改阵营会重设外形和边缘颜色，不改填充颜色。'),
     row(labeled('填充颜色', colorInput(b.color, function (ev) { set('base', { color: ev.target.value }, '修改棋子填充颜色'); })),
         labeled('边缘颜色', colorInput(b.borderColor, function (ev) { set('base', { borderColor: ev.target.value }, '修改棋子边缘颜色'); }))),
-    h('div', {class:'muted small-text', style:{marginBottom:'6px'}}, asset ? ('图片：' + asset.name + '（填充颜色被图片覆盖）') : '纯色指示物（未设置图片）'),
+    row(tokenOpacityControl(id, b, 'fill', '填充透明度'), tokenOpacityControl(id, b, 'border', '边框透明度')),
+    h('div', {class:'muted small-text', style:{marginBottom:'6px'}}, asset ? ('图片：' + asset.name + '（图片随填充透明度显示，填充颜色保留）') : '纯色指示物（未设置图片）'),
     row(btn(asset ? '更换图片' : '设置图片', function () { App.state.ui.tokenImageTarget = id; $('file-token-image').click(); }, {cls:'small'}),
       asset ? btn('移除图片', function () { set('base', { assetId: null }, '移除棋子图片', { left: false }); }, {cls:'small'}) : null),
     row(labeled('吸附', selectInput(b.snap, Grid.TOKEN_SNAP_MODES, function (v) { set('base', { snap: v }, '修改吸附', { left: false }); }))),
@@ -7919,6 +7976,21 @@ function renderTokenPanel(scene, t) {
   });
   els.push(section('数据', null, dataRows));
   return els;
+}
+
+// 棋子填充 / 边框透明度：拖动时实时预览，提交后刷新控件；单位与形状一致，100% 为完全不透明。
+function tokenOpacityControl(id, b, kind, label) {
+  const field = kind === 'fill' ? 'fillOpacity' : 'borderOpacity';
+  const input = rangeInput(b[field], 0, 1, 0.05, function (v) {
+    rowLabel.setLabel(label + ' ' + Math.round(v * 100) + '%');
+    const patch = {};
+    patch[field] = v;
+    Actions.updateToken(id, 'base', patch, '修改棋子' + label, { left: false, right: false });
+  }, function () { UI.renderRight(); });
+  input.id = 'token-' + kind + '-opacity';
+  input.setAttribute('data-token-opacity', kind);
+  const rowLabel = labeled(label + ' ' + Math.round(b[field] * 100) + '%', input);
+  return rowLabel;
 }
 
 // 把九项抗性压缩成非零项摘要；全抗已在解析时计入各类型，这里只展示最终抗性。
@@ -8728,7 +8800,8 @@ UI.showMenu = function (x, y, items) {
   UI.hideMenu();
   const menu = h('div', {class:'ctx-menu'}, items.map(function (it) {
     if (it.sep) return h('div', {class:'ctx-sep'});
-    return h('button', {type:'button', class:'ctx-item' + (it.danger ? ' danger' : ''), onclick: function () { UI.hideMenu(); it.action(); }}, it.label);
+    return h('button', {type:'button', class:'ctx-item' + (it.danger ? ' danger' : ''), disabled: it.disabled,
+      onclick: it.disabled ? null : function () { UI.hideMenu(); it.action(); }}, it.label);
   }));
   $('menu-root').appendChild(menu);
   const w = menu.offsetWidth, hgt = menu.offsetHeight;
@@ -8739,10 +8812,15 @@ UI.hideMenu = function () { $('menu-root').replaceChildren(); };
 
 function selectionMenuItems() {
   const n = App.state.selected.length;
+  const selected = App.selectedItems();
+  const locked = selected.filter(function (x) { return App.itemLocked(x.type, x.item); }).length;
   const items = [
     {label:'创建副本', action: function () { Actions.createCopies(); }},
     {label:'复制', action: function () { Clipboard.copySelection(); }},
     {label:'剪切', action: function () { Clipboard.cutSelection(); }},
+    {sep: true},
+    {label:'锁定', disabled: locked === selected.length, action: function () { UI.setSelectionLocked(true); }},
+    {label:'解锁', disabled: locked === 0, action: function () { UI.setSelectionLocked(false); }},
     {sep: true},
     {label:'删除所选对象（' + n + '）', danger: true, action: function () { Actions.deleteSelection(); }}
   ];
