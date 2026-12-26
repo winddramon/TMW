@@ -112,8 +112,8 @@ let browser = null;
       effective: S.effectiveResistances(b)
     };
   });
-  check(boot.version === '1.3.0' && boot.button.includes('1.3.0') && boot.schemaVersion === 2,
-    '应用版本更新为 1.3.0；只是棋子字段扩展，工程数据版本仍为 2');
+  check(boot.version === '1.3.1' && boot.button.includes('1.3.1') && boot.schemaVersion === 2,
+    '应用版本更新为 1.3.1；只是工具临时参数扩展，工程数据版本仍为 2');
   check(JSON.stringify(boot.pools) === JSON.stringify([
     { id: 'shield', label: '护盾', field: 'shieldCurrent', resField: 'shieldResistances' },
     { id: 'armor', label: '装甲', field: 'armorCurrent', resField: 'armorResistances' }

@@ -98,7 +98,7 @@ let browser = null;
       fresh: S.newToken({}), hitDef: { label: A.Tools.defs.hit.label, cursor: A.Tools.defs.hit.cursor }
     };
   });
-  check(boot.version === '1.3.0' && boot.button.includes('1.3.0') && boot.button.includes('更新履历'), '版本号更新为 1.3.0，顶栏版本按钮同步显示');
+  check(boot.version === '1.3.1' && boot.button.includes('1.3.1') && boot.button.includes('更新履历'), '版本号更新为 1.3.1，顶栏版本按钮同步显示');
   check(boot.tools.map(t => t.text).join('|') === '选择|移动|形状|地形|迷雾|指示|命中|伤害' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage' && boot.hitDef.label === '命中' && boot.hitDef.cursor === 'crosshair',
     '“命中”仍紧接在“指示”子菜单入口之后，“伤害”排在命中之后：' + boot.tools.map(t => t.text).join('、'));
   check(boot.fields.join('|') === 'name|initiative|hpCurrent|hpMax|shieldCurrent|armorCurrent|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status'
@@ -114,7 +114,8 @@ let browser = null;
     rangeOptions: Array.from(document.querySelectorAll('#hit-range option')).map(o => o.value + ':' + o.textContent),
     filter: (function () {
       const s = document.getElementById('hit-faction'), c = document.getElementById('hit-faction-invert');
-      return s && c ? { options: Array.from(s.querySelectorAll('option')).map(o => o.value + ':' + o.textContent), value: s.value, checked: c.checked } : null;
+      return s && c ? { label: s.previousElementSibling ? s.previousElementSibling.textContent : '',
+        options: Array.from(s.querySelectorAll('option')).map(o => o.value + ':' + o.textContent), value: s.value, checked: c.checked } : null;
     })(),
     buttons: Array.from(document.querySelectorAll('#tool-options button')).map(b => b.textContent),
     optionsTop: document.getElementById('tool-options').getBoundingClientRect().top, topbarBottom: document.getElementById('topbar').getBoundingClientRect().bottom
@@ -125,9 +126,9 @@ let browser = null;
     '命中范围为 1～5 格的选项，默认 1 格');
   check(hitDefault.buttons.includes('清除命中标记') && hitDefault.buttons.includes('退出命中工具') && hitDefault.optionsTop >= hitDefault.topbarBottom - 1,
     '第二行提供清除标记与退出工具，工具选项条位于顶栏下方');
-  check(hitDefault.filter && hitDefault.filter.value === '' && hitDefault.filter.checked === false
+  check(hitDefault.filter && hitDefault.filter.label === '目标阵营' && hitDefault.filter.value === '' && hitDefault.filter.checked === false
     && hitDefault.filter.options.join('|') === ':全部阵营|fac_none:无|fac_ally:盟友|fac_enemy:敌人|fac_third:第三方',
-    '命中工具条新增阵营目标过滤器：阵营下拉框默认“全部阵营”（不过滤）并列出四个内置阵营，“反转”复选框默认不勾选');
+    '命中工具条的“目标阵营”下拉框默认“全部阵营”（不过滤）并列出四个内置阵营，“反转”复选框默认不勾选');
   const tableLayout = await ev(() => {
     const A = __tmw, body = document.getElementById('bottom-body'), table = body.querySelector('table.data');
     const heads = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent);

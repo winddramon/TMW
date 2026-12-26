@@ -131,12 +131,38 @@ UI.renderToolbar = function () {
 };
 
 UI._optTool = null;
-UI._optFactionSig = null;
-// 命中 / 伤害工具条里的阵营下拉要跟着工程里的阵营表走：阵营新增、改名或被撤销后，即使工具没切换也重画一次。
+UI._optSig = null;
+// 命中 / 伤害工具条里的阵营与发起者下拉要跟着当前阵营表和当前场景的棋子走：
+// 阵营或棋子新增、改名、删除，或者切换场景后，即使工具没切换也重画一次。
 function factionSignature() {
   return Schema.factionList(App.project()).map(function (f) { return f.id + '\u0001' + f.name; }).join('\u0002');
 }
-// 阵营目标过滤器：阵营下拉框 + “反转”复选框。选项来自工程级阵营表，第一项“全部阵营”表示不过滤；
+function toolOptionsSignature(id) {
+  if (id !== 'hit' && id !== 'damage') return '';
+  const scene = App.scene();
+  const tokenSig = scene ? scene.tokens.map(function (t) { return t.id + '\u0001' + (t.base.name || ''); }).join('\u0002') : '';
+  return factionSignature() + '\u0003' + (scene ? scene.id : '') + '\u0003' + tokenSig;
+}
+// 发起者只是本次工具会话的标识：选项是当前场景的全部棋子（含隐藏、死亡与地图范围外），
+// 不按阵营 / 过滤条件筛除；第一项“不指定”为空字符串。失效的选择在重画时清回“不指定”。
+function initiatorGroup(prefix) {
+  const ui = App.state.ui, key = prefix + 'Initiator';
+  const tokens = App.scene() ? App.scene().tokens : [];
+  if (ui[key] && !tokens.some(function (t) { return t.id === ui[key]; })) ui[key] = '';
+  const counts = new Map(), seen = new Map();
+  tokens.forEach(function (t) { const name = t.base.name || '未命名棋子'; counts.set(name, (counts.get(name) || 0) + 1); });
+  const options = [{ id: '', label: '不指定' }].concat(tokens.map(function (t) {
+    const name = t.base.name || '未命名棋子';
+    let label = name;
+    if (counts.get(name) > 1) { const n = (seen.get(name) || 0) + 1; seen.set(name, n); label += '（' + n + '）'; }
+    return { id: t.id, label: label };
+  }));
+  const select = selectInput(ui[key] || '', options, function (v) { ui[key] = v; });
+  select.id = prefix + '-initiator'; select.setAttribute('aria-label', '发起者');
+  return h('label', {class:'hit-option initiator-group', for: select.id,
+    title:'仅作本次工具会话的发起者标识；不参与判定，不写入标记、历史或工程'}, h('span', null, '发起者'), select);
+}
+// 阵营目标过滤器：“目标阵营”下拉框 + “反转”复选框。选项来自工程级阵营表，第一项“全部阵营”表示不过滤；
 // 不勾选反转时只对所选阵营生效，勾选后避开所选阵营。只是工具临时参数，不写工程、历史和剪贴板。
 function factionFilterGroup(prefix) {
   const ui = App.state.ui;
@@ -149,17 +175,17 @@ function factionFilterGroup(prefix) {
   const invert = h('input', {type:'checkbox', id: prefix + '-faction-invert', checked: !!ui[prefix + 'FactionInvert'],
     onchange: function (ev) { ui[prefix + 'FactionInvert'] = ev.target.checked; }});
   return h('span', {class:'faction-filter-group'},
-    h('label', {class:'hit-option', for: select.id}, h('span', null, '阵营'), select),
+    h('label', {class:'hit-option', for: select.id}, h('span', null, '目标阵营'), select),
     h('label', {class:'hit-option', for: invert.id, title:'不勾选：只对所选阵营生效；勾选：避开所选阵营'}, invert, h('span', null, '反转')));
 }
 UI.renderToolOptions = function (force) {
   const box = $('tool-options'), id = Tools.currentId, tool = Tools.current();
-  const sig = id === 'hit' || id === 'damage' ? factionSignature() : '';
-  if (!tool || (!force && UI._optTool === id && UI._optFactionSig === sig)) return;
-  UI._optTool = id; UI._optFactionSig = sig;
+  const sig = toolOptionsSignature(id);
+  if (!tool || (!force && UI._optTool === id && UI._optSig === sig)) return;
+  UI._optTool = id; UI._optSig = sig;
   const ui = App.state.ui;
   const kids = [];
-  if (id !== 'damage') kids.push(h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')));
+  if (id !== 'hit' && id !== 'damage') kids.push(h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')));
   if (id === 'select') {
     kids.push(h('span', {class:'muted'}, '框选类型：'));
     [['token', '棋子'], ['area', '形状'], ['terrain', '地形']].forEach(function (entry) {
@@ -207,11 +233,18 @@ UI.renderToolOptions = function (force) {
       onchange: function (ev) { ui.hitRange = U.clamp(Math.round(Number(ev.target.value) || 1), 1, 5); Render.requestDraw(); }},
       [1, 2, 3, 4, 5].map(function (n) { return h('option', {value:String(n)}, n + ' 格'); }));
     hitRange.value = String(ui.hitRange);
+    // 命中工具条与伤害工具条一样固定两行：第一行是提示语与判定参数，第二行是阵营过滤器与操作按钮。
     kids.push(
-      h('label', {class:'hit-option', for:'hit-value'}, h('span', null, '命中值'), hitValue),
-      h('label', {class:'hit-option', for:'hit-range'}, h('span', null, '命中范围'), hitRange),
-      factionFilterGroup('hit'),
-      btn('清除命中标记', function () { UI.clearHitMarks(); }, {id:'btn-clear-hit-marks', cls:'small', title:'清除当前场景全部棋子的 HIT! / MISS 标记（可撤销；不修改任何数值）'})
+      h('div', {class:'tool-options-row'},
+        h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')),
+        initiatorGroup('hit'),
+        h('label', {class:'hit-option', for:'hit-value'}, h('span', null, '命中值'), hitValue),
+        h('label', {class:'hit-option', for:'hit-range'}, h('span', null, '命中范围'), hitRange)),
+      h('div', {class:'tool-options-row'},
+        factionFilterGroup('hit'),
+        btn('清除命中标记', function () { UI.clearHitMarks(); }, {id:'btn-clear-hit-marks', cls:'small', title:'清除当前场景全部棋子的 HIT! / MISS 标记（可撤销；不修改任何数值）'}),
+        h('span', {class:'spacer'}),
+        btn('退出命中工具', function () { Tools.set('select'); }, {cls:'small'}))
     );
   } else if (id === 'damage') {
     const damageValue = h('input', {type:'number', id:'damage-value', class:'damage-value', min:'0', step:'1', value: ui.damageValue === null ? '' : ui.damageValue,
@@ -242,6 +275,7 @@ UI.renderToolOptions = function (force) {
     kids.push(
       h('div', {class:'tool-options-row'},
         h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')),
+        initiatorGroup('damage'),
         h('label', {class:'hit-option', for:'damage-value'}, h('span', null, '伤害值'), damageValue),
         h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
         h('label', {class:'hit-option', for:'damage-type2'}, h('span', null, '第二类型'), damageType2),
@@ -258,8 +292,8 @@ UI.renderToolOptions = function (force) {
         btn('退出伤害工具', function () { Tools.set('select'); }, {cls:'small'}))
     );
   }
-  if (id !== 'select' && id !== 'damage') kids.push(h('span', {class:'spacer'}), btn('退出' + tool.label + '工具', function () { Tools.set('select'); }, {cls:'small'}));
-  box.classList.toggle('two-rows', id === 'damage');
+  if (id !== 'select' && id !== 'hit' && id !== 'damage') kids.push(h('span', {class:'spacer'}), btn('退出' + tool.label + '工具', function () { Tools.set('select'); }, {cls:'small'}));
+  box.classList.toggle('two-rows', id === 'hit' || id === 'damage');
   box.replaceChildren.apply(box, kids);
 };
 
@@ -310,6 +344,19 @@ UI.closeToolMenu = function () {
   UI.toolMenu.open = null;
   $('tool-menu-root').replaceChildren();
   UI.syncToolMenuButtons();
+};
+
+// 单选棋子右键的“发起命中 / 发起伤害”：只切换工具并填写发起者，不掷骰、不判定、不写历史。
+// 从其他工具进入时沿用正常的 enter 复位；已经在该工具里时只更换发起者，保留已填的其他参数。
+UI.startFromToken = function (toolId, tokenId) {
+  if (toolId !== 'hit' && toolId !== 'damage') return false;
+  if (!App.findToken(tokenId)) return false;
+  if (Tools.currentId !== toolId) Tools.set(toolId);
+  if (Tools.currentId !== toolId || !App.findToken(tokenId)) return false;
+  App.state.ui[toolId + 'Initiator'] = tokenId;
+  UI.renderToolOptions(true);
+  Render.requestDraw();
+  return true;
 };
 
 UI.judgeHit = function (square) {
@@ -1998,6 +2045,9 @@ UI.buildMenu = function (hit) {
       {label:'创建副本', action: function () { Actions.duplicateToken(t.id); }},
       {label:'复制', action: function () { Clipboard.copySelection(); }},
       {label:'剪切', action: function () { Clipboard.cutSelection(); }},
+      {sep: true},
+      {label:'发起命中', action: function () { UI.startFromToken('hit', t.id); }},
+      {label:'发起伤害', action: function () { UI.startFromToken('damage', t.id); }},
       {sep: true},
       {label: t.base.locked ? '解除锁定' : '锁定棋子', action: function () { Actions.updateToken(t.id, 'base', {locked: !t.base.locked}, t.base.locked ? '解除锁定' : '锁定棋子'); }},
       {label: t.base.visible ? '隐藏棋子' : '显示棋子', action: function () { Actions.updateToken(t.id, 'base', {visible: !t.base.visible}, t.base.visible ? '隐藏棋子' : '显示棋子'); }},

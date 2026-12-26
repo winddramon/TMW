@@ -126,7 +126,7 @@ let browser = null;
       fields: S.FIELDS.map(f => f.id).join('|')
     };
   });
-  check(boot.version === '1.3.0' && boot.schemaVersion === 2, '应用版本 1.3.0；阵营是向后兼容的新增数据，工程数据版本仍为 2');
+  check(boot.version === '1.3.1' && boot.schemaVersion === 2, '应用版本 1.3.1；阵营是向后兼容的新增数据，工程数据版本仍为 2');
   check(boot.defaultId === 'fac_none' && boot.nameMax === 20
     && boot.builtins.join('|') === 'fac_none:无:square:#7f8c8d|fac_ally:盟友:circle:#3498db|fac_enemy:敌人:cut:#e74c3c|fac_third:第三方:cut:#f1c40f',
     '内置四个阵营：无（方形灰边）、盟友（圆形蓝边）、敌人（切角方形红边）、第三方（切角方形黄边）');

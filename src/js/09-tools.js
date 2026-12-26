@@ -354,13 +354,13 @@ Tools.register({
 });
 
 // 命中判定：仅填写 / 选择临时工具参数，左键点击地图时标记范围内的棋子。
-// 重选工具时命中值恢复为空、范围恢复为 1；不写工程、历史和剪贴板。
+// 重选工具时命中值恢复为空、范围恢复为 1、发起者恢复为“不指定”；不写工程、历史和剪贴板。
 Tools.register({
   id: 'hit', label: '命中', cursor: 'crosshair',
   hint: '填写 d20＋加值后的命中值并选择方形范围；左键点击地图只重新判定范围内的棋子，不修改数值。',
   enter: function () {
     const ui = App.state.ui;
-    ui.hitValue = null; ui.hitRange = 1;
+    ui.hitValue = null; ui.hitRange = 1; ui.hitInitiator = '';
     ui.hitFaction = ''; ui.hitFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };
   },
@@ -402,6 +402,7 @@ Tools.register({
   enter: function () {
     const ui = App.state.ui;
     ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
+    ui.damageInitiator = '';
     ui.damageIgnore = false; ui.damageIgnoreValue = null;
     ui.damageFaction = ''; ui.damageFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };

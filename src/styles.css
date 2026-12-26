@@ -55,10 +55,12 @@ button { cursor: pointer; }
 #tool-options #damage-type, #tool-options #damage-type2 { width: 112px; }
 #tool-options .damage-ignore-group { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 #tool-options #damage-ignore-value { width: 58px; }
-/* 命中 / 伤害工具的阵营目标过滤器：下拉框和“反转”复选框是一个整体，不在两者之间换行 */
+/* 命中 / 伤害工具的发起者与阵营目标过滤器：下拉框和相关控件各自成组，不拆开换行 */
+#tool-options .initiator-group { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#tool-options #hit-initiator, #tool-options #damage-initiator { width: 128px; }
 #tool-options .faction-filter-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 #tool-options #hit-faction, #tool-options #damage-faction { width: 96px; }
-/* 伤害工具条固定两行：第一行是判定参数，第二行是阵营过滤器、忽视抗性与操作按钮 */
+/* 命中 / 伤害工具条固定两行：第一行是提示语与判定参数，第二行是阵营过滤器、操作按钮等 */
 #tool-options.two-rows { flex-direction: column; align-items: stretch; gap: 4px; }
 #tool-options .tool-options-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 26px; }
 

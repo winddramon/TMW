@@ -15,6 +15,7 @@
     "test:damage": "node tests/damage.js",
     "test:pools": "node tests/pools.js",
     "test:faction": "node tests/faction.js",
+    "test:initiator": "node tests/initiator.js",
     "test:render": "node tests/run-selective.mjs --all --render"
   },
   "devDependencies": {
