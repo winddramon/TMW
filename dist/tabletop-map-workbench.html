@@ -66,6 +66,11 @@ button { cursor: pointer; }
 #tool-options #hit-initiator, #tool-options #damage-initiator { width: 128px; }
 #tool-options .faction-filter-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 #tool-options #hit-faction, #tool-options #damage-faction { width: 96px; }
+/* 双阶段伤害倍率：两个倍率可同时存在，带小数时在组内显示共用的取整方式 */
+#tool-options .damage-scale-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#tool-options #damage-attack-multiplier, #tool-options #damage-defense-multiplier { width: 100px; }
+#tool-options .damage-multiplier-custom { width: 64px; }
+#tool-options #damage-rounding { width: 88px; }
 /* 命中 / 伤害工具条固定两行：第一行是提示语与判定参数，第二行是阵营过滤器、操作按钮等 */
 #tool-options.two-rows { flex-direction: column; align-items: stretch; gap: 4px; }
 #tool-options .tool-options-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 26px; }
@@ -350,7 +355,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.3.1 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.3.2 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -389,7 +394,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.3.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”下拉框：列出当前场景全部棋子（含隐藏、死亡与地图范围外的棋子），默认“不指定”；阵营过滤提示改为“目标阵营”。\n· 单选棋子右键菜单新增“发起命中”“发起伤害”，点击后切换到对应工具并自动填写发起者；多选右键不提供这两个命令，操作不写历史。\n· 发起者仅作当前工具会话内的标识，不参与判定或结算，也不保存到工程；重新进入工具或刷新页面后复位。\n· 命中工具条改为两行布局，与伤害工具条一致。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增“队列”：第一段伤害仍在判定时算好抗性并冻结，之后判定的伤害只存原始值入队（每枚棋子最多 10 条），画布显示如 -10 &2。\n· “处理伤害”先扣首条，再按当时抗性逐条结算队列；新增“处理明细”查看逐条结算过程与当前待处理（只读），伤害工具条改为两行。\n· 创建副本、复制粘贴、复制场景不再带待结算的伤害；剪切后粘贴保留。\n· 修复：棋子设为“不吸附”时创建副本，副本坐标会变成无效值。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 多选后可在右侧“选区”或右键菜单批量锁定 / 解锁，混合选区只处理需要改变的对象，可撤销。\n· 棋子新增填充透明度和边框透明度（0%～100%）；图片棋子随填充一起变透明，设置随工程保存。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增“阵营”：每枚棋子归属一个阵营（内置“无 / 盟友 / 敌人 / 第三方”），在右侧面板切换；改阵营会重设棋子外形和边缘颜色，不改填充，可撤销。\n· 阵营设置弹窗可改阵营名称、新增阵营；内置阵营不能删除。新棋子默认“无”阵营（方形、灰边）。\n· 命中、伤害工具各新增目标过滤器：阵营下拉框加“反转”复选框，只对所选阵营生效或避开它。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”选项与数值框：勾选后填非负整数，对应伤害类型的正抗性先减该值（最低 0，不成负数），双属性取小，不接受负值；提示语精简后工具条保持单行。\n· 棋子右侧“数据”区九项本体抗性改为一行三个输入框（共三行）。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自九种可手动设置的附带抗性；与本体叠加，伤害依次扣护盾、装甲、生命值，池归零清附带抗性。数据表、右侧面板和画布同步支持。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡无关护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击展开可选“测量”或“指示”；再次选择子工具回到选择工具。\n· 去除棋子边缘的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的结果，选择 1～5 格方形范围；左键为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 数据表新增“回避”列，可手动修改，绑定 / 重设角色卡时自动读取；HP / MP / SP 与回避的算式计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值、单 / 双类型与 1～5 格范围；左键按抗性标出 -N / ZERO（双属性取小，完全免伤为 ZERO），不改数值，可手动处理扣血或清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定 / 重设角色卡时读取护甲、抗性与全抗（计入九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，便于查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需时展开。\n· “棋子与素材”改为素材库弹窗：侧栏只留快捷按钮与素材数，弹窗内可看缩略图、筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写常显；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.3.2","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击倍率（抗性前）与防御倍率（抗性后），可单独或同时生效；预设 ×0.5 / ×1 / ×2 / ×10，可自定义最多两位小数。\n· 默认向下取整、可切换向上，每乘出小数取整一次；倍率只随本次工具会话和未结算伤害保留，已入队伤害按提交时倍率结算。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”下拉框：列出当前场景全部棋子（含隐藏、死亡与地图范围外的棋子），默认“不指定”；阵营过滤提示改为“目标阵营”。\n· 单选棋子右键菜单新增“发起命中”“发起伤害”，点击后切换到对应工具并自动填写发起者；多选右键不提供这两个命令，操作不写历史。\n· 发起者仅作当前工具会话内的标识，不参与判定或结算，也不保存到工程；重新进入工具或刷新页面后复位。\n· 命中工具条改为两行布局，与伤害工具条一致。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增“队列”：第一段伤害仍在判定时算好抗性并冻结，之后判定的伤害只存原始值入队（每枚棋子最多 10 条），画布显示如 -10 &2。\n· “处理伤害”先扣首条，再按当时抗性逐条结算队列；新增“处理明细”查看逐条结算过程与当前待处理（只读），伤害工具条改为两行。\n· 创建副本、复制粘贴、复制场景不再带待结算的伤害；剪切后粘贴保留。\n· 修复：棋子设为“不吸附”时创建副本，副本坐标会变成无效值。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 多选后可在右侧“选区”或右键菜单批量锁定 / 解锁，混合选区只处理需要改变的对象，可撤销。\n· 棋子新增填充透明度和边框透明度（0%～100%）；图片棋子随填充一起变透明，设置随工程保存。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增“阵营”：每枚棋子归属一个阵营（内置“无 / 盟友 / 敌人 / 第三方”），在右侧面板切换；改阵营会重设棋子外形和边缘颜色，不改填充，可撤销。\n· 阵营设置弹窗可改阵营名称、新增阵营；内置阵营不能删除。新棋子默认“无”阵营（方形、灰边）。\n· 命中、伤害工具各新增目标过滤器：阵营下拉框加“反转”复选框，只对所选阵营生效或避开它。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”选项与数值框：勾选后填非负整数，对应伤害类型的正抗性先减该值（最低 0，不成负数），双属性取小，不接受负值；提示语精简后工具条保持单行。\n· 棋子右侧“数据”区九项本体抗性改为一行三个输入框（共三行）。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自九种可手动设置的附带抗性；与本体叠加，伤害依次扣护盾、装甲、生命值，池归零清附带抗性。数据表、右侧面板和画布同步支持。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡无关护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击展开可选“测量”或“指示”；再次选择子工具回到选择工具。\n· 去除棋子边缘的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的结果，选择 1～5 格方形范围；左键为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 数据表新增“回避”列，可手动修改，绑定 / 重设角色卡时自动读取；HP / MP / SP 与回避的算式计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值、单 / 双类型与 1～5 格范围；左键按抗性标出 -N / ZERO（双属性取小，完全免伤为 ZERO），不改数值，可手动处理扣血或清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定 / 重设角色卡时读取护甲、抗性与全抗（计入九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，便于查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需时展开。\n· “棋子与素材”改为素材库弹窗：侧栏只留快捷按钮与素材数，弹窗内可看缩略图、筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写常显；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -927,12 +932,78 @@ Schema.resistanceAfterIgnore = function (resistance, ignoreResistance) {
   return Math.max(0, base - ignore);
 };
 
-// ---------- 伤害队列（v1.3.0） ----------
+// ---------- 伤害倍率（v1.3.2） ----------
+// 倍率是正数、最多两位小数，按百分之一为单位的整数校验和保存，避免浮点误差。
+// 一次伤害可以同时有攻击倍率（抗性前）和防御倍率（抗性后）；两者都只乘伤害值，不乘抗性或护盾 / 装甲余额。
+// 小数每次乘法后取整：floor 向下、ceil 向上。倍率本身只留在伤害工具会话和未结算的队列快照里，不是棋子的常驻属性。
+Schema.DAMAGE_MULTIPLIER_DEFAULT_HUNDREDTHS = 100;
+Schema.DAMAGE_ROUNDING_DEFAULT = 'floor';
+Schema.damageMultiplierHundredths = function (value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
+  const scaled = value * 100;
+  const hundredths = Math.round(scaled);
+  if (!Number.isSafeInteger(hundredths) || hundredths <= 0) return null;
+  if (Math.abs(scaled - hundredths) > 1e-7 * Math.max(1, Math.abs(scaled))) return null;
+  return hundredths;
+};
+// 伤害加成参数归一化：省略整个 scale 视为 ×1 / ×1 / 向下（兼容旧调用）；
+// 但对象里显式传入的 null、0、负数、超过两位小数等非法值必须拒绝，不能悄悄回退成 ×1。
+// 返回 { attackHundredths, defenseHundredths, rounding }；非法返回 null。
+Schema.normalizeDamageScale = function (scale) {
+  if (scale === undefined || scale === null) {
+    return { attackHundredths: 100, defenseHundredths: 100, rounding: 'floor' };
+  }
+  if (!scale || typeof scale !== 'object' || Array.isArray(scale)) return null;
+  const attack = scale.attack === undefined ? 1 : scale.attack;
+  const defense = scale.defense === undefined ? 1 : scale.defense;
+  const rounding = scale.rounding === undefined ? 'floor' : scale.rounding;
+  if (rounding !== 'floor' && rounding !== 'ceil') return null;
+  const attackHundredths = Schema.damageMultiplierHundredths(attack);
+  const defenseHundredths = Schema.damageMultiplierHundredths(defense);
+  if (attackHundredths === null || defenseHundredths === null) return null;
+  return { attackHundredths: attackHundredths, defenseHundredths: defenseHundredths, rounding: rounding };
+};
+// 整数伤害乘以用百分数表示的倍率，并按固定方向取整；结果不是安全整数时返回 null。
+// 使用 BigInt 完成整数乘除，避免 0.29 × 100 之类的二进制浮点误差导致向下 / 向上取整差 1。
+Schema.scaleDamageAmount = function (amount, hundredths, rounding) {
+  if (!Number.isSafeInteger(amount) || amount < 0 || !Number.isSafeInteger(hundredths) || hundredths <= 0) return null;
+  if (rounding === undefined || rounding === null) rounding = 'floor';
+  if (rounding !== 'floor' && rounding !== 'ceil') return null;
+  const product = BigInt(amount) * BigInt(hundredths);
+  const rounded = rounding === 'ceil' ? (product + 99n) / 100n : product / 100n;
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(rounded);
+};
+// 对一枚棋子按既定顺序算出一次伤害的完整结果：
+// 攻击倍率 → 取整 → 有效抗性（含忽视）→ 下限 0 → 防御倍率 → 取整。
+Schema.damageWithScale = function (token, damageValue, damageTypes, ignoreResistance, scale) {
+  if (!scale) return null;
+  const attackDamage = Schema.scaleDamageAmount(damageValue, scale.attackHundredths, scale.rounding);
+  if (attackDamage === null) return null;
+  const resist = Schema.damageResistance(token, damageTypes, ignoreResistance);
+  const afterResistance = Math.max(0, attackDamage - resist);
+  const net = Schema.scaleDamageAmount(afterResistance, scale.defenseHundredths, scale.rounding);
+  if (net === null) return null;
+  return { attackDamage: attackDamage, resist: resist, afterResistance: afterResistance, net: net };
+};
+// 队列项里只把非默认倍率 / 取整保存为可选字段，旧版 { value, types, ignore } 保持原样可读。
+Schema.damageQueueEntryScale = function (entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+  return Schema.normalizeDamageScale({
+    attack: entry.attackMultiplier === undefined ? 1 : entry.attackMultiplier,
+    defense: entry.defenseMultiplier === undefined ? 1 : entry.defenseMultiplier,
+    rounding: entry.rounding === undefined ? 'floor' : entry.rounding
+  });
+};
+
+// ---------- 伤害队列（v1.3.0；v1.3.2 加入倍率快照） ----------
 // 首条伤害沿用 data.damageMark：点击判定时就按当时抗性算好净值并冻结，处理时不再应用抗性。
 // 之后的伤害不覆盖首条，而是把“原始伤害值 + 伤害类型 + 本次忽视抗性”追加进 data.damageQueue，
 // 抗性留到“处理伤害”时逐条重算：前一条结算后池余额与附带抗性可能已经变化。
+// v1.3.2 起队列项还带上本次提交时的非默认攻击 / 防御倍率与取整方式，处理前改工具条参数不影响已入队伤害。
 Schema.DAMAGE_QUEUE_MAX = 10;
-// 一条队列项归一化为 { value, types, ignore }；任一项非法则整条丢弃（返回 null）。
+// 一条队列项归一化为 { value, types, ignore }，倍率非默认时再带
+// attackMultiplier / defenseMultiplier / rounding；任一项非法则整条丢弃（返回 null）。
 Schema.normalizeDamageQueueEntry = function (v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   if (!Number.isSafeInteger(v.value) || v.value < 0) return null;
@@ -940,7 +1011,16 @@ Schema.normalizeDamageQueueEntry = function (v) {
   if (types.length < 1 || types.length > 2 || new Set(types).size !== types.length) return null;
   const ignore = v.ignore === undefined || v.ignore === null ? 0 : v.ignore;
   if (!Number.isSafeInteger(ignore) || ignore < 0) return null;
-  return { value: v.value, types: types, ignore: ignore };
+  const scale = Schema.damageQueueEntryScale(v);
+  if (!scale) return null;
+  const out = { value: v.value, types: types, ignore: ignore };
+  const attack = v.attackMultiplier === undefined ? 100 : scale.attackHundredths;
+  const defense = v.defenseMultiplier === undefined ? 100 : scale.defenseHundredths;
+  if (attack !== 100) out.attackMultiplier = attack / 100;
+  if (defense !== 100) out.defenseMultiplier = defense / 100;
+  // 只有带小数的倍率才有取整动作；两侧都是整数倍率时丢弃无意义的取整标记，保持旧队列形状。
+  if (scale.rounding !== 'floor' && (attack % 100 !== 0 || defense % 100 !== 0)) out.rounding = scale.rounding;
+  return out;
 };
 // 队列归一化：丢弃非法项；超过上限时只保留最早的 DAMAGE_QUEUE_MAX 条（数组顺序就是结算顺序）。
 Schema.normalizeDamageQueue = function (v) {
@@ -4780,7 +4860,8 @@ Tools.register({
 
 // 伤害判定：输入减免前的伤害值，选择一种或两种不同的伤害类型与方形范围。
 // 与命中判定一样，浮动预览和判定参数只存在界面状态。点击时：没有首条的棋子按当前有效抗性算出净值写进 damageMark（冻结），
-// 已有首条的棋子把原始值、类型与本次忽视抗性追加进 damageQueue（结算时才算抗性）。
+// 已有首条的棋子把原始值、类型、本次忽视抗性以及倍率快照追加进 damageQueue（结算时才算抗性）。
+// 攻击倍率在抗性前、防御倍率在抗性后，两侧可以同时生效；自定义与取整方式都只存在本次工具会话。
 // 有效抗性包含本体与余额为正的护盾 / 装甲附带抗性；这里只写标记或入队，护盾、装甲和生命值等到“处理伤害”才变化。
 Tools.register({
   id: 'damage', label: '伤害', cursor: 'crosshair',
@@ -4788,6 +4869,9 @@ Tools.register({
   enter: function () {
     const ui = App.state.ui;
     ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
+    ui.damageAttackPreset = '1'; ui.damageAttackMultiplier = 1;
+    ui.damageDefensePreset = '1'; ui.damageDefenseMultiplier = 1;
+    ui.damageRounding = 'floor';
     ui.damageInitiator = '';
     ui.damageIgnore = false; ui.damageIgnoreValue = null;
     ui.damageFaction = ''; ui.damageFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
@@ -5773,6 +5857,7 @@ Actions.clearHitMarks = function () {
 // 两者共用 Schema.netDamage 这一条公式，只是读取抗性的时机不同。
 // 可选的第 4 个参数“忽视抗性”只在这条公式后把每种类型的正抗性减去该非负整数（下限 0，负抗性原样保留）。
 // 可选的第 5 个参数是阵营目标过滤器 { factionId, invert }，规则与命中判定相同。
+// 可选的第 6 个参数是伤害倍率 { attack, defense, rounding }：攻击倍率在抗性前、防御倍率在抗性后，均只乘伤害值。
 
 // 判定参数校验：返回错误原因或 null。整次点击要么全部写入，要么什么都不写。
 function damageParamError(damageValue, damageTypes, ignoreResistance) {
@@ -5790,6 +5875,15 @@ function damageTypesOf(damageTypes) {
 }
 function damageIgnoreOf(ignoreResistance) {
   return ignoreResistance === undefined || ignoreResistance === null ? 0 : ignoreResistance;
+}
+function damageScaleError(scale) {
+  if (scale === undefined || scale === null) return null;
+  if (!scale || typeof scale !== 'object' || Array.isArray(scale)) return 'invalid-scale';
+  if (Schema.damageMultiplierHundredths(scale.attack === undefined ? 1 : scale.attack) === null) return 'invalid-attack';
+  if (Schema.damageMultiplierHundredths(scale.defense === undefined ? 1 : scale.defense) === null) return 'invalid-defense';
+  const rounding = scale.rounding === undefined ? 'floor' : scale.rounding;
+  if (rounding !== 'floor' && rounding !== 'ceil') return 'invalid-rounding';
+  return null;
 }
 // 是否已有首条（净值为 0 的 ZERO 首条也算）。
 function hasDamageHead(t) {
@@ -5825,46 +5919,80 @@ function applyDamageAmount(tx, t, prefix, amount) {
   return out;
 }
 
-Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance, filter) {
+Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance, filter, scaleArg) {
   const scene = App.scene();
   const fail = function (reason, extra) {
     return Object.assign({ ok: false, reason: reason, total: 0, marked: 0, head: 0, queued: 0, damaged: 0, zero: 0, totalDamage: 0, queuedDamage: 0,
-      queueFull: 0, types: [], ignoreResistance: 0, filtered: 0, changed: false }, extra || {});
+      queueFull: 0, types: [], ignoreResistance: 0, attackMultiplier: 1, defenseMultiplier: 1, rounding: 'floor', filtered: 0, changed: false }, extra || {});
   };
   if (!scene || !square) return fail('no-scene');
   const paramError = damageParamError(damageValue, damageTypes, ignoreResistance);
   if (paramError) return fail(paramError);
+  const scaleError = damageScaleError(scaleArg);
+  if (scaleError) return fail(scaleError);
+  const scale = Schema.normalizeDamageScale(scaleArg);
+  if (!scale) return fail('invalid-scale');
   const types = damageTypesOf(damageTypes), ignore = damageIgnoreOf(ignoreResistance);
   const picked = factionFiltered(Tools.areaTargets(scene, square), filter);
   if (!picked.ok) return fail('invalid-faction');
   const targets = picked.targets;
   // 队列已满的棋子：整次点击拒绝，不写任何标记、不写历史（与“参数非法就整次拒绝”一致）。
   const full = targets.filter(function (t) { return hasDamageHead(t) && Schema.damageQueueOf(t).length >= Schema.DAMAGE_QUEUE_MAX; });
-  if (full.length) return fail('queue-full', { total: targets.length, queueFull: full.length, types: types.slice(), ignoreResistance: ignore, filtered: picked.filtered });
+  if (full.length) return fail('queue-full', { total: targets.length, queueFull: full.length, types: types.slice(), ignoreResistance: ignore,
+    attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding, filtered: picked.filtered });
+  // 倍率折算与现有抗性 / 首条冻结组合成结果，先全部算完再开事务：
+  // 任一目标溢出或倍率非法时整次点击不写任何标记、队列或历史。
+  const attackValue = targets.length ? Schema.scaleDamageAmount(damageValue, scale.attackHundredths, scale.rounding) : damageValue;
+  if (attackValue === null) return fail('damage-overflow', { total: targets.length, types: types.slice(), ignoreResistance: ignore,
+    attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding, filtered: picked.filtered });
+  const plans = [];
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!hasDamageHead(t)) {
+      const applied = Schema.damageWithScale(t, damageValue, types, ignore, scale);
+      if (!applied) return fail('damage-overflow', { total: targets.length, types: types.slice(), ignoreResistance: ignore,
+        attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding, filtered: picked.filtered });
+      plans.push({ t: t, kind: 'head', net: applied.net });
+    } else {
+      // 队列项稍后按当时抗性重算；提交时至少确认当前抗性下的防御倍率结果可表示，避免必然溢出的入队。
+      const afterResistance = Math.max(0, attackValue - Schema.damageResistance(t, types, ignore));
+      if (Schema.scaleDamageAmount(afterResistance, scale.defenseHundredths, scale.rounding) === null) {
+        return fail('damage-overflow', { total: targets.length, types: types.slice(), ignoreResistance: ignore,
+          attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding, filtered: picked.filtered });
+      }
+      const rawEntry = { value: damageValue, types: types.slice(), ignore: ignore };
+      if (scale.attackHundredths !== 100) rawEntry.attackMultiplier = scale.attackHundredths / 100;
+      if (scale.defenseHundredths !== 100) rawEntry.defenseMultiplier = scale.defenseHundredths / 100;
+      if (scale.rounding !== 'floor') rawEntry.rounding = scale.rounding;
+      plans.push({ t: t, kind: 'queue', entry: Schema.normalizeDamageQueueEntry(rawEntry) });
+    }
+  }
   const tx = History.tx('伤害判定');
   let head = 0, queued = 0, damaged = 0, zero = 0, totalDamage = 0, queuedDamage = 0;
-  targets.forEach(function (t) {
+  plans.forEach(function (plan) {
+    const t = plan.t;
     const prefix = ['scene:' + scene.id, 'token:' + t.id, 'data'];
-    if (!hasDamageHead(t)) {
-      // 无首条：按当前有效抗性算出净值并冻结（结果未变不写历史）。有效抗性是整数：本体 + 余额为正的池附带；
-      // 带负数的池会增大待处理伤害，它是否被本次伤害耗尽不影响这次冻结的结果。
-      const net = Schema.netDamage(t, damageValue, types, ignore);
+    if (plan.kind === 'head') {
+      // 无首条：按当前有效抗性、攻击 / 防御倍率算出净值并冻结（结果未变不写历史）。
+      const net = plan.net;
       if (net > 0) { damaged++; totalDamage += net; } else zero++;
       if (t.data.damageMark !== net) tx.set(prefix.concat(['damageMark']), net);
       head++;
     } else {
-      // 已有首条：只把原始值、类型与本次忽视抗性追加到队尾，结算时才算抗性。
-      tx.set(prefix.concat(['damageQueue']), Schema.damageQueueOf(t).concat([{ value: damageValue, types: types.slice(), ignore: ignore }]));
+      // 已有首条：追加原始值、类型、忽视抗性与非默认倍率 / 取整快照；抗性和防御倍率都留到处理时结算。
+      tx.set(prefix.concat(['damageQueue']), Schema.damageQueueOf(t).concat([plan.entry]));
       queued++; queuedDamage += damageValue;
     }
   });
   const changed = tx.commit();
   if (changed) App.changed();
   return { ok: true, total: targets.length, marked: targets.length, head: head, queued: queued, damaged: damaged, zero: zero, totalDamage: totalDamage,
-    queuedDamage: queuedDamage, queueFull: 0, types: types.slice(), ignoreResistance: ignore, filtered: picked.filtered, changed: changed };
+    queuedDamage: queuedDamage, queueFull: 0, types: types.slice(), ignoreResistance: ignore,
+    attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding,
+    filtered: picked.filtered, changed: changed };
 };
 // 处理当前场景全部待处理伤害。每枚棋子先扣首条（冻结净值，不再应用抗性），再按队列顺序逐条结算：
-// 每一条都用“此刻”的有效抗性重算净值（上一条已经写入余额与附带抗性），再依次扣护盾、装甲、生命值。
+// 每一条都用“此刻”的有效抗性与提交时记录的倍率、取整方式重算净值（上一条已经写入余额与附带抗性），再依次扣护盾、装甲、生命值。
 // 棋子中途死亡后剩余条目照常结算（HP 可以继续变负）；净值为 0 的条目只记录、不碰任何一层。
 // 整批（余额、抗性清除、HP、首条与队列）是一条可撤销历史；details 逐条记录结算过程，供“处理明细”显示。
 Actions.processDamage = function () {
@@ -5903,11 +6031,19 @@ Actions.processDamage = function () {
       // 非法项只会来自手改数据：跳过，不结算、不计数。
       if (!Number.isSafeInteger(value) || value < 0 || !types.length || types.length > 2) return;
       const ignoreValue = Number.isSafeInteger(ignore) && ignore >= 0 ? ignore : 0;
-      const resist = Schema.damageResistance(t, types, ignoreValue);
-      const net = Math.max(0, value - resist);
+      const scale = Schema.damageQueueEntryScale(entry);
+      const applied = scale ? Schema.damageWithScale(t, value, types, ignoreValue, scale) : null;
+      // 归一化后不会出现非法倍率；如果旧手改数据或中间极端数值无法表示，则像损坏条目一样跳过。
+      if (!applied) return;
+      const resist = applied.resist;
+      const net = applied.net;
       if (net > 0) totalDamage += net;
       queued++;
-      settle({ kind: 'queue', index: i + 1, types: types.slice(), value: value, ignore: ignoreValue, resist: resist, net: net }, net);
+      const row = { kind: 'queue', index: i + 1, types: types.slice(), value: value, ignore: ignoreValue, resist: resist, net: net };
+      if (entry.attackMultiplier !== undefined) row.attackMultiplier = entry.attackMultiplier;
+      if (entry.defenseMultiplier !== undefined) row.defenseMultiplier = entry.defenseMultiplier;
+      if (entry.rounding !== undefined) row.rounding = entry.rounding;
+      settle(row, net);
     });
     if (queue.length) tx.set(prefix.concat(['damageQueue']), []);
     details.push({ id: t.id, name: t.base.name, rows: rows });
@@ -6323,6 +6459,9 @@ App.state = {
     hitInitiator: '',   // 命中工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次工具会话有效
     hitFaction: '', hitFactionInvert: false,   // 命中工具的阵营目标过滤器：空字符串表示不过滤
     damageValue: null, damageType: '', damageType2: '', damageRange: 1,   // 伤害判定的临时参数：重选工具或刷新后复位
+    damageAttackPreset: '1', damageAttackMultiplier: 1,   // 攻击倍率：抗性前；自定义时 preset 为 custom，数值只存在本次工具会话
+    damageDefensePreset: '1', damageDefenseMultiplier: 1, // 防御倍率：抗性后、护盾 / 装甲前
+    damageRounding: 'floor',   // 两侧倍率共用的小数取整方式：floor 向下 / ceil 向上
     damageInitiator: '',   // 伤害工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次工具会话有效
     damageIgnore: false, damageIgnoreValue: null,   // “忽视抗性”勾选与数值：同样只是本次工具会话的临时参数
     damageFaction: '', damageFactionInvert: false   // 伤害工具的阵营目标过滤器：空字符串表示不过滤
@@ -7261,6 +7400,58 @@ function factionFilterGroup(prefix) {
     h('label', {class:'hit-option', for: select.id}, h('span', null, '目标阵营'), select),
     h('label', {class:'hit-option', for: invert.id, title:'不勾选：只对所选阵营生效；勾选：避开所选阵营'}, invert, h('span', null, '反转')));
 }
+// 伤害倍率：默认 ×1（原值），常用倍率直接选，自定义时才出现数字框。
+// 两个倍率都只是本次伤害工具会话的临时参数；攻击在抗性前，防御在抗性后，都只作用于伤害值。
+const DAMAGE_MULTIPLIER_OPTIONS = [
+  { id:'1', label:'×1（原值）' },
+  { id:'0.5', label:'×0.5' },
+  { id:'2', label:'×2' },
+  { id:'10', label:'×10' },
+  { id:'custom', label:'自定义…' }
+];
+function damageMultiplierGroup(prefix, valueKey, label, title, note) {
+  const ui = App.state.ui, modeKey = prefix + 'Preset';
+  const mode = DAMAGE_MULTIPLIER_OPTIONS.some(function (o) { return o.id === ui[modeKey]; }) ? ui[modeKey] : '1';
+  const select = selectInput(mode, DAMAGE_MULTIPLIER_OPTIONS, function (v) {
+    ui[modeKey] = v;
+    if (v !== 'custom') ui[valueKey] = Number(v);
+    UI.renderToolOptions(true);
+  });
+  select.id = prefix.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }) + '-multiplier';
+  select.setAttribute('aria-label', title);
+  const out = [h('label', {class:'hit-option', for:select.id, title:note}, h('span', null, label), select)];
+  if (mode === 'custom') {
+    const input = h('input', {type:'number', id:select.id.replace(/-multiplier$/, '-custom'), class:'damage-multiplier-custom',
+      min:'0.01', step:'0.01', value:ui[valueKey] === null ? '' : ui[valueKey], placeholder:'倍率', autocomplete:'off',
+      'aria-label':title + '自定义值', title:'大于 0，最多两位小数',
+      oninput:function (ev) { ui[valueKey] = U.parseNum(ev.target.value); syncDamageRoundingControl(); }});
+    out.push(input);
+  }
+  return out;
+}
+function damageHasFraction() {
+  const ui = App.state.ui;
+  return [ui.damageAttackMultiplier, ui.damageDefenseMultiplier].some(function (v) { return U.isNum(v) && Math.round(v) !== v; });
+}
+function damageRoundingControl() {
+  if (!damageHasFraction()) return [];
+  const select = selectInput(App.state.ui.damageRounding, [{id:'floor', label:'向下取整'}, {id:'ceil', label:'向上取整'}], function (v) {
+    App.state.ui.damageRounding = v === 'ceil' ? 'ceil' : 'floor';
+  });
+  select.id = 'damage-rounding';
+  select.setAttribute('aria-label', '小数取整方式');
+  return [h('label', {class:'hit-option', for:select.id,
+    title:'任一倍率乘出小数时按此规则取整；攻击与防御两次乘法各取整一次，两侧共用同一规则'}, h('span', null, '取整'), select)];
+}
+// 自定义数字框只改 value 时不重建整条工具条（避免丢焦点），在这里原地补上 / 收起取整选项。
+function syncDamageRoundingControl() {
+  const slot = document.getElementById('damage-rounding-slot');
+  if (!slot) return;
+  const current = document.getElementById('damage-rounding');
+  const group = current && current.closest('label');
+  if (!damageHasFraction()) { if (group) group.remove(); }
+  else if (!current) slot.replaceChildren.apply(slot, damageRoundingControl());
+}
 UI.renderToolOptions = function (force) {
   const box = $('tool-options'), id = Tools.currentId, tool = Tools.current();
   const sig = toolOptionsSignature(id);
@@ -7355,6 +7546,13 @@ UI.renderToolOptions = function (force) {
       title:'勾选后填写非负整数：对应伤害类型的正抗性先减去此值，最低为 0；没有抗性或负抗性（弱点）不会被降成更负',
       oninput: function (ev) { ui.damageIgnoreValue = U.parseNum(ev.target.value); }});
     // 伤害工具条固定两行：第一行是判定参数，第二行是阵营过滤器、忽视抗性与操作按钮。
+    const scaleGroup = h('span', {class:'damage-scale-group'},
+      h('span', {class:'muted'}, '倍率：'),
+      ...damageMultiplierGroup('damageAttack', 'damageAttackMultiplier', '攻击（抗性前）',
+        '攻击倍率（抗性前）', '在计算抗性前乘基础伤害，只乘伤害值，不乘抗性'),
+      ...damageMultiplierGroup('damageDefense', 'damageDefenseMultiplier', '防御（抗性后）',
+        '防御倍率（抗性后）', '在抗性之后、扣护盾 / 装甲之前乘伤害；只乘伤害值，不乘抗性或护盾 / 装甲余额'),
+      h('span', {id:'damage-rounding-slot'}, ...damageRoundingControl()));
     kids.push(
       h('div', {class:'tool-options-row'},
         h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')),
@@ -7365,6 +7563,7 @@ UI.renderToolOptions = function (force) {
         h('label', {class:'hit-option', for:'damage-range'}, h('span', null, '范围'), damageRange)),
       h('div', {class:'tool-options-row'},
         factionFilterGroup('damage'),
+        scaleGroup,
         h('span', {class:'damage-ignore-group'},
           h('label', {class:'hit-option', for:'damage-ignore', title:'勾选并填写非负整数后，对应伤害类型的正抗性先减去该值（最低为 0，不会变成负抗性；负抗性弱点原样保留）'}, damageIgnore, h('span', null, '忽视抗性')),
           damageIgnoreValue),
@@ -7493,12 +7692,18 @@ UI.judgeDamage = function (square) {
   const types = ui.damageType ? [ui.damageType].concat(ui.damageType2 ? [ui.damageType2] : []) : [];
   // 未勾选“忽视抗性”时无论数值框里有什么都不参与计算；勾选后交给动作层校验非负整数。
   const ignore = ui.damageIgnore ? ui.damageIgnoreValue : 0;
-  const r = Actions.judgeDamage(ui.damageValue, types, square, ignore, { factionId: ui.damageFaction, invert: ui.damageFactionInvert });
+  const scale = { attack: ui.damageAttackMultiplier, defense: ui.damageDefenseMultiplier, rounding: ui.damageRounding };
+  const r = Actions.judgeDamage(ui.damageValue, types, square, ignore, { factionId: ui.damageFaction, invert: ui.damageFactionInvert }, scale);
   if (!r.ok) {
     if (r.reason === 'invalid-damage') UI.toast('请先填写非负整数伤害值（抗性应用前的数值）', 'warn');
     else if (r.reason === 'duplicate-type') UI.toast('两种伤害类型不能相同', 'warn');
     else if (r.reason === 'invalid-type') UI.toast('请先选择一种伤害类型；双属性需选择第二种不同的类型', 'warn');
     else if (r.reason === 'invalid-ignore') UI.toast('忽视抗性值必须填写非负整数（0 或留空表示不忽视）', 'warn');
+    else if (r.reason === 'invalid-attack') UI.toast('攻击倍率必须填写大于 0、最多两位小数的数值', 'warn');
+    else if (r.reason === 'invalid-defense') UI.toast('防御倍率必须填写大于 0、最多两位小数的数值', 'warn');
+    else if (r.reason === 'invalid-rounding') UI.toast('取整方式无效，请选择向下取整或向上取整', 'warn');
+    else if (r.reason === 'damage-overflow') UI.toast('倍率折算后的伤害超出可表示范围，请降低伤害值或倍率', 'warn');
+    else if (r.reason === 'invalid-scale') UI.toast('伤害倍率参数无效，请检查两个倍率与取整选项', 'warn');
     else if (r.reason === 'invalid-faction') UI.toast('所选阵营已不存在，请重新选择目标阵营', 'warn');
     else if (r.reason === 'queue-full') UI.toast('有 ' + r.queueFull + ' 枚棋子的伤害队列已满（上限 ' + Schema.DAMAGE_QUEUE_MAX + ' 条），请先处理伤害；本次没有写入任何伤害', 'warn');
     return r;
@@ -7558,6 +7763,29 @@ UI.lastDamageReport = null;
 function damageTypeNames(types) {
   return (types || []).map(function (id) { return Schema.RESISTANCE_TYPE_MAP[id] ? Schema.RESISTANCE_TYPE_MAP[id].label : String(id); }).join('＋');
 }
+function damageMultiplierText(value) {
+  return String(Math.round(value * 100) / 100);
+}
+// 队列项 / 明细行在忽略抗性之外还可能带提交时的攻击、防御倍率与取整方式。
+// 默认 ×1 与向下取整不写进字符串，旧明细文案保持不变。
+function damageQueueSuffix(entry) {
+  const parts = [];
+  const factors = [];
+  const a = entry.attackMultiplier === undefined ? 1 : entry.attackMultiplier;
+  const d = entry.defenseMultiplier === undefined ? 1 : entry.defenseMultiplier;
+  if (a !== 1) factors.push('攻击 ×' + damageMultiplierText(a));
+  if (d !== 1) factors.push('防御 ×' + damageMultiplierText(d));
+  if (factors.length) {
+    parts.push(factors.join('、'));
+    const aHundredths = Schema.damageMultiplierHundredths(a);
+    const dHundredths = Schema.damageMultiplierHundredths(d);
+    if ((aHundredths !== null && aHundredths % 100 !== 0) || (dHundredths !== null && dHundredths % 100 !== 0)) {
+      parts.push(entry.rounding === 'ceil' ? '向上取整' : '向下取整');
+    }
+  }
+  if (entry.ignore > 0) parts.push('忽视抗性 ' + entry.ignore);
+  return parts.length ? '（' + parts.join('；') + '）' : '';
+}
 function damageLayersText(row) {
   const parts = [];
   if (row.shield) parts.push('护盾 ' + row.shield);
@@ -7569,10 +7797,10 @@ function damageRowCells(row) {
   const note = [];
   (row.depleted || []).forEach(function (id) { note.push(Schema.POOL_TYPE_MAP[id].label + '耗尽，附带抗性已清除'); });
   if (row.kind === 'head') {
-    return ['首条', '判定时已计抗性（冻结）', '—', row.net === 0 ? 'ZERO' : '-' + row.net, damageLayersText(row), note.join('；')];
+    return ['首条', '判定时已计抗性、倍率（冻结）', '—', row.net === 0 ? 'ZERO' : '-' + row.net, damageLayersText(row), note.join('；')];
   }
   if (row.net === 0) note.push('完全抵消');
-  return ['队列 ' + row.index, damageTypeNames(row.types) + ' ' + row.value + (row.ignore > 0 ? '（忽视抗性 ' + row.ignore + '）' : ''),
+  return ['队列 ' + row.index, damageTypeNames(row.types) + ' ' + row.value + damageQueueSuffix(row),
     String(row.resist), String(row.net), damageLayersText(row), note.join('；')];
 }
 function damageReportTable(rows) {
@@ -7600,13 +7828,13 @@ UI.openDamageDetail = function () {
   const pending = scene ? scene.tokens.filter(function (t) { return hasHead(t) || Schema.damageQueueOf(t).length > 0; }) : [];
   const pendingSection = h('div', {class:'damage-detail-section'},
     h('div', {class:'damage-detail-title'}, '当前待处理（只读）'),
-    h('div', {class:'damage-detail-note'}, '处理时先扣首条（已计抗性的冻结净值），再按队列顺序逐条用当时的抗性重算。这里不提供单条删除，误点请用撤销。'),
+    h('div', {class:'damage-detail-note'}, '处理时先扣首条（已计抗性与倍率的冻结净值），再按队列顺序逐条用当时的抗性重算，并套用各项提交时记录的倍率与取整方式。这里不提供单条删除，误点请用撤销。'),
     pending.length
       ? h('div', {class:'damage-detail-box'}, pending.map(function (t) {
           const lines = [];
-          if (hasHead(t)) lines.push('首条：' + (t.data.damageMark === 0 ? 'ZERO' : '-' + t.data.damageMark) + '（已计抗性，冻结）');
+          if (hasHead(t)) lines.push('首条：' + (t.data.damageMark === 0 ? 'ZERO' : '-' + t.data.damageMark) + '（已计抗性、倍率，冻结）');
           Schema.damageQueueOf(t).forEach(function (entry, i) {
-            lines.push('队列 ' + (i + 1) + '：' + damageTypeNames(entry.types) + ' ' + entry.value + (entry.ignore > 0 ? '（忽视抗性 ' + entry.ignore + '）' : '') + '（处理时才算抗性）');
+            lines.push('队列 ' + (i + 1) + '：' + damageTypeNames(entry.types) + ' ' + entry.value + damageQueueSuffix(entry) + '（处理时才算抗性）');
           });
           return h('div', {class:'damage-token'}, h('div', {class:'damage-token-name'}, t.base.name),
             h('div', {class:'damage-pending-lines'}, lines.map(function (line) { return h('div', null, line); })));

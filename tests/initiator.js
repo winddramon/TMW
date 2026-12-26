@@ -56,7 +56,7 @@ let browser = null;
       selectors: ['#hit-initiator', '#damage-initiator'].map(s => !!document.querySelector(s)),
       serialized: JSON.stringify(A.state.project) };
   });
-  check(boot.version === '1.3.1' && boot.button.includes('1.3.1'), '应用版本更新为 1.3.1，顶栏版本按钮同步显示');
+  check(boot.version === '1.3.2' && boot.button.includes('1.3.2'), '应用版本更新为 1.3.2，顶栏版本按钮同步显示');
   check(boot.hit === '' && boot.damage === '' && boot.selectors.join('|') === 'false|false' && !boot.serialized.includes('initiator'),
     '初始化时命中 / 伤害发起者均为空（不指定），工程数据不含发起者字段，只有进入对应工具才出现下拉框');
 
@@ -183,7 +183,8 @@ let browser = null;
     '伤害工具另有独立发起者：进入时默认“不指定”，选项同样来自当前场景全部棋子，不继承命中工具尚未重进的临时值');
   check(damageInfo.twoRows && damageInfo.rowControls.length === 2
     && JSON.stringify(damageInfo.rowControls[0]) === JSON.stringify(['damage-initiator', 'damage-value', 'damage-type', 'damage-type2', 'damage-range'])
-    && JSON.stringify(damageInfo.rowControls[1]) === JSON.stringify(['damage-faction', 'damage-faction-invert', 'damage-ignore', 'damage-ignore-value',
+    && JSON.stringify(damageInfo.rowControls[1]) === JSON.stringify(['damage-faction', 'damage-faction-invert',
+      'damage-attack-multiplier', 'damage-defense-multiplier', 'damage-ignore', 'damage-ignore-value',
       'btn-apply-damage', 'btn-clear-damage-marks', 'btn-damage-detail', '退出伤害工具'])
     && damageInfo.overflow === false && damageInfo.height < 100,
     '伤害工具条保持两行：第一行在提示语后增加发起者，其余判定参数与第二行原有顺序不变，1440×900 下不溢出（高 ' + damageInfo.height + 'px）');

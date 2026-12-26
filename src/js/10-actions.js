@@ -949,6 +949,7 @@ Actions.clearHitMarks = function () {
 // 两者共用 Schema.netDamage 这一条公式，只是读取抗性的时机不同。
 // 可选的第 4 个参数“忽视抗性”只在这条公式后把每种类型的正抗性减去该非负整数（下限 0，负抗性原样保留）。
 // 可选的第 5 个参数是阵营目标过滤器 { factionId, invert }，规则与命中判定相同。
+// 可选的第 6 个参数是伤害倍率 { attack, defense, rounding }：攻击倍率在抗性前、防御倍率在抗性后，均只乘伤害值。
 
 // 判定参数校验：返回错误原因或 null。整次点击要么全部写入，要么什么都不写。
 function damageParamError(damageValue, damageTypes, ignoreResistance) {
@@ -966,6 +967,15 @@ function damageTypesOf(damageTypes) {
 }
 function damageIgnoreOf(ignoreResistance) {
   return ignoreResistance === undefined || ignoreResistance === null ? 0 : ignoreResistance;
+}
+function damageScaleError(scale) {
+  if (scale === undefined || scale === null) return null;
+  if (!scale || typeof scale !== 'object' || Array.isArray(scale)) return 'invalid-scale';
+  if (Schema.damageMultiplierHundredths(scale.attack === undefined ? 1 : scale.attack) === null) return 'invalid-attack';
+  if (Schema.damageMultiplierHundredths(scale.defense === undefined ? 1 : scale.defense) === null) return 'invalid-defense';
+  const rounding = scale.rounding === undefined ? 'floor' : scale.rounding;
+  if (rounding !== 'floor' && rounding !== 'ceil') return 'invalid-rounding';
+  return null;
 }
 // 是否已有首条（净值为 0 的 ZERO 首条也算）。
 function hasDamageHead(t) {
@@ -1001,46 +1011,80 @@ function applyDamageAmount(tx, t, prefix, amount) {
   return out;
 }
 
-Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance, filter) {
+Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance, filter, scaleArg) {
   const scene = App.scene();
   const fail = function (reason, extra) {
     return Object.assign({ ok: false, reason: reason, total: 0, marked: 0, head: 0, queued: 0, damaged: 0, zero: 0, totalDamage: 0, queuedDamage: 0,
-      queueFull: 0, types: [], ignoreResistance: 0, filtered: 0, changed: false }, extra || {});
+      queueFull: 0, types: [], ignoreResistance: 0, attackMultiplier: 1, defenseMultiplier: 1, rounding: 'floor', filtered: 0, changed: false }, extra || {});
   };
   if (!scene || !square) return fail('no-scene');
   const paramError = damageParamError(damageValue, damageTypes, ignoreResistance);
   if (paramError) return fail(paramError);
+  const scaleError = damageScaleError(scaleArg);
+  if (scaleError) return fail(scaleError);
+  const scale = Schema.normalizeDamageScale(scaleArg);
+  if (!scale) return fail('invalid-scale');
   const types = damageTypesOf(damageTypes), ignore = damageIgnoreOf(ignoreResistance);
   const picked = factionFiltered(Tools.areaTargets(scene, square), filter);
   if (!picked.ok) return fail('invalid-faction');
   const targets = picked.targets;
   // 队列已满的棋子：整次点击拒绝，不写任何标记、不写历史（与“参数非法就整次拒绝”一致）。
   const full = targets.filter(function (t) { return hasDamageHead(t) && Schema.damageQueueOf(t).length >= Schema.DAMAGE_QUEUE_MAX; });
-  if (full.length) return fail('queue-full', { total: targets.length, queueFull: full.length, types: types.slice(), ignoreResistance: ignore, filtered: picked.filtered });
+  if (full.length) return fail('queue-full', { total: targets.length, queueFull: full.length, types: types.slice(), ignoreResistance: ignore,
+    attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding, filtered: picked.filtered });
+  // 倍率折算与现有抗性 / 首条冻结组合成结果，先全部算完再开事务：
+  // 任一目标溢出或倍率非法时整次点击不写任何标记、队列或历史。
+  const attackValue = targets.length ? Schema.scaleDamageAmount(damageValue, scale.attackHundredths, scale.rounding) : damageValue;
+  if (attackValue === null) return fail('damage-overflow', { total: targets.length, types: types.slice(), ignoreResistance: ignore,
+    attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding, filtered: picked.filtered });
+  const plans = [];
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!hasDamageHead(t)) {
+      const applied = Schema.damageWithScale(t, damageValue, types, ignore, scale);
+      if (!applied) return fail('damage-overflow', { total: targets.length, types: types.slice(), ignoreResistance: ignore,
+        attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding, filtered: picked.filtered });
+      plans.push({ t: t, kind: 'head', net: applied.net });
+    } else {
+      // 队列项稍后按当时抗性重算；提交时至少确认当前抗性下的防御倍率结果可表示，避免必然溢出的入队。
+      const afterResistance = Math.max(0, attackValue - Schema.damageResistance(t, types, ignore));
+      if (Schema.scaleDamageAmount(afterResistance, scale.defenseHundredths, scale.rounding) === null) {
+        return fail('damage-overflow', { total: targets.length, types: types.slice(), ignoreResistance: ignore,
+          attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding, filtered: picked.filtered });
+      }
+      const rawEntry = { value: damageValue, types: types.slice(), ignore: ignore };
+      if (scale.attackHundredths !== 100) rawEntry.attackMultiplier = scale.attackHundredths / 100;
+      if (scale.defenseHundredths !== 100) rawEntry.defenseMultiplier = scale.defenseHundredths / 100;
+      if (scale.rounding !== 'floor') rawEntry.rounding = scale.rounding;
+      plans.push({ t: t, kind: 'queue', entry: Schema.normalizeDamageQueueEntry(rawEntry) });
+    }
+  }
   const tx = History.tx('伤害判定');
   let head = 0, queued = 0, damaged = 0, zero = 0, totalDamage = 0, queuedDamage = 0;
-  targets.forEach(function (t) {
+  plans.forEach(function (plan) {
+    const t = plan.t;
     const prefix = ['scene:' + scene.id, 'token:' + t.id, 'data'];
-    if (!hasDamageHead(t)) {
-      // 无首条：按当前有效抗性算出净值并冻结（结果未变不写历史）。有效抗性是整数：本体 + 余额为正的池附带；
-      // 带负数的池会增大待处理伤害，它是否被本次伤害耗尽不影响这次冻结的结果。
-      const net = Schema.netDamage(t, damageValue, types, ignore);
+    if (plan.kind === 'head') {
+      // 无首条：按当前有效抗性、攻击 / 防御倍率算出净值并冻结（结果未变不写历史）。
+      const net = plan.net;
       if (net > 0) { damaged++; totalDamage += net; } else zero++;
       if (t.data.damageMark !== net) tx.set(prefix.concat(['damageMark']), net);
       head++;
     } else {
-      // 已有首条：只把原始值、类型与本次忽视抗性追加到队尾，结算时才算抗性。
-      tx.set(prefix.concat(['damageQueue']), Schema.damageQueueOf(t).concat([{ value: damageValue, types: types.slice(), ignore: ignore }]));
+      // 已有首条：追加原始值、类型、忽视抗性与非默认倍率 / 取整快照；抗性和防御倍率都留到处理时结算。
+      tx.set(prefix.concat(['damageQueue']), Schema.damageQueueOf(t).concat([plan.entry]));
       queued++; queuedDamage += damageValue;
     }
   });
   const changed = tx.commit();
   if (changed) App.changed();
   return { ok: true, total: targets.length, marked: targets.length, head: head, queued: queued, damaged: damaged, zero: zero, totalDamage: totalDamage,
-    queuedDamage: queuedDamage, queueFull: 0, types: types.slice(), ignoreResistance: ignore, filtered: picked.filtered, changed: changed };
+    queuedDamage: queuedDamage, queueFull: 0, types: types.slice(), ignoreResistance: ignore,
+    attackMultiplier: scale.attackHundredths / 100, defenseMultiplier: scale.defenseHundredths / 100, rounding: scale.rounding,
+    filtered: picked.filtered, changed: changed };
 };
 // 处理当前场景全部待处理伤害。每枚棋子先扣首条（冻结净值，不再应用抗性），再按队列顺序逐条结算：
-// 每一条都用“此刻”的有效抗性重算净值（上一条已经写入余额与附带抗性），再依次扣护盾、装甲、生命值。
+// 每一条都用“此刻”的有效抗性与提交时记录的倍率、取整方式重算净值（上一条已经写入余额与附带抗性），再依次扣护盾、装甲、生命值。
 // 棋子中途死亡后剩余条目照常结算（HP 可以继续变负）；净值为 0 的条目只记录、不碰任何一层。
 // 整批（余额、抗性清除、HP、首条与队列）是一条可撤销历史；details 逐条记录结算过程，供“处理明细”显示。
 Actions.processDamage = function () {
@@ -1079,11 +1123,19 @@ Actions.processDamage = function () {
       // 非法项只会来自手改数据：跳过，不结算、不计数。
       if (!Number.isSafeInteger(value) || value < 0 || !types.length || types.length > 2) return;
       const ignoreValue = Number.isSafeInteger(ignore) && ignore >= 0 ? ignore : 0;
-      const resist = Schema.damageResistance(t, types, ignoreValue);
-      const net = Math.max(0, value - resist);
+      const scale = Schema.damageQueueEntryScale(entry);
+      const applied = scale ? Schema.damageWithScale(t, value, types, ignoreValue, scale) : null;
+      // 归一化后不会出现非法倍率；如果旧手改数据或中间极端数值无法表示，则像损坏条目一样跳过。
+      if (!applied) return;
+      const resist = applied.resist;
+      const net = applied.net;
       if (net > 0) totalDamage += net;
       queued++;
-      settle({ kind: 'queue', index: i + 1, types: types.slice(), value: value, ignore: ignoreValue, resist: resist, net: net }, net);
+      const row = { kind: 'queue', index: i + 1, types: types.slice(), value: value, ignore: ignoreValue, resist: resist, net: net };
+      if (entry.attackMultiplier !== undefined) row.attackMultiplier = entry.attackMultiplier;
+      if (entry.defenseMultiplier !== undefined) row.defenseMultiplier = entry.defenseMultiplier;
+      if (entry.rounding !== undefined) row.rounding = entry.rounding;
+      settle(row, net);
     });
     if (queue.length) tx.set(prefix.concat(['damageQueue']), []);
     details.push({ id: t.id, name: t.base.name, rows: rows });

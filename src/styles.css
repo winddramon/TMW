@@ -60,6 +60,11 @@ button { cursor: pointer; }
 #tool-options #hit-initiator, #tool-options #damage-initiator { width: 128px; }
 #tool-options .faction-filter-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 #tool-options #hit-faction, #tool-options #damage-faction { width: 96px; }
+/* 双阶段伤害倍率：两个倍率可同时存在，带小数时在组内显示共用的取整方式 */
+#tool-options .damage-scale-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#tool-options #damage-attack-multiplier, #tool-options #damage-defense-multiplier { width: 100px; }
+#tool-options .damage-multiplier-custom { width: 64px; }
+#tool-options #damage-rounding { width: 88px; }
 /* 命中 / 伤害工具条固定两行：第一行是提示语与判定参数，第二行是阵营过滤器、操作按钮等 */
 #tool-options.two-rows { flex-direction: column; align-items: stretch; gap: 4px; }
 #tool-options .tool-options-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 26px; }

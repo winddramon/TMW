@@ -61,6 +61,13 @@ let browser = null;
     });
     return out;
   });
+  const rawQueues = () => ev(() => {
+    const out = {};
+    __tmw.scene().tokens.forEach(t => {
+      out[t.base.name] = __tmw.Schema.damageQueueOf(t).map(e => Object.assign({}, e, { types: e.types.slice() }));
+    });
+    return out;
+  });
   const queueLens = () => ev(() => {
     const out = {};
     __tmw.scene().tokens.forEach(t => { out[t.base.name] = __tmw.Schema.damageQueueOf(t).length; });
@@ -111,6 +118,15 @@ let browser = null;
     await ignoreValueInput().fill(ignoreValue === undefined || ignoreValue === null ? '' : String(ignoreValue));
     await frames();
   };
+  const setMultiplier = async (side, value, custom) => {
+    await page.locator('#damage-' + side + '-multiplier').selectOption(value);
+    await frames();
+    if (value === 'custom' && custom !== undefined) {
+      await page.locator('#damage-' + side + '-custom').fill(String(custom));
+      await frames();
+    }
+  };
+  const setRounding = async value => { await page.locator('#damage-rounding').selectOption(value); await frames(); };
   const colorCount = (id, hex, canvasOffscreen) => ev(({ id, hex, canvasOffscreen }) => {
     const A = __tmw, t = A.findToken(id), c = canvasOffscreen ? A._lastCaptureCanvas : A.Render.ctx.canvas;
     const ctx = c.getContext('2d'), target = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
@@ -145,7 +161,7 @@ let browser = null;
       ui: { resistOpen: A.state.ui.tableResistOpen, manaOpen: A.state.ui.tableManaOpen }
     };
   });
-  check(boot.version === '1.3.1' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
+  check(boot.version === '1.3.2' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
     && boot.tools[7].text === '伤害' && boot.damageDef.label === '伤害' && boot.damageDef.cursor === 'crosshair',
     '“伤害”是排在“命中”之后的独立工具，提供伤害判定，光标为 crosshair：' + boot.tools.map(t => t.text).join('、'));
   const topbarStable = await ev(() => {
@@ -221,10 +237,11 @@ let browser = null;
   check(options.twoRows && options.rowCount === 2 && !options.break
     && JSON.stringify(options.rows[0].controls) === JSON.stringify(['damage-initiator', 'damage-value', 'damage-type', 'damage-type2', 'damage-range'])
     && options.rows[0].hint && !options.rows[0].faction && !options.rows[0].ignoreGroup
-    && JSON.stringify(options.rows[1].controls) === JSON.stringify(['damage-faction', 'damage-faction-invert', 'damage-ignore', 'damage-ignore-value',
+    && JSON.stringify(options.rows[1].controls) === JSON.stringify(['damage-faction', 'damage-faction-invert',
+      'damage-attack-multiplier', 'damage-defense-multiplier', 'damage-ignore', 'damage-ignore-value',
       'btn-apply-damage', 'btn-clear-damage-marks', 'btn-damage-detail', '退出伤害工具'])
     && !options.rows[1].hint && options.rows[1].faction && options.rows[1].ignoreGroup,
-    '伤害工具条固定两行：第一行是提示语 + 发起者 + 伤害值 / 类型 / 第二类型 / 范围，第二行是阵营过滤器 + 忽视抗性 + 四个按钮；旧的 .tool-options-break 元素已不存在');
+    '伤害工具条固定两行：第一行是提示语 + 发起者 + 伤害值 / 类型 / 第二类型 / 范围，第二行依次是阵营过滤器、两个倍率、忽视抗性与四个按钮；旧 .tool-options-break 已不存在');
   check(options.ignore && options.ignore.type === 'checkbox' && options.ignore.checked === false && options.ignore.numType === 'number'
     && options.ignore.min === '0' && options.ignore.step === '1' && options.ignore.value === '' && options.ignore.aria === '忽视抗性值' && options.ignore.inBox
     && options.hint === '伤害：填值选类型点地图；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
@@ -1520,9 +1537,9 @@ let browser = null;
     && detailBefore.sections.length === 2 && detailBefore.sections[0].title === '上次处理明细' && detailBefore.sections[1].title === '当前待处理（只读）',
     '“处理明细”弹窗标题为“处理明细”，分“上次处理明细”和“当前待处理（只读）”两个小节，只有一个“关闭”按钮');
   check(JSON.stringify(detailBefore.sections[1].tokens.map(t => [t.name, t.lines])) === JSON.stringify([
-      ['明甲', ['首条：-5（已计抗性，冻结）', '队列 1：火焰 10（忽视抗性 3）（处理时才算抗性）']],
+      ['明甲', ['首条：-5（已计抗性、倍率，冻结）', '队列 1：火焰 10（忽视抗性 3）（处理时才算抗性）']],
       ['明乙', ['队列 1：寒冷 6（处理时才算抗性）']],
-      ['明丙', ['首条：-5（已计抗性，冻结）']] ])
+      ['明丙', ['首条：-5（已计抗性、倍率，冻结）']] ])
     && detailBefore.sections[1].buttons === 0,
     '“当前待处理（只读）”逐枚列出首条与各队列项（没有首条的孤儿队列只有队列行），不提供任何删除按钮');
   await page.locator('#modal-root .modal-foot button:text-is("关闭")').click();
@@ -1541,11 +1558,11 @@ let browser = null;
     '通过界面处理后 UI.lastDamageReport 记下 { sceneName, at, result }，弹窗注明“处理 3 枚棋子…队列结算 2 条”');
   check(JSON.stringify(tokenRows('明甲').heads) === JSON.stringify(['来源', '伤害', '有效抗性', '净值', '扣层', '备注'])
     && JSON.stringify(tokenRows('明甲').rows) === JSON.stringify([
-      ['首条', '判定时已计抗性（冻结）', '—', '-5', '生命值 5', ''],
+      ['首条', '判定时已计抗性、倍率（冻结）', '—', '-5', '生命值 5', ''],
       ['队列 1', '火焰 10（忽视抗性 3）', '2', '8', '生命值 8', ''] ])
     && JSON.stringify(tokenRows('明乙').rows) === JSON.stringify([['队列 1', '寒冷 6', '0', '6', '生命值 6', '']])
     && pendingSection.empty.includes('当前场景没有待处理的伤害'),
-    '上次明细按棋子列出表格（来源 / 伤害 / 有效抗性 / 净值 / 扣层 / 备注）：首条行写“判定时已计抗性（冻结）”、有效抗性为“—”，队列行形如“队列 1”“火焰 10（忽视抗性 3）”；处理后待处理列表为空');
+    '上次明细按棋子列出表格（来源 / 伤害 / 有效抗性 / 净值 / 扣层 / 备注）：首条行写“判定时已计抗性、倍率（冻结）”、有效抗性为“—”，队列行形如“队列 1”“火焰 10（忽视抗性 3）”；处理后待处理列表为空');
   await page.locator('#modal-root .modal-foot button:text-is("关闭")').click();
   await frames();
 
@@ -1583,6 +1600,367 @@ let browser = null;
     '处理明细只存在内存里：重新处理后 lastDamageReport 有值，自动保存并刷新后变为空（弹窗回到“还没有处理记录”），不随工程保存');
   await page.locator('#modal-root .modal-foot button:text-is("关闭")').click();
   await frames();
+
+  // ---------------------------------------------------------------
+  step('v1.3.2 双阶段倍率：纯函数、队列归一化与工具条交互');
+  const scaleMath = await ev(() => {
+    const S = __tmw.Schema;
+    const calc = (value, resist, attack, defense, rounding) => {
+      const token = S.newToken({ name: '公式' });
+      token.data.resFire = resist;
+      const r = S.damageWithScale(token, value, ['fire'], 0, S.normalizeDamageScale({ attack: attack, defense: defense, rounding: rounding }));
+      return r && { attackDamage: r.attackDamage, resist: r.resist, afterResistance: r.afterResistance, net: r.net };
+    };
+    const legacyQueue = S.normalizeDamageQueueEntry({ value: 1, types: ['fire'], ignore: 0 });
+    const scaledQueue = S.normalizeDamageQueueEntry({ value: 9, types: ['fire'], ignore: 0, attackMultiplier: 0.5, defenseMultiplier: 2, rounding: 'ceil' });
+    const identityQueue = S.normalizeDamageQueueEntry({ value: 1, types: ['fire'], ignore: 0, attackMultiplier: 1, defenseMultiplier: 1, rounding: 'ceil' });
+    const badQueues = [
+      { value: 1, types: ['fire'], ignore: 0, attackMultiplier: 0 },
+      { value: 1, types: ['fire'], ignore: 0, attackMultiplier: -1 },
+      { value: 1, types: ['fire'], ignore: 0, attackMultiplier: 1.234 },
+      { value: 1, types: ['fire'], ignore: 0, defenseMultiplier: null },
+      { value: 1, types: ['fire'], ignore: 0, rounding: 'nearest' }
+    ].map(x => S.normalizeDamageQueueEntry(x));
+    return {
+      cases: [
+        calc(9, 3, 0.5, 1, 'floor'), calc(9, 3, 0.5, 1, 'ceil'),
+        calc(10, 3, 1, 0.5, 'floor'), calc(10, 3, 1, 0.5, 'ceil'),
+        calc(9, 3, 0.5, 2, 'floor'), calc(9, 3, 0.5, 2, 'ceil'),
+        calc(9, 0, 0.5, 0.5, 'floor'), calc(9, 0, 0.5, 0.5, 'ceil'),
+        calc(10, 0, 0.29, 1, 'floor'), calc(10, 0, 0.29, 1, 'ceil'),
+        calc(10, 10, 1, 10, 'floor'), calc(9, -2, 0.5, 2, 'floor')
+      ],
+      direct: [S.scaleDamageAmount(10, 29, 'floor'), S.scaleDamageAmount(10, 29, 'ceil')],
+      defaults: S.normalizeDamageScale(undefined),
+      explicit: S.normalizeDamageScale({ attack: 0.5, defense: 2, rounding: 'ceil' }),
+      invalidScale: [null, {}, { attack: 0 }, { attack: 1.234 }, { defense: -1 }, { defense: null }, { rounding: 'nearest' }].map(function (s, i) {
+        return i === 0 ? S.normalizeDamageScale(s) === null || S.normalizeDamageScale(s).attackHundredths === 100 : S.normalizeDamageScale(s);
+      }),
+      legacyQueue: legacyQueue, scaledQueue: scaledQueue, identityQueue: identityQueue, badQueues: badQueues,
+      legacyKeys: Object.keys(legacyQueue).join('|'), identityKeys: Object.keys(identityQueue).join('|')
+    };
+  });
+  check(JSON.stringify(scaleMath.cases) === JSON.stringify([
+    { attackDamage: 4, resist: 3, afterResistance: 1, net: 1 },
+    { attackDamage: 5, resist: 3, afterResistance: 2, net: 2 },
+    { attackDamage: 10, resist: 3, afterResistance: 7, net: 3 },
+    { attackDamage: 10, resist: 3, afterResistance: 7, net: 4 },
+    { attackDamage: 4, resist: 3, afterResistance: 1, net: 2 },
+    { attackDamage: 5, resist: 3, afterResistance: 2, net: 4 },
+    { attackDamage: 4, resist: 0, afterResistance: 4, net: 2 },
+    { attackDamage: 5, resist: 0, afterResistance: 5, net: 3 },
+    { attackDamage: 2, resist: 0, afterResistance: 2, net: 2 },
+    { attackDamage: 3, resist: 0, afterResistance: 3, net: 3 },
+    { attackDamage: 10, resist: 10, afterResistance: 0, net: 0 },
+    { attackDamage: 4, resist: -2, afterResistance: 6, net: 12 }
+  ]), '倍率计算顺序：攻击倍率在抗性前、防御倍率在抗性后；向下 / 向上在每次乘法后各自取整，抗性后为 0 时防御倍率不能把伤害乘回来，负抗性仍抬高伤害');
+  check(scaleMath.cases[0].net === 1 && scaleMath.cases[1].net === 2 && scaleMath.cases[2].net === 3 && scaleMath.cases[3].net === 4
+    && scaleMath.cases[4].net === 2 && scaleMath.cases[5].net === 4 && scaleMath.cases[6].net === 2 && scaleMath.cases[7].net === 3
+    && scaleMath.direct.join('/') === '2/3',
+    '9×0.5 向下为 4、向上为 5，再减抗性；抗性后 7×0.5 向下为 3、向上为 4；9×0.5×0.5 逐次取整为 2 / 3；0.29 不因浮点误差算错');
+  check(scaleMath.defaults.attackHundredths === 100 && scaleMath.defaults.defenseHundredths === 100 && scaleMath.defaults.rounding === 'floor'
+    && scaleMath.explicit.attackHundredths === 50 && scaleMath.explicit.defenseHundredths === 200 && scaleMath.explicit.rounding === 'ceil'
+    && scaleMath.invalidScale[2] === null && scaleMath.invalidScale[3] === null && scaleMath.invalidScale[4] === null && scaleMath.invalidScale[5] === null && scaleMath.invalidScale[6] === null,
+    '倍率归一化：省略按 ×1 / ×1 / 向下处理，0、负数、超过两位小数、显式 null 和非法取整被拒绝');
+  check(scaleMath.legacyKeys === 'value|types|ignore' && scaleMath.legacyQueue.attackMultiplier === undefined
+    && JSON.stringify(scaleMath.scaledQueue) === JSON.stringify({ value: 9, types: ['fire'], ignore: 0, attackMultiplier: 0.5, defenseMultiplier: 2, rounding: 'ceil' })
+    && scaleMath.identityKeys === 'value|types|ignore' && scaleMath.badQueues.every(x => x === null),
+    '旧队列 { value, types, ignore } 保持原样；新队列只保存非默认倍率与取整；非法可选字段使整条丢弃');
+
+  await ev(() => __tmw.Tools.set('select'));
+  await newProject();
+  await tool('damage');
+  await frames();
+  const scaleUiDefault = await ev(() => {
+    const box = document.getElementById('tool-options'), a = document.getElementById('damage-attack-multiplier'), d = document.getElementById('damage-defense-multiplier');
+    const group = box.querySelector('.damage-scale-group');
+    return {
+      a: a && a.value, d: d && d.value, options: a ? Array.from(a.options).map(o => o.textContent) : [],
+      dOptions: d ? Array.from(d.options).map(o => o.textContent) : [],
+      labels: a && d ? [a.closest('label').querySelector('span').textContent, d.closest('label').querySelector('span').textContent] : [],
+      titles: a && d ? [a.getAttribute('title') || a.closest('label').getAttribute('title') || '', d.closest('label').getAttribute('title') || ''] : [],
+      rounding: !!document.getElementById('damage-rounding'), custom: !!document.querySelector('.damage-multiplier-custom'),
+      ui: { ap: __tmw.state.ui.damageAttackPreset, a: __tmw.state.ui.damageAttackMultiplier, dp: __tmw.state.ui.damageDefensePreset,
+        d: __tmw.state.ui.damageDefenseMultiplier, round: __tmw.state.ui.damageRounding },
+      group: !!group, overflow: box.scrollWidth > box.clientWidth + 1, height: Math.round(box.getBoundingClientRect().height),
+      persistent: Object.keys(__tmw.Schema.newToken({}).data).filter(k => /multiplier|rounding/i.test(k))
+    };
+  });
+  check(scaleUiDefault.a === '1' && scaleUiDefault.d === '1' && scaleUiDefault.options.join('|') === '×1（原值）|×0.5|×2|×10|自定义…'
+    && scaleUiDefault.dOptions.join('|') === scaleUiDefault.options.join('|') && scaleUiDefault.labels.join('|') === '攻击（抗性前）|防御（抗性后）'
+    && scaleUiDefault.ui.ap === '1' && scaleUiDefault.ui.a === 1 && scaleUiDefault.ui.dp === '1' && scaleUiDefault.ui.d === 1 && scaleUiDefault.ui.round === 'floor'
+    && scaleUiDefault.rounding === false && scaleUiDefault.custom === false && scaleUiDefault.group && !scaleUiDefault.overflow && scaleUiDefault.height < 100,
+    '伤害工具新增两个独立倍率，默认都是 ×1（原值），标签写明“攻击（抗性前）”“防御（抗性后）”；没有默认自定义框 / 取整框，工具条仍两行不溢出');
+  check(scaleUiDefault.persistent.length === 0 && scaleUiDefault.titles[0].includes('计算抗性前') && scaleUiDefault.titles[1].includes('抗性之后'),
+    '倍率只是伤害工具的会话参数，不是棋子 / 工程字段；两个选项的悬浮说明写清在抗性前或抗性后生效');
+
+  const scaleHistBefore = await historyInfo();
+  const scaleProjectBefore = await ev(() => JSON.stringify(__tmw.project()));
+  await setMultiplier('attack', '0.5');
+  const scalePreset = await ev(() => ({ a: document.getElementById('damage-attack-multiplier').value, d: document.getElementById('damage-defense-multiplier').value,
+    rounding: !!document.getElementById('damage-rounding'), roundingValue: document.getElementById('damage-rounding') && document.getElementById('damage-rounding').value,
+    ui: Object.assign({}, __tmw.state.ui) }));
+  check(scalePreset.a === '0.5' && scalePreset.d === '1' && scalePreset.rounding && scalePreset.roundingValue === 'floor'
+    && scalePreset.ui.damageAttackMultiplier === 0.5 && scalePreset.ui.damageDefenseMultiplier === 1 && scalePreset.ui.damageRounding === 'floor',
+    '选择预设 ×0.5 立即生效，并显示默认“向下取整”');
+  await setMultiplier('defense', '2');
+  const scaleBoth = await ev(() => ({ a: __tmw.state.ui.damageAttackMultiplier, d: __tmw.state.ui.damageDefenseMultiplier, rounding: !!document.getElementById('damage-rounding') }));
+  check(scaleBoth.a === 0.5 && scaleBoth.d === 2 && scaleBoth.rounding, '两个倍率可同时设为不同的非 1 值（攻击 ×0.5 + 防御 ×2），无需模式开关');
+  await setMultiplier('attack', '2');
+  const scaleInteger = await ev(() => ({ a: __tmw.state.ui.damageAttackMultiplier, d: __tmw.state.ui.damageDefenseMultiplier,
+    rounding: !!document.getElementById('damage-rounding'), value: __tmw.state.ui.damageRounding }));
+  check(scaleInteger.a === 2 && scaleInteger.d === 2 && !scaleInteger.rounding && scaleInteger.value === 'floor',
+    '两侧都是整数倍率时隐藏取整选项，不影响无小数的结果');
+  await setMultiplier('attack', '0.5');
+  await setRounding('ceil');
+  const scaleCeil = await ev(() => ({ value: __tmw.state.ui.damageRounding, shown: document.getElementById('damage-rounding').value }));
+  check(scaleCeil.value === 'ceil' && scaleCeil.shown === 'ceil', '任一侧带小数时可选择向上取整，两侧共用该规则');
+  await setMultiplier('defense', 'custom', 1.25);
+  await setMultiplier('attack', 'custom', 0.29);
+  const scaleCustom = await ev(() => {
+    const box = document.getElementById('tool-options');
+    return { a: __tmw.state.ui.damageAttackMultiplier, d: __tmw.state.ui.damageDefenseMultiplier, ap: __tmw.state.ui.damageAttackPreset,
+      dp: __tmw.state.ui.damageDefensePreset, ac: document.getElementById('damage-attack-custom').value, dc: document.getElementById('damage-defense-custom').value,
+      rounding: document.getElementById('damage-rounding').value, overflow: box.scrollWidth > box.clientWidth + 1, height: Math.round(box.getBoundingClientRect().height) };
+  });
+  check(scaleCustom.a === 0.29 && scaleCustom.d === 1.25 && scaleCustom.ap === 'custom' && scaleCustom.dp === 'custom'
+    && scaleCustom.ac === '0.29' && scaleCustom.dc === '1.25' && scaleCustom.rounding === 'ceil' && !scaleCustom.overflow && scaleCustom.height < 100,
+    '选择“自定义…”才出现数字框，两枚小数倍率可同时保留，向上取整在 1440×900 下仍不溢出');
+  await setMultiplier('defense', 'custom', 2);
+  await setMultiplier('attack', 'custom', 3);
+  const scaleCustomInteger = await ev(() => ({ a: __tmw.state.ui.damageAttackMultiplier, d: __tmw.state.ui.damageDefenseMultiplier,
+    rounding: !!document.getElementById('damage-rounding'), ceil: __tmw.state.ui.damageRounding }));
+  check(scaleCustomInteger.a === 3 && scaleCustomInteger.d === 2 && !scaleCustomInteger.rounding && scaleCustomInteger.ceil === 'ceil',
+    '自定义框输入整数后取整选项随即收起，既不重建工具条也不丢失当前会话的取整选择');
+  check(await historyInfo().then(h => JSON.stringify(h) === JSON.stringify(scaleHistBefore)) && (await ev(() => JSON.stringify(__tmw.project()))) === scaleProjectBefore,
+    '调整倍率与取整只改工具会话状态，不判定、不写工程或历史');
+
+  await ev(() => __tmw.Tools.set('select'));
+  await tool('damage');
+  await frames();
+  const scaleReset = await ev(() => ({ a: __tmw.state.ui.damageAttackMultiplier, d: __tmw.state.ui.damageDefenseMultiplier, r: __tmw.state.ui.damageRounding,
+    ap: __tmw.state.ui.damageAttackPreset, dp: __tmw.state.ui.damageDefensePreset, custom: !!document.querySelector('.damage-multiplier-custom'),
+    rounding: !!document.getElementById('damage-rounding') }));
+  check(scaleReset.a === 1 && scaleReset.d === 1 && scaleReset.r === 'floor' && scaleReset.ap === '1' && scaleReset.dp === '1'
+    && !scaleReset.custom && !scaleReset.rounding, '离开伤害工具再进入，两枚倍率、自定义状态与取整方式全部复位为 ×1 / 向下');
+
+  // ---------------------------------------------------------------
+  step('v1.3.2 倍率在首条、队列快照、处理明细与刷新中的行为');
+  await newProject();
+  const mxIds = await addTokens([
+    { name: '攻守', col: 4, row: 3, hpCurrent: 30, hpMax: 30, resFire: 2 },
+    { name: '护盾', col: 7, row: 3, hpCurrent: 30, hpMax: 30 }
+  ]);
+  await ev(id => __tmw.actions.updateToken(id, 'data', { shieldCurrent: 6 }, '测试准备'), mxIds[1]);
+  await tool('damage');
+  const mxGrid = await ev(() => Object.assign({}, __tmw.scene().grid));
+  const mxCell = (col, row) => ({ mx: mxGrid.offsetX + (col + 0.5) * mxGrid.size, my: mxGrid.offsetY + (row + 0.5) * mxGrid.size });
+
+  // 9 × 0.5 → 向下 4；4 − 火焰抗性 2 = 2；× 防御 2 = 4（首条冻结为 4）。
+  await prepareDamage(9, 'fire', '', 1);
+  await setMultiplier('attack', '0.5');
+  await setMultiplier('defense', '2');
+  await setRounding('floor');
+  await clearToasts();
+  await clickMap(mxCell(4, 3).mx, mxCell(4, 3).my);
+  const mxHead = await ev(id => {
+    const A = __tmw, t = A.findToken(id), s = A.scene(), h = A.History;
+    return { mark: t.data.damageMark, hp: t.data.hpCurrent, shield: t.data.shieldCurrent, queue: A.Schema.damageQueueOf(t).length,
+      undo: h.undoStack.length, label: h.undoLabel(), toast: document.getElementById('toast-root').innerText };
+  }, mxIds[0]);
+  check(mxHead.mark === 4 && mxHead.hp === 30 && mxHead.shield === 0 && mxHead.queue === 0 && mxHead.label === '伤害判定'
+    && mxHead.toast.includes('新增首条 1 枚') && mxHead.toast.includes('1 枚共 4 点待处理伤害'),
+    '首条按完整顺序冻结：9 × 攻击 0.5 向下为 4，减火焰抗性 2 得 2，× 防御 2 得 4；点击只挂起、不改 HP / 护盾');
+  await setMultiplier('attack', '10');
+  await setMultiplier('defense', '10');
+  const mxHeadFrozen = await ev(id => ({ mark: __tmw.findToken(id).data.damageMark, hp: __tmw.findToken(id).data.hpCurrent }), mxIds[0]);
+  check(mxHeadFrozen.mark === 4 && mxHeadFrozen.hp === 30, '判定后把两个倍率改成 ×10，不改写已冻结的首条');
+  await page.locator('#btn-apply-damage').click();
+  await frames();
+  const mxAfterFirst = await ev(id => { const A = __tmw, t = A.findToken(id); return { hp: t.data.hpCurrent, shield: t.data.shieldCurrent,
+    mark: t.data.damageMark, queue: A.Schema.damageQueueOf(t).length, ap: A.state.ui.damageAttackMultiplier, dp: A.state.ui.damageDefenseMultiplier }; }, mxIds[0]);
+  check(mxAfterFirst.hp === 26 && mxAfterFirst.shield === 0 && mxAfterFirst.mark === null && mxAfterFirst.queue === 0
+    && mxAfterFirst.ap === 10 && mxAfterFirst.dp === 10,
+    '“处理伤害”按冻结的首条 4 扣生命值 30→26，不改写倍率输入；伤害工具参数与其他值一样，处理完成后仍留在工具条上');
+
+  // 新首条：7 × 2 − 2 = 12；随后 0.5 / 0.5 / 向上取整的 9 进入队列。
+  await setMultiplier('attack', '2');
+  await setMultiplier('defense', '1');
+  await prepareDamage(7, 'fire', '', 1);
+  await clickMap(mxCell(4, 3).mx, mxCell(4, 3).my);
+  const mxHead12 = await ev(id => __tmw.findToken(id).data.damageMark, mxIds[0]);
+  await setMultiplier('attack', '0.5');
+  await setMultiplier('defense', '0.5');
+  await setRounding('ceil');
+  await prepareDamage(9, 'fire', '', 1);
+  await clearToasts();
+  await clickMap(mxCell(4, 3).mx, mxCell(4, 3).my);
+  const mxQueued = await ev(id => {
+    const A = __tmw, t = A.findToken(id);
+    return { mark: t.data.damageMark, hp: t.data.hpCurrent, queue: A.Schema.damageQueueOf(t).map(e => Object.assign({}, e, { types: e.types.slice() })),
+      toast: document.getElementById('toast-root').innerText };
+  }, mxIds[0]);
+  check(mxHead12 === 12 && mxQueued.mark === 12 && mxQueued.hp === 26 && mxQueued.queue.length === 1
+    && JSON.stringify(mxQueued.queue) === JSON.stringify([{ value: 9, types: ['fire'], ignore: 0, attackMultiplier: 0.5, defenseMultiplier: 0.5, rounding: 'ceil' }])
+    && mxQueued.toast.includes('入队 1 枚（原始伤害合计 9，处理时才算抗性）'),
+    '已有首条时只追加一条队列（不因两个倍率多占条目），保存原始值 9 与攻击 ×0.5、防御 ×0.5、向上取整的快照；首条 12 不变');
+  await page.click('#btn-undo');
+  await frames();
+  const mxQueueUndo = await ev(id => ({ mark: __tmw.findToken(id).data.damageMark, len: __tmw.Schema.damageQueueOf(__tmw.findToken(id)).length }), mxIds[0]);
+  await page.click('#btn-redo');
+  await frames();
+  const mxQueueRedo = await rawQueues();
+  check(mxQueueUndo.mark === 12 && mxQueueUndo.len === 0 && JSON.stringify(mxQueueRedo['攻守']) === JSON.stringify(mxQueued.queue),
+    '撤销入队移除整条记录（首条保留），重做完整恢复原始值、两个倍率与取整方式');
+  await setMultiplier('attack', '10');
+  await setMultiplier('defense', '10');
+  const mxQueueAfterEdit = await rawQueues();
+  check(JSON.stringify(mxQueueAfterEdit['攻守']) === JSON.stringify(mxQueued.queue),
+    '入队后再改工具条倍率，不改写已提交的队列快照');
+
+  await ev(() => __tmw.flushSave());
+  await page.reload();
+  await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
+  await frames();
+  await tool('damage');
+  await frames();
+  const mxReloaded = await ev(id => {
+    const A = __tmw, t = A.findToken(id);
+    return { mark: t.data.damageMark, hp: t.data.hpCurrent, queue: A.Schema.damageQueueOf(t).map(e => Object.assign({}, e, { types: e.types.slice() })),
+      ap: A.state.ui.damageAttackMultiplier, dp: A.state.ui.damageDefenseMultiplier, rounding: A.state.ui.damageRounding,
+      roundShown: !!document.getElementById('damage-rounding'), custom: !!document.querySelector('.damage-multiplier-custom') };
+  }, mxIds[0]);
+  check(mxReloaded.mark === 12 && mxReloaded.hp === 26
+    && JSON.stringify(mxReloaded.queue) === JSON.stringify(mxQueued.queue)
+    && mxReloaded.ap === 1 && mxReloaded.dp === 1 && mxReloaded.rounding === 'floor' && !mxReloaded.roundShown && !mxReloaded.custom,
+    '自动保存并刷新：未结算首条、队列原始值与可选倍率 / 取整快照完整恢复；工具条两枚倍率与取整复位为 ×1 / 向下');
+  await page.locator('#btn-damage-detail').click();
+  await frames();
+  const mxDetailPending = await readDetail();
+  const mxPendingLines = mxDetailPending.sections[1].tokens.find(t => t.name === '攻守').lines;
+  check(JSON.stringify(mxPendingLines) === JSON.stringify(['首条：-12（已计抗性、倍率，冻结）', '队列 1：火焰 9（攻击 ×0.5、防御 ×0.5；向上取整）（处理时才算抗性）']),
+    '刷新后的“当前待处理”仍能显示首条冻结值，以及队列的攻击 / 防御倍率和向上取整方式');
+  await page.locator('#modal-root .modal-foot button:text-is("关闭")').click();
+  await frames();
+
+  // 刷新后工具条是默认 ×1，再把当前控件改成 ×10 / ×10；已入队伤害仍按自己的快照结算。
+  await setMultiplier('attack', '10');
+  await setMultiplier('defense', '10');
+  const mxPendingAgain = await rawQueues();
+  check(JSON.stringify(mxPendingAgain['攻守']) === JSON.stringify(mxQueued.queue), '刷新后把两枚倍率改成 ×10，仍不改写已入队的旧快照');
+  await page.locator('#btn-apply-damage').click();
+  await frames();
+  const mxSettled = await ev(id => {
+    const A = __tmw, t = A.findToken(id), r = A.UI.lastDamageReport && A.UI.lastDamageReport.result;
+    const d = r && r.details.find(x => x.name === '攻守');
+    return { hp: t.data.hpCurrent, mark: t.data.damageMark, queue: A.Schema.damageQueueOf(t).length,
+      ap: A.state.ui.damageAttackMultiplier, dp: A.state.ui.damageDefenseMultiplier,
+      result: r && { processed: r.processed, totalDamage: r.totalDamage, hpDamage: r.hpDamage, queued: r.queued },
+      rows: d ? d.rows.map(x => ({ kind: x.kind, value: x.value, attackMultiplier: x.attackMultiplier, defenseMultiplier: x.defenseMultiplier,
+        rounding: x.rounding, resist: x.resist, net: x.net, shield: x.shield, armor: x.armor, hp: x.hp })) : null };
+  }, mxIds[0]);
+  check(mxSettled.hp === 12 && mxSettled.mark === null && mxSettled.queue === 0 && mxSettled.ap === 10 && mxSettled.dp === 10
+    && JSON.stringify(mxSettled.result) === JSON.stringify({ processed: 1, totalDamage: 14, hpDamage: 14, queued: 1 }),
+    '处理仍按提交快照：先扣冻结首条 12（HP 26→14），再算队列 ⌈9×0.5⌉=5、减抗性 2 得 3、⌈3×0.5⌉=2（HP 14→12）；之后工具条仍保留当前 ×10 / ×10');
+  check(JSON.stringify(mxSettled.rows) === JSON.stringify([
+    { kind: 'head', value: null, attackMultiplier: undefined, defenseMultiplier: undefined, rounding: undefined, resist: null, net: 12, shield: 0, armor: 0, hp: 12 },
+    { kind: 'queue', value: 9, attackMultiplier: 0.5, defenseMultiplier: 0.5, rounding: 'ceil', resist: 2, net: 2, shield: 0, armor: 0, hp: 2 }
+  ]), '处理明细结果保留队列当前抗性 2、净值 2，以及提交时的攻击 / 防御倍率和取整方式（首条已冻结，没有倍率原字段）');
+  await page.locator('#btn-damage-detail').click();
+  await frames();
+  const mxDetailDone = await readDetail();
+  const mxDoneRows = mxDetailDone.sections[0].tokens.find(t => t.name === '攻守').rows;
+  check(JSON.stringify(mxDoneRows) === JSON.stringify([
+    ['首条', '判定时已计抗性、倍率（冻结）', '—', '-12', '生命值 12', ''],
+    ['队列 1', '火焰 9（攻击 ×0.5、防御 ×0.5；向上取整）', '2', '2', '生命值 2', '']
+  ]), '“处理明细”表格显示首条已计倍率，并在队列行显示攻击 ×0.5、防御 ×0.5、向上取整、抗性 2 与净值 2');
+  await page.locator('#modal-root .modal-foot button:text-is("关闭")').click();
+  await frames();
+  await ev(() => __tmw.Tools.set('select'));
+  await tool('damage');
+  await frames();
+  const mxResetAfter = await ev(() => ({ a: __tmw.state.ui.damageAttackMultiplier, d: __tmw.state.ui.damageDefenseMultiplier,
+    r: __tmw.state.ui.damageRounding, shown: !!document.getElementById('damage-rounding') }));
+  check(mxResetAfter.a === 1 && mxResetAfter.d === 1 && mxResetAfter.r === 'floor' && !mxResetAfter.shown,
+    '处理后再切换工具，倍率与取整恢复默认；已处理完的状态不受影响');
+
+  // 防御倍率位于抗性之后、扣护盾之前：10 × 0.5 = 5，由护盾 6 全吸收，生命值不动。
+  await ev(() => __tmw.Tools.set('select'));
+  await newProject();
+  const guardIds = await addTokens([{ name: '减半盾', col: 4, row: 3, hpCurrent: 30, hpMax: 30 }]);
+  await ev(id => __tmw.actions.updateToken(id, 'data', { shieldCurrent: 6 }, '测试准备'), guardIds[0]);
+  await tool('damage');
+  const guardGrid = await ev(() => Object.assign({}, __tmw.scene().grid));
+  const guardCell = { mx: guardGrid.offsetX + 4.5 * guardGrid.size, my: guardGrid.offsetY + 3.5 * guardGrid.size };
+  await prepareDamage(10, 'fire', '', 1);
+  await setMultiplier('defense', '0.5');
+  await setRounding('floor');
+  await clickMap(guardCell.mx, guardCell.my);
+  const guardMark = await ev(id => { const t = __tmw.findToken(id); return { mark: t.data.damageMark, hp: t.data.hpCurrent, shield: t.data.shieldCurrent }; }, guardIds[0]);
+  check(guardMark.mark === 5 && guardMark.hp === 30 && guardMark.shield === 6,
+    '防御倍率在结算前已作用于待处理值：10 × 0.5 向下为 5，点击时只挂起 -5，未动护盾与生命值');
+  await page.locator('#btn-apply-damage').click();
+  await frames();
+  const guardDone = await ev(id => { const t = __tmw.findToken(id); return { hp: t.data.hpCurrent, shield: t.data.shieldCurrent, mark: t.data.damageMark }; }, guardIds[0]);
+  check(guardDone.hp === 30 && guardDone.shield === 1 && guardDone.mark === null,
+    '防御倍率在抗性之后、扣护盾之前：5 点由护盾 6 吸收后余 1，生命值不扣；不是先由护盾吸收 6 再把余下 4 减半');
+
+  // ---------------------------------------------------------------
+  step('v1.3.2 自定义倍率、取整与溢出的校验，以及整次拒绝');
+  await ev(() => __tmw.Tools.set('select'));
+  await newProject();
+  const badIds = await addTokens([{ name: '倍率校验', col: 4, row: 3, hpCurrent: 20, hpMax: 20 }]);
+  await tool('damage');
+  const badGrid = await ev(() => Object.assign({}, __tmw.scene().grid));
+  const badCell = { mx: badGrid.offsetX + 4.5 * badGrid.size, my: badGrid.offsetY + 3.5 * badGrid.size };
+  const badApi = await ev(id => {
+    const A = __tmw, g = A.scene().grid, t = A.findToken(id);
+    const sq = A.Tools.hitSquare(A.scene(), 1, g.offsetX + 4.5 * g.size, g.offsetY + 3.5 * g.size);
+    const reason = scale => A.actions.judgeDamage(10, ['fire'], sq, 0, undefined, scale).reason;
+    const before = JSON.stringify({ mark: t.data.damageMark, queue: t.data.damageQueue, hp: t.data.hpCurrent });
+    const hist = A.History.undoStack.length;
+    const attackBad = [null, 0, -1, 0.001, 1.234, NaN, Infinity, '2'].map(v => reason({ attack: v }));
+    const defenseBad = [null, 0, -1, 0.001, 1.234, NaN, Infinity, '2'].map(v => reason({ defense: v }));
+    const roundingBad = [null, 'nearest', 1].map(v => reason({ rounding: v }));
+    const shapeBad = ['x', [], true].map(v => reason(v));
+    const overflow = A.actions.judgeDamage(Number.MAX_SAFE_INTEGER, ['fire'], sq, 0, undefined, { attack: 2 });
+    return { attackBad, defenseBad, roundingBad, shapeBad, overflow: overflow.ok + ':' + overflow.reason,
+      unchanged: JSON.stringify({ mark: t.data.damageMark, queue: t.data.damageQueue, hp: t.data.hpCurrent }) === before,
+      histSame: A.History.undoStack.length === hist, boundary: A.Schema.normalizeDamageScale({ attack: 0.01, defense: 999.99 }) };
+  }, badIds[0]);
+  check(badApi.attackBad.every(x => x === 'invalid-attack') && badApi.defenseBad.every(x => x === 'invalid-defense')
+    && badApi.roundingBad.every(x => x === 'invalid-rounding') && badApi.shapeBad.every(x => x === 'invalid-scale'),
+    '动作层拒绝两枚倍率的 null / 0 / 负数 / 不足 0.01 / 超过两位小数 / NaN / Infinity / 字符串，以及非法取整和整个参数对象');
+  check(badApi.overflow === 'false:damage-overflow' && badApi.unchanged && badApi.histSame
+    && badApi.boundary.attackHundredths === 1 && badApi.boundary.defenseHundredths === 99999 && badApi.boundary.rounding === 'floor',
+    '倍率导致结果超出安全整数时返回 damage-overflow；所有非法调用不写标记、队列、HP 或历史；0.01 到 999.99 的两位小数边界可接受');
+
+  await prepareDamage(10, 'fire', '', 1);
+  await setMultiplier('attack', 'custom', '');
+  await clearToasts();
+  await clickMap(badCell.mx, badCell.my);
+  const badAttackToast = await toastText();
+  await setMultiplier('attack', '1');
+  await setMultiplier('defense', 'custom', '');
+  await clearToasts();
+  await clickMap(badCell.mx, badCell.my);
+  const badDefenseToast = await toastText();
+  await setMultiplier('defense', '1');
+  await setMultiplier('attack', 'custom', '1.234');
+  await clearToasts();
+  await clickMap(badCell.mx, badCell.my);
+  const badDecimalsToast = await toastText();
+  const badAfterUi = await ev(id => { const t = __tmw.findToken(id); return { mark: t.data.damageMark, queue: __tmw.Schema.damageQueueOf(t).length, hp: t.data.hpCurrent, label: __tmw.History.undoLabel() }; }, badIds[0]);
+  check(badAttackToast.includes('攻击倍率必须填写大于 0、最多两位小数的数值') && badDefenseToast.includes('防御倍率必须填写大于 0、最多两位小数的数值')
+    && badDecimalsToast.includes('攻击倍率必须填写大于 0、最多两位小数的数值') && badAfterUi.mark === null && badAfterUi.queue === 0 && badAfterUi.hp === 20,
+    '界面在自定义倍数留空或超过两位小数时分别对攻击 / 防御给出提示，整次点击不写任何伤害');
+  await setMultiplier('attack', 'custom', '0.01');
+  await setMultiplier('defense', '1');
+  await clearToasts();
+  await clickMap(badCell.mx, badCell.my);
+  const minBoundary = await ev(id => { const t = __tmw.findToken(id); return { mark: t.data.damageMark, hp: t.data.hpCurrent, label: __tmw.History.undoLabel() }; }, badIds[0]);
+  check(minBoundary.mark === 0 && minBoundary.hp === 20 && minBoundary.label === '伤害判定',
+    '自定义倍率 0.01 是合法下界：10 × 0.01 向下为 0，首条记 ZERO，不扣生命值');
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

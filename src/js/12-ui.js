@@ -178,6 +178,58 @@ function factionFilterGroup(prefix) {
     h('label', {class:'hit-option', for: select.id}, h('span', null, '目标阵营'), select),
     h('label', {class:'hit-option', for: invert.id, title:'不勾选：只对所选阵营生效；勾选：避开所选阵营'}, invert, h('span', null, '反转')));
 }
+// 伤害倍率：默认 ×1（原值），常用倍率直接选，自定义时才出现数字框。
+// 两个倍率都只是本次伤害工具会话的临时参数；攻击在抗性前，防御在抗性后，都只作用于伤害值。
+const DAMAGE_MULTIPLIER_OPTIONS = [
+  { id:'1', label:'×1（原值）' },
+  { id:'0.5', label:'×0.5' },
+  { id:'2', label:'×2' },
+  { id:'10', label:'×10' },
+  { id:'custom', label:'自定义…' }
+];
+function damageMultiplierGroup(prefix, valueKey, label, title, note) {
+  const ui = App.state.ui, modeKey = prefix + 'Preset';
+  const mode = DAMAGE_MULTIPLIER_OPTIONS.some(function (o) { return o.id === ui[modeKey]; }) ? ui[modeKey] : '1';
+  const select = selectInput(mode, DAMAGE_MULTIPLIER_OPTIONS, function (v) {
+    ui[modeKey] = v;
+    if (v !== 'custom') ui[valueKey] = Number(v);
+    UI.renderToolOptions(true);
+  });
+  select.id = prefix.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }) + '-multiplier';
+  select.setAttribute('aria-label', title);
+  const out = [h('label', {class:'hit-option', for:select.id, title:note}, h('span', null, label), select)];
+  if (mode === 'custom') {
+    const input = h('input', {type:'number', id:select.id.replace(/-multiplier$/, '-custom'), class:'damage-multiplier-custom',
+      min:'0.01', step:'0.01', value:ui[valueKey] === null ? '' : ui[valueKey], placeholder:'倍率', autocomplete:'off',
+      'aria-label':title + '自定义值', title:'大于 0，最多两位小数',
+      oninput:function (ev) { ui[valueKey] = U.parseNum(ev.target.value); syncDamageRoundingControl(); }});
+    out.push(input);
+  }
+  return out;
+}
+function damageHasFraction() {
+  const ui = App.state.ui;
+  return [ui.damageAttackMultiplier, ui.damageDefenseMultiplier].some(function (v) { return U.isNum(v) && Math.round(v) !== v; });
+}
+function damageRoundingControl() {
+  if (!damageHasFraction()) return [];
+  const select = selectInput(App.state.ui.damageRounding, [{id:'floor', label:'向下取整'}, {id:'ceil', label:'向上取整'}], function (v) {
+    App.state.ui.damageRounding = v === 'ceil' ? 'ceil' : 'floor';
+  });
+  select.id = 'damage-rounding';
+  select.setAttribute('aria-label', '小数取整方式');
+  return [h('label', {class:'hit-option', for:select.id,
+    title:'任一倍率乘出小数时按此规则取整；攻击与防御两次乘法各取整一次，两侧共用同一规则'}, h('span', null, '取整'), select)];
+}
+// 自定义数字框只改 value 时不重建整条工具条（避免丢焦点），在这里原地补上 / 收起取整选项。
+function syncDamageRoundingControl() {
+  const slot = document.getElementById('damage-rounding-slot');
+  if (!slot) return;
+  const current = document.getElementById('damage-rounding');
+  const group = current && current.closest('label');
+  if (!damageHasFraction()) { if (group) group.remove(); }
+  else if (!current) slot.replaceChildren.apply(slot, damageRoundingControl());
+}
 UI.renderToolOptions = function (force) {
   const box = $('tool-options'), id = Tools.currentId, tool = Tools.current();
   const sig = toolOptionsSignature(id);
@@ -272,6 +324,13 @@ UI.renderToolOptions = function (force) {
       title:'勾选后填写非负整数：对应伤害类型的正抗性先减去此值，最低为 0；没有抗性或负抗性（弱点）不会被降成更负',
       oninput: function (ev) { ui.damageIgnoreValue = U.parseNum(ev.target.value); }});
     // 伤害工具条固定两行：第一行是判定参数，第二行是阵营过滤器、忽视抗性与操作按钮。
+    const scaleGroup = h('span', {class:'damage-scale-group'},
+      h('span', {class:'muted'}, '倍率：'),
+      ...damageMultiplierGroup('damageAttack', 'damageAttackMultiplier', '攻击（抗性前）',
+        '攻击倍率（抗性前）', '在计算抗性前乘基础伤害，只乘伤害值，不乘抗性'),
+      ...damageMultiplierGroup('damageDefense', 'damageDefenseMultiplier', '防御（抗性后）',
+        '防御倍率（抗性后）', '在抗性之后、扣护盾 / 装甲之前乘伤害；只乘伤害值，不乘抗性或护盾 / 装甲余额'),
+      h('span', {id:'damage-rounding-slot'}, ...damageRoundingControl()));
     kids.push(
       h('div', {class:'tool-options-row'},
         h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')),
@@ -282,6 +341,7 @@ UI.renderToolOptions = function (force) {
         h('label', {class:'hit-option', for:'damage-range'}, h('span', null, '范围'), damageRange)),
       h('div', {class:'tool-options-row'},
         factionFilterGroup('damage'),
+        scaleGroup,
         h('span', {class:'damage-ignore-group'},
           h('label', {class:'hit-option', for:'damage-ignore', title:'勾选并填写非负整数后，对应伤害类型的正抗性先减去该值（最低为 0，不会变成负抗性；负抗性弱点原样保留）'}, damageIgnore, h('span', null, '忽视抗性')),
           damageIgnoreValue),
@@ -410,12 +470,18 @@ UI.judgeDamage = function (square) {
   const types = ui.damageType ? [ui.damageType].concat(ui.damageType2 ? [ui.damageType2] : []) : [];
   // 未勾选“忽视抗性”时无论数值框里有什么都不参与计算；勾选后交给动作层校验非负整数。
   const ignore = ui.damageIgnore ? ui.damageIgnoreValue : 0;
-  const r = Actions.judgeDamage(ui.damageValue, types, square, ignore, { factionId: ui.damageFaction, invert: ui.damageFactionInvert });
+  const scale = { attack: ui.damageAttackMultiplier, defense: ui.damageDefenseMultiplier, rounding: ui.damageRounding };
+  const r = Actions.judgeDamage(ui.damageValue, types, square, ignore, { factionId: ui.damageFaction, invert: ui.damageFactionInvert }, scale);
   if (!r.ok) {
     if (r.reason === 'invalid-damage') UI.toast('请先填写非负整数伤害值（抗性应用前的数值）', 'warn');
     else if (r.reason === 'duplicate-type') UI.toast('两种伤害类型不能相同', 'warn');
     else if (r.reason === 'invalid-type') UI.toast('请先选择一种伤害类型；双属性需选择第二种不同的类型', 'warn');
     else if (r.reason === 'invalid-ignore') UI.toast('忽视抗性值必须填写非负整数（0 或留空表示不忽视）', 'warn');
+    else if (r.reason === 'invalid-attack') UI.toast('攻击倍率必须填写大于 0、最多两位小数的数值', 'warn');
+    else if (r.reason === 'invalid-defense') UI.toast('防御倍率必须填写大于 0、最多两位小数的数值', 'warn');
+    else if (r.reason === 'invalid-rounding') UI.toast('取整方式无效，请选择向下取整或向上取整', 'warn');
+    else if (r.reason === 'damage-overflow') UI.toast('倍率折算后的伤害超出可表示范围，请降低伤害值或倍率', 'warn');
+    else if (r.reason === 'invalid-scale') UI.toast('伤害倍率参数无效，请检查两个倍率与取整选项', 'warn');
     else if (r.reason === 'invalid-faction') UI.toast('所选阵营已不存在，请重新选择目标阵营', 'warn');
     else if (r.reason === 'queue-full') UI.toast('有 ' + r.queueFull + ' 枚棋子的伤害队列已满（上限 ' + Schema.DAMAGE_QUEUE_MAX + ' 条），请先处理伤害；本次没有写入任何伤害', 'warn');
     return r;
@@ -475,6 +541,29 @@ UI.lastDamageReport = null;
 function damageTypeNames(types) {
   return (types || []).map(function (id) { return Schema.RESISTANCE_TYPE_MAP[id] ? Schema.RESISTANCE_TYPE_MAP[id].label : String(id); }).join('＋');
 }
+function damageMultiplierText(value) {
+  return String(Math.round(value * 100) / 100);
+}
+// 队列项 / 明细行在忽略抗性之外还可能带提交时的攻击、防御倍率与取整方式。
+// 默认 ×1 与向下取整不写进字符串，旧明细文案保持不变。
+function damageQueueSuffix(entry) {
+  const parts = [];
+  const factors = [];
+  const a = entry.attackMultiplier === undefined ? 1 : entry.attackMultiplier;
+  const d = entry.defenseMultiplier === undefined ? 1 : entry.defenseMultiplier;
+  if (a !== 1) factors.push('攻击 ×' + damageMultiplierText(a));
+  if (d !== 1) factors.push('防御 ×' + damageMultiplierText(d));
+  if (factors.length) {
+    parts.push(factors.join('、'));
+    const aHundredths = Schema.damageMultiplierHundredths(a);
+    const dHundredths = Schema.damageMultiplierHundredths(d);
+    if ((aHundredths !== null && aHundredths % 100 !== 0) || (dHundredths !== null && dHundredths % 100 !== 0)) {
+      parts.push(entry.rounding === 'ceil' ? '向上取整' : '向下取整');
+    }
+  }
+  if (entry.ignore > 0) parts.push('忽视抗性 ' + entry.ignore);
+  return parts.length ? '（' + parts.join('；') + '）' : '';
+}
 function damageLayersText(row) {
   const parts = [];
   if (row.shield) parts.push('护盾 ' + row.shield);
@@ -486,10 +575,10 @@ function damageRowCells(row) {
   const note = [];
   (row.depleted || []).forEach(function (id) { note.push(Schema.POOL_TYPE_MAP[id].label + '耗尽，附带抗性已清除'); });
   if (row.kind === 'head') {
-    return ['首条', '判定时已计抗性（冻结）', '—', row.net === 0 ? 'ZERO' : '-' + row.net, damageLayersText(row), note.join('；')];
+    return ['首条', '判定时已计抗性、倍率（冻结）', '—', row.net === 0 ? 'ZERO' : '-' + row.net, damageLayersText(row), note.join('；')];
   }
   if (row.net === 0) note.push('完全抵消');
-  return ['队列 ' + row.index, damageTypeNames(row.types) + ' ' + row.value + (row.ignore > 0 ? '（忽视抗性 ' + row.ignore + '）' : ''),
+  return ['队列 ' + row.index, damageTypeNames(row.types) + ' ' + row.value + damageQueueSuffix(row),
     String(row.resist), String(row.net), damageLayersText(row), note.join('；')];
 }
 function damageReportTable(rows) {
@@ -517,13 +606,13 @@ UI.openDamageDetail = function () {
   const pending = scene ? scene.tokens.filter(function (t) { return hasHead(t) || Schema.damageQueueOf(t).length > 0; }) : [];
   const pendingSection = h('div', {class:'damage-detail-section'},
     h('div', {class:'damage-detail-title'}, '当前待处理（只读）'),
-    h('div', {class:'damage-detail-note'}, '处理时先扣首条（已计抗性的冻结净值），再按队列顺序逐条用当时的抗性重算。这里不提供单条删除，误点请用撤销。'),
+    h('div', {class:'damage-detail-note'}, '处理时先扣首条（已计抗性与倍率的冻结净值），再按队列顺序逐条用当时的抗性重算，并套用各项提交时记录的倍率与取整方式。这里不提供单条删除，误点请用撤销。'),
     pending.length
       ? h('div', {class:'damage-detail-box'}, pending.map(function (t) {
           const lines = [];
-          if (hasHead(t)) lines.push('首条：' + (t.data.damageMark === 0 ? 'ZERO' : '-' + t.data.damageMark) + '（已计抗性，冻结）');
+          if (hasHead(t)) lines.push('首条：' + (t.data.damageMark === 0 ? 'ZERO' : '-' + t.data.damageMark) + '（已计抗性、倍率，冻结）');
           Schema.damageQueueOf(t).forEach(function (entry, i) {
-            lines.push('队列 ' + (i + 1) + '：' + damageTypeNames(entry.types) + ' ' + entry.value + (entry.ignore > 0 ? '（忽视抗性 ' + entry.ignore + '）' : '') + '（处理时才算抗性）');
+            lines.push('队列 ' + (i + 1) + '：' + damageTypeNames(entry.types) + ' ' + entry.value + damageQueueSuffix(entry) + '（处理时才算抗性）');
           });
           return h('div', {class:'damage-token'}, h('div', {class:'damage-token-name'}, t.base.name),
             h('div', {class:'damage-pending-lines'}, lines.map(function (line) { return h('div', null, line); })));

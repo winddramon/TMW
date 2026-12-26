@@ -394,7 +394,8 @@ Tools.register({
 
 // 伤害判定：输入减免前的伤害值，选择一种或两种不同的伤害类型与方形范围。
 // 与命中判定一样，浮动预览和判定参数只存在界面状态。点击时：没有首条的棋子按当前有效抗性算出净值写进 damageMark（冻结），
-// 已有首条的棋子把原始值、类型与本次忽视抗性追加进 damageQueue（结算时才算抗性）。
+// 已有首条的棋子把原始值、类型、本次忽视抗性以及倍率快照追加进 damageQueue（结算时才算抗性）。
+// 攻击倍率在抗性前、防御倍率在抗性后，两侧可以同时生效；自定义与取整方式都只存在本次工具会话。
 // 有效抗性包含本体与余额为正的护盾 / 装甲附带抗性；这里只写标记或入队，护盾、装甲和生命值等到“处理伤害”才变化。
 Tools.register({
   id: 'damage', label: '伤害', cursor: 'crosshair',
@@ -402,6 +403,9 @@ Tools.register({
   enter: function () {
     const ui = App.state.ui;
     ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
+    ui.damageAttackPreset = '1'; ui.damageAttackMultiplier = 1;
+    ui.damageDefensePreset = '1'; ui.damageDefenseMultiplier = 1;
+    ui.damageRounding = 'floor';
     ui.damageInitiator = '';
     ui.damageIgnore = false; ui.damageIgnoreValue = null;
     ui.damageFaction = ''; ui.damageFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”

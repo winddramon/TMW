@@ -88,12 +88,78 @@ Schema.resistanceAfterIgnore = function (resistance, ignoreResistance) {
   return Math.max(0, base - ignore);
 };
 
-// ---------- 伤害队列（v1.3.0） ----------
+// ---------- 伤害倍率（v1.3.2） ----------
+// 倍率是正数、最多两位小数，按百分之一为单位的整数校验和保存，避免浮点误差。
+// 一次伤害可以同时有攻击倍率（抗性前）和防御倍率（抗性后）；两者都只乘伤害值，不乘抗性或护盾 / 装甲余额。
+// 小数每次乘法后取整：floor 向下、ceil 向上。倍率本身只留在伤害工具会话和未结算的队列快照里，不是棋子的常驻属性。
+Schema.DAMAGE_MULTIPLIER_DEFAULT_HUNDREDTHS = 100;
+Schema.DAMAGE_ROUNDING_DEFAULT = 'floor';
+Schema.damageMultiplierHundredths = function (value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
+  const scaled = value * 100;
+  const hundredths = Math.round(scaled);
+  if (!Number.isSafeInteger(hundredths) || hundredths <= 0) return null;
+  if (Math.abs(scaled - hundredths) > 1e-7 * Math.max(1, Math.abs(scaled))) return null;
+  return hundredths;
+};
+// 伤害加成参数归一化：省略整个 scale 视为 ×1 / ×1 / 向下（兼容旧调用）；
+// 但对象里显式传入的 null、0、负数、超过两位小数等非法值必须拒绝，不能悄悄回退成 ×1。
+// 返回 { attackHundredths, defenseHundredths, rounding }；非法返回 null。
+Schema.normalizeDamageScale = function (scale) {
+  if (scale === undefined || scale === null) {
+    return { attackHundredths: 100, defenseHundredths: 100, rounding: 'floor' };
+  }
+  if (!scale || typeof scale !== 'object' || Array.isArray(scale)) return null;
+  const attack = scale.attack === undefined ? 1 : scale.attack;
+  const defense = scale.defense === undefined ? 1 : scale.defense;
+  const rounding = scale.rounding === undefined ? 'floor' : scale.rounding;
+  if (rounding !== 'floor' && rounding !== 'ceil') return null;
+  const attackHundredths = Schema.damageMultiplierHundredths(attack);
+  const defenseHundredths = Schema.damageMultiplierHundredths(defense);
+  if (attackHundredths === null || defenseHundredths === null) return null;
+  return { attackHundredths: attackHundredths, defenseHundredths: defenseHundredths, rounding: rounding };
+};
+// 整数伤害乘以用百分数表示的倍率，并按固定方向取整；结果不是安全整数时返回 null。
+// 使用 BigInt 完成整数乘除，避免 0.29 × 100 之类的二进制浮点误差导致向下 / 向上取整差 1。
+Schema.scaleDamageAmount = function (amount, hundredths, rounding) {
+  if (!Number.isSafeInteger(amount) || amount < 0 || !Number.isSafeInteger(hundredths) || hundredths <= 0) return null;
+  if (rounding === undefined || rounding === null) rounding = 'floor';
+  if (rounding !== 'floor' && rounding !== 'ceil') return null;
+  const product = BigInt(amount) * BigInt(hundredths);
+  const rounded = rounding === 'ceil' ? (product + 99n) / 100n : product / 100n;
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(rounded);
+};
+// 对一枚棋子按既定顺序算出一次伤害的完整结果：
+// 攻击倍率 → 取整 → 有效抗性（含忽视）→ 下限 0 → 防御倍率 → 取整。
+Schema.damageWithScale = function (token, damageValue, damageTypes, ignoreResistance, scale) {
+  if (!scale) return null;
+  const attackDamage = Schema.scaleDamageAmount(damageValue, scale.attackHundredths, scale.rounding);
+  if (attackDamage === null) return null;
+  const resist = Schema.damageResistance(token, damageTypes, ignoreResistance);
+  const afterResistance = Math.max(0, attackDamage - resist);
+  const net = Schema.scaleDamageAmount(afterResistance, scale.defenseHundredths, scale.rounding);
+  if (net === null) return null;
+  return { attackDamage: attackDamage, resist: resist, afterResistance: afterResistance, net: net };
+};
+// 队列项里只把非默认倍率 / 取整保存为可选字段，旧版 { value, types, ignore } 保持原样可读。
+Schema.damageQueueEntryScale = function (entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+  return Schema.normalizeDamageScale({
+    attack: entry.attackMultiplier === undefined ? 1 : entry.attackMultiplier,
+    defense: entry.defenseMultiplier === undefined ? 1 : entry.defenseMultiplier,
+    rounding: entry.rounding === undefined ? 'floor' : entry.rounding
+  });
+};
+
+// ---------- 伤害队列（v1.3.0；v1.3.2 加入倍率快照） ----------
 // 首条伤害沿用 data.damageMark：点击判定时就按当时抗性算好净值并冻结，处理时不再应用抗性。
 // 之后的伤害不覆盖首条，而是把“原始伤害值 + 伤害类型 + 本次忽视抗性”追加进 data.damageQueue，
 // 抗性留到“处理伤害”时逐条重算：前一条结算后池余额与附带抗性可能已经变化。
+// v1.3.2 起队列项还带上本次提交时的非默认攻击 / 防御倍率与取整方式，处理前改工具条参数不影响已入队伤害。
 Schema.DAMAGE_QUEUE_MAX = 10;
-// 一条队列项归一化为 { value, types, ignore }；任一项非法则整条丢弃（返回 null）。
+// 一条队列项归一化为 { value, types, ignore }，倍率非默认时再带
+// attackMultiplier / defenseMultiplier / rounding；任一项非法则整条丢弃（返回 null）。
 Schema.normalizeDamageQueueEntry = function (v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   if (!Number.isSafeInteger(v.value) || v.value < 0) return null;
@@ -101,7 +167,16 @@ Schema.normalizeDamageQueueEntry = function (v) {
   if (types.length < 1 || types.length > 2 || new Set(types).size !== types.length) return null;
   const ignore = v.ignore === undefined || v.ignore === null ? 0 : v.ignore;
   if (!Number.isSafeInteger(ignore) || ignore < 0) return null;
-  return { value: v.value, types: types, ignore: ignore };
+  const scale = Schema.damageQueueEntryScale(v);
+  if (!scale) return null;
+  const out = { value: v.value, types: types, ignore: ignore };
+  const attack = v.attackMultiplier === undefined ? 100 : scale.attackHundredths;
+  const defense = v.defenseMultiplier === undefined ? 100 : scale.defenseHundredths;
+  if (attack !== 100) out.attackMultiplier = attack / 100;
+  if (defense !== 100) out.defenseMultiplier = defense / 100;
+  // 只有带小数的倍率才有取整动作；两侧都是整数倍率时丢弃无意义的取整标记，保持旧队列形状。
+  if (scale.rounding !== 'floor' && (attack % 100 !== 0 || defense % 100 !== 0)) out.rounding = scale.rounding;
+  return out;
 };
 // 队列归一化：丢弃非法项；超过上限时只保留最早的 DAMAGE_QUEUE_MAX 条（数组顺序就是结算顺序）。
 Schema.normalizeDamageQueue = function (v) {
