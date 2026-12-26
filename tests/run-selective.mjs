@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 条件验收执行器：按 git 改动（或显式 --files）选择要跑的套件。
 //
-//   node tests/run-selective.mjs --all                 全量 1379 项（九个默认套件）
+//   node tests/run-selective.mjs --all                 全量 1401 项（十个默认套件）
 //   node tests/run-selective.mjs --changed             按工作区相对 HEAD 的改动选择套件
 //   node tests/run-selective.mjs --changed --base HEAD~1   按相对某个提交的改动选择
 //   node tests/run-selective.mjs --changed --render    同时生成可选视觉快照（tests/tmp/visual/）
@@ -31,9 +31,10 @@ const SUITES = {
   pools: { file: 'tests/pools.js', label: '护盾 / 装甲余额、附带抗性、聚合减伤、首条冻结与队列逐条结算（121 项）' },
   faction: { file: 'tests/faction.js', label: '阵营 / 阵营设置 / 命中 · 伤害目标过滤器（72 项）' },
   initiator: { file: 'tests/initiator.js', label: '命中 / 伤害发起者、右键发起与命中两行工具条（39 项）' },
-  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1379 项）' },
+  'card-docx': { file: 'tests/card-docx.js', label: '角色卡 DOCX 读取 / 旧版 DOC 另存提示 / 错误分支（22 项）' },
+  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1401 项）' },
 };
-const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit', 'damage', 'pools', 'faction', 'initiator'];
+const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit', 'damage', 'pools', 'faction', 'initiator', 'card-docx'];
 const ALL = ORDER.slice();
 
 // 规则按顺序匹配，第一个命中的生效。suites 为空数组表示已知的非测试改动（文档 / 仓库配置）。
@@ -50,10 +51,10 @@ const RULES = [
   { re: /^src\/js\/10-clipboard\.js$/, suites: ['acceptance', 'selection'], why: '整组命令与剪贴板（selection 主体 + acceptance 副本 / 删除段）' },
   { re: /^src\/js\/12-keys\.js$/, suites: ['acceptance', 'selection'], why: '快捷键（acceptance 快捷键段 + selection 登记 / 弹窗）' },
   { re: /^src\/styles\.css$/, suites: ['acceptance', 'selection', 'token-text', 'hit', 'damage', 'pools', 'faction', 'initiator'], why: '样式 / 布局（属性栏布局、渲染采样与命中 / 伤害选项条、抗性表格、护盾 / 装甲编辑区、阵营设置弹窗、发起者下拉框）' },
-  { re: /^src\/js\/12-ui\.js$/, suites: ['acceptance', 'selection', 'distance', 'hit', 'damage', 'pools', 'faction', 'initiator'], why: '界面（acceptance 主流程、selection 面板、distance 选项条 / 截图按钮、hit 选项与回避列、damage 面板与抗性列、pools 表格提交与右侧编辑、faction 面板 / 弹窗 / 过滤器、initiator 下拉与右键入口）' },
+  { re: /^src\/js\/12-ui\.js$/, suites: ['acceptance', 'selection', 'distance', 'hit', 'damage', 'pools', 'faction', 'initiator', 'card-docx'], why: '界面（acceptance 主流程、selection 面板、distance 选项条 / 截图按钮、hit 选项与回避列、damage 面板与抗性列、pools 表格提交与右侧编辑、faction 面板 / 弹窗 / 过滤器、initiator 下拉与右键入口、card-docx 文件导入入口）' },
 
   // 版本文本只影响 acceptance 的版本 / 履历段。
-  { re: /^src\/(version|更新履历)\.txt$/, suites: ['acceptance', 'hit', 'damage', 'pools', 'faction', 'initiator'], why: '版本号 / 更新履历（acceptance 版本段、hit / damage / pools / faction / initiator 版本检查）' },
+  { re: /^src\/(version|更新履历)\.txt$/, suites: ['acceptance', 'hit', 'damage', 'pools', 'faction', 'initiator', 'card-docx'], why: '版本号 / 更新履历（acceptance 版本段，hit / damage / pools / faction / initiator / card-docx 版本检查）' },
 
   // 跨模块共享核心 / 构建 / 依赖 / 产物：无法排除对其他套件的影响，一律全量。
   { re: /^(build\.mjs|src\/index\.html|package\.json|package-lock\.json)$/, suites: ALL, why: '构建 / 依赖配置（跨套件，全量）' },
@@ -70,19 +71,20 @@ const RULES = [
   { re: /^tests\/pools\.js$/, suites: ['pools'], why: '测试脚本自身' },
   { re: /^tests\/faction\.js$/, suites: ['faction'], why: '测试脚本自身' },
   { re: /^tests\/initiator\.js$/, suites: ['initiator'], why: '测试脚本自身' },
+  { re: /^tests\/card-docx\.js$/, suites: ['card-docx'], why: '测试脚本自身' },
   { re: /^tests\/assets\//, suites: ['acceptance'], why: '测试夹具（acceptance 使用）' },
   { re: /^tests\/visual\//, suites: ['visual'], why: '视觉快照工具 / 夹具自身' },
   { re: /^tests\/shots\//, suites: [], why: '旧截图产物（已移出跟踪）' },
   { re: /^tests\/run-selective\.mjs$/, suites: ALL, why: '条件执行器自身（全量复核）' },
 ];
 
-const EST_MS = { acceptance: 61000, selection: 17000, distance: 9000, 'token-text': 7000, hit: 25000, damage: 32000, pools: 45000, faction: 40000, initiator: 18000, visual: 0 };
+const EST_MS = { acceptance: 61000, selection: 17000, distance: 9000, 'token-text': 7000, hit: 25000, damage: 32000, pools: 45000, faction: 40000, initiator: 18000, 'card-docx': 18000, visual: 0 };
 
 function usage() {
   return [
     '用法：node tests/run-selective.mjs <--all | --changed> [选项]',
     '',
-    '  --all                 运行九个默认套件（1379 项）',
+    '  --all                 运行十个默认套件（1401 项）',
     '  --changed             按 git 改动选择套件；默认比较工作区与 HEAD（含未跟踪文件）',
     '  --base <ref>          与 --changed 搭配，比较工作区相对 <ref> 的改动',
     '  --files <a,b,...>     不查 git，直接按给定改动文件列表选择（隐含 --changed）',
@@ -211,7 +213,7 @@ function main() {
 
   if (args.mode === 'all') {
     selection = { fallback: null, hits: [], selected: new Set(ALL) };
-    selectionNote = '--all：运行全部九个默认套件';
+    selectionNote = '--all：运行全部十个默认套件';
   } else {
     if (args.files) {
       changedFiles = Array.from(new Set(args.files));

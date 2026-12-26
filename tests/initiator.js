@@ -56,7 +56,7 @@ let browser = null;
       selectors: ['#hit-initiator', '#damage-initiator'].map(s => !!document.querySelector(s)),
       serialized: JSON.stringify(A.state.project) };
   });
-  check(boot.version === '1.3.2' && boot.button.includes('1.3.2'), '应用版本更新为 1.3.2，顶栏版本按钮同步显示');
+  check(boot.version === '1.3.3' && boot.button.includes('1.3.3'), '应用版本更新为 1.3.3，顶栏版本按钮同步显示');
   check(boot.hit === '' && boot.damage === '' && boot.selectors.join('|') === 'false|false' && !boot.serialized.includes('initiator'),
     '初始化时命中 / 伤害发起者均为空（不指定），工程数据不含发起者字段，只有进入对应工具才出现下拉框');
 

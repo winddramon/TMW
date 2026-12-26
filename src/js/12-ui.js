@@ -50,6 +50,83 @@ function selectInput(value, options, onchange) {
   return el;
 }
 
+// ---------- DOCX 角色卡读取 ----------
+// 旧版 .doc 是 OLE2 复合文档，不是 DOCX 使用的 ZIP，无法走下面的读取路线。
+const OLD_WORD_CARD_MESSAGE = '不支持旧版 Word（.doc）。请在 Word 或 WPS 中另存为 .docx 后再读取，或直接粘贴文字。';
+function isOldWordCard(bytes) {
+  return bytes.length >= 8 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0
+    && bytes[4] === 0xa1 && bytes[5] === 0xb1 && bytes[6] === 0x1a && bytes[7] === 0xe1;
+}
+// 只读取 DOCX 的 word/document.xml：ZIP 目录与本地文件头由这里定位，
+// DEFLATE 解压交给浏览器原生 DecompressionStream，不加载其他 Word 部件。
+async function readWordCard(file) {
+  if (file.size > 60 * 1024 * 1024) throw Error('Word 文件过大（超过 60 MB），请将角色卡文字复制后粘贴。');
+  const bytes = new Uint8Array(await file.arrayBuffer()), v = new DataView(bytes.buffer), u = function (i) { return v.getUint16(i, true); },
+    l = function (i) { return v.getUint32(i, true); }, utf = new TextDecoder();
+  if (isOldWordCard(bytes)) throw Error('这个文件是旧版 .doc 或受保护的 DOCX。请在 Word 或 WPS 中另存为未加密的 .docx 后再读取，或直接粘贴文字。');
+  let end = bytes.length - 22;
+  while (end >= 0 && end >= bytes.length - 65557 && l(end) !== 0x06054b50) end--;
+  if (end < 0 || l(end) !== 0x06054b50) throw Error('不是有效的 DOCX 文件。请另存为 .docx 后重试，或直接粘贴文字。');
+  let xmlBytes = null;
+  try {
+    for (let i = 0, p = l(end + 16); i < u(end + 10) && l(p) === 0x02014b50; i++) {
+      const n = u(p + 28), next = p + 46 + n + u(p + 30) + u(p + 32), name = utf.decode(bytes.subarray(p + 46, p + 46 + n));
+      if (name === 'word/document.xml') {
+        const q = l(p + 42), at = q + 30 + u(q + 26) + u(q + 28), len = l(p + 20), size = l(p + 24), method = u(p + 10);
+        if (size > 16000000 || at + len > bytes.length || l(q) !== 0x04034b50 || (u(p + 8) & 1)) {
+          throw Error('DOCX 正文过大、已加密或已损坏。请去掉保护后重试，或把角色卡文字粘贴到输入框。');
+        }
+        const data = bytes.slice(at, at + len);
+        if (method === 0) xmlBytes = data;
+        else if (method === 8) {
+          let stream;
+          try { stream = new DecompressionStream('deflate-raw'); }
+          catch (err) { throw Error('当前浏览器不支持 DOCX 解压，请把角色卡文字复制后粘贴到输入框。'); }
+          const reader = new Blob([data]).stream().pipeThrough(stream).getReader();
+          let pos = 0;
+          xmlBytes = new Uint8Array(size);
+          try {
+            for (;;) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              if (pos + chunk.value.length > size) {
+                reader.cancel().catch(function () {});
+                throw Error('DOCX 正文解压后的大小异常，请另存为 .docx 后重试，或直接粘贴文字。');
+              }
+              xmlBytes.set(chunk.value, pos);
+              pos += chunk.value.length;
+            }
+          } catch (err) {
+            if (err && /^DOCX /.test(err.message || '')) throw err;
+            throw Error('DOCX 正文解压失败，文件可能已损坏或受保护。请另存为 .docx 后重试，或直接粘贴文字。');
+          }
+          if (pos !== size) throw Error('DOCX 正文不完整，请另存为 .docx 后重试，或直接粘贴文字。');
+        } else throw Error('DOCX 正文使用了不支持的压缩方式，请另存为 .docx 后重试，或直接粘贴文字。');
+        break;
+      }
+      p = next;
+    }
+  } catch (err) {
+    if (err && err.name === 'RangeError') throw Error('DOCX 文件结构不完整或已损坏。请另存为 .docx 后重试，或直接粘贴文字。');
+    throw err;
+  }
+  if (!xmlBytes) throw Error('没有找到 DOCX 正文。请确认文件未加密，或把角色卡文字粘贴到输入框。');
+  const xml = utf.decode(xmlBytes);
+  const list = [];
+  for (const m of xml.matchAll(/<w:(?:t(?=\s|>)[^>]*>([\s\S]*?)<\/w:t>|(tab|br|cr)(?=[\s/>])[^>]*>)|<\/w:p>/g)) {
+    if (m[1] != null) {
+      list.push(m[1].replace(/&(amp|lt|gt|quot|apos|#x[\da-f]+|#\d+);/gi, function (_, s) {
+        if (s[0] === '#') return String.fromCodePoint(s[1] === 'x' ? parseInt(s.slice(2), 16) : Number(s.slice(1)));
+        return {amp:'&', lt:'<', gt:'>', quot:'"', apos:"'"}[s.toLowerCase()];
+      }));
+    } else list.push(m[2] === 'tab' ? '\t' : '\n');
+  }
+  const txt = list.join('').trim();
+  if (!txt) throw Error('没有从 DOCX 中读到正文。请把角色卡文字复制后粘贴到输入框。');
+  return txt;
+}
+UI.readWordCard = readWordCard;
+
 // ---------- 初始化与工具栏 ----------
 UI.init = function () {
   $('tool-buttons').addEventListener('click', function (ev) {   // 事件委托：后登记的工具按钮同样生效
@@ -82,16 +159,22 @@ UI.init = function () {
     if (f && id) Actions.setTokenImage(id, f);
   });
   $('file-project').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.importProject(f); });
-  $('file-card').addEventListener('change', function (ev) {
+  $('file-card').addEventListener('change', async function (ev) {
     const f = ev.target.files[0]; ev.target.value = '';
     if (!f) return;
-    if (f.size > 1024 * 1024) { UI.toast('角色卡文件过大（超过 1 MB）', 'error'); return; }
-    f.text().then(function (txt) {
+    const docx = /\.docx$/i.test(f.name || '');
+    if (/\.doc$/i.test(f.name || '')) { UI.toast(OLD_WORD_CARD_MESSAGE, 'warn', 6500); return; }
+    if (!docx && f.size > 1024 * 1024) { UI.toast('角色卡文件过大（超过 1 MB）', 'error'); return; }
+    try {
+      const txt = docx ? await readWordCard(f) : await f.text();
+      if (!txt.trim()) { UI.toast('没有从角色卡文件中读到文字', 'warn'); return; }
       const ta = document.querySelector('#modal-root .card-bind-text');
-      if (!ta) { UI.toast('请先打开“绑定角色卡”对话框', 'warn'); return; }
+      if (!ta) { UI.toast('请先打开“绑定角色卡”或“编辑角色卡”对话框', 'warn'); return; }
       ta.value = txt;
       ta.dispatchEvent(new Event('input'));
-    }).catch(function () { UI.toast('读取角色卡文件失败', 'error'); });
+    } catch (err) {
+      UI.toast(err && err.message ? err.message : '读取角色卡文件失败，请复制文字后粘贴。', 'error', 6500);
+    }
   });
   document.addEventListener('pointerdown', function (ev) {
     const t = ev.target, inSide = t.closest && (t.closest('.shape-submenu') || t.closest('.shape-menu-btn'));
@@ -1351,7 +1434,7 @@ UI.openChangelog = function () {
 // 绑定角色卡：粘贴全文或从文件读取；实时显示识别到的名字和生命值
 UI.openCardBind = function (tokenId) {
   if (!App.findToken(tokenId)) return;
-  const ta = h('textarea', {class:'card-bind-text', rows: 14, placeholder: '把角色卡全文粘贴到这里，或点“从文件读取”', oninput: refresh});
+  const ta = h('textarea', {class:'card-bind-text', rows: 14, placeholder: '把角色卡全文粘贴到这里，或点“从文件读取”（支持 DOCX / TXT / MD）', oninput: refresh});
   const hint = h('div', {class:'muted small-text', style:{marginTop:'8px'}});
   const src = h('div', {class:'muted small-text'});
   function refresh() {

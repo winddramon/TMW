@@ -16,6 +16,7 @@
     "test:pools": "node tests/pools.js",
     "test:faction": "node tests/faction.js",
     "test:initiator": "node tests/initiator.js",
+    "test:card-docx": "node tests/card-docx.js",
     "test:render": "node tests/run-selective.mjs --all --render"
   },
   "devDependencies": {

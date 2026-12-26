@@ -355,7 +355,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.3.2 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.3.3 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -393,8 +393,8 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
-<input type="file" id="file-card" accept=".txt,.md,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.3.2","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击倍率（抗性前）与防御倍率（抗性后），可单独或同时生效；预设 ×0.5 / ×1 / ×2 / ×10，可自定义最多两位小数。\n· 默认向下取整、可切换向上，每乘出小数取整一次；倍率只随本次工具会话和未结算伤害保留，已入队伤害按提交时倍率结算。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”下拉框：列出当前场景全部棋子（含隐藏、死亡与地图范围外的棋子），默认“不指定”；阵营过滤提示改为“目标阵营”。\n· 单选棋子右键菜单新增“发起命中”“发起伤害”，点击后切换到对应工具并自动填写发起者；多选右键不提供这两个命令，操作不写历史。\n· 发起者仅作当前工具会话内的标识，不参与判定或结算，也不保存到工程；重新进入工具或刷新页面后复位。\n· 命中工具条改为两行布局，与伤害工具条一致。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增“队列”：第一段伤害仍在判定时算好抗性并冻结，之后判定的伤害只存原始值入队（每枚棋子最多 10 条），画布显示如 -10 &2。\n· “处理伤害”先扣首条，再按当时抗性逐条结算队列；新增“处理明细”查看逐条结算过程与当前待处理（只读），伤害工具条改为两行。\n· 创建副本、复制粘贴、复制场景不再带待结算的伤害；剪切后粘贴保留。\n· 修复：棋子设为“不吸附”时创建副本，副本坐标会变成无效值。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 多选后可在右侧“选区”或右键菜单批量锁定 / 解锁，混合选区只处理需要改变的对象，可撤销。\n· 棋子新增填充透明度和边框透明度（0%～100%）；图片棋子随填充一起变透明，设置随工程保存。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增“阵营”：每枚棋子归属一个阵营（内置“无 / 盟友 / 敌人 / 第三方”），在右侧面板切换；改阵营会重设棋子外形和边缘颜色，不改填充，可撤销。\n· 阵营设置弹窗可改阵营名称、新增阵营；内置阵营不能删除。新棋子默认“无”阵营（方形、灰边）。\n· 命中、伤害工具各新增目标过滤器：阵营下拉框加“反转”复选框，只对所选阵营生效或避开它。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”选项与数值框：勾选后填非负整数，对应伤害类型的正抗性先减该值（最低 0，不成负数），双属性取小，不接受负值；提示语精简后工具条保持单行。\n· 棋子右侧“数据”区九项本体抗性改为一行三个输入框（共三行）。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自九种可手动设置的附带抗性；与本体叠加，伤害依次扣护盾、装甲、生命值，池归零清附带抗性。数据表、右侧面板和画布同步支持。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡无关护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击展开可选“测量”或“指示”；再次选择子工具回到选择工具。\n· 去除棋子边缘的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的结果，选择 1～5 格方形范围；左键为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 数据表新增“回避”列，可手动修改，绑定 / 重设角色卡时自动读取；HP / MP / SP 与回避的算式计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值、单 / 双类型与 1～5 格范围；左键按抗性标出 -N / ZERO（双属性取小，完全免伤为 ZERO），不改数值，可手动处理扣血或清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定 / 重设角色卡时读取护甲、抗性与全抗（计入九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，便于查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需时展开。\n· “棋子与素材”改为素材库弹窗：侧栏只留快捷按钮与素材数，弹窗内可看缩略图、筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写常显；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
+<input type="file" id="file-card" accept=".docx,.doc,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain,text/markdown" hidden>
+<script type="application/json" id="app-info-data">{"version":"1.3.3","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 角色卡支持从 DOCX 读取：只提取正文纯文本，继续沿用角色卡识别与绑定流程；TXT / MD 读取保持不变。\n· 选择旧版 .doc 时提示在 Word / WPS 中另存为 .docx；DOCX 使用浏览器原生解压，无需内置解压库。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击倍率（抗性前）与防御倍率（抗性后），可单独或同时生效；预设 ×0.5 / ×1 / ×2 / ×10，可自定义最多两位小数。\n· 默认向下取整、可切换向上，每乘出小数取整一次；倍率只随本次工具会话和未结算伤害保留，已入队伤害按提交时倍率结算。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”下拉框：列出当前场景全部棋子（含隐藏、死亡与地图范围外的棋子），默认“不指定”；阵营过滤提示改为“目标阵营”。\n· 单选棋子右键菜单新增“发起命中”“发起伤害”，点击后切换到对应工具并自动填写发起者；多选右键不提供这两个命令，操作不写历史。\n· 发起者仅作当前工具会话内的标识，不参与判定或结算，也不保存到工程；重新进入工具或刷新页面后复位。\n· 命中工具条改为两行布局，与伤害工具条一致。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增“队列”：第一段伤害仍在判定时算好抗性并冻结，之后判定的伤害只存原始值入队（每枚棋子最多 10 条），画布显示如 -10 &2。\n· “处理伤害”先扣首条，再按当时抗性逐条结算队列；新增“处理明细”查看逐条结算过程与当前待处理（只读），伤害工具条改为两行。\n· 创建副本、复制粘贴、复制场景不再带待结算的伤害；剪切后粘贴保留。\n· 修复：棋子设为“不吸附”时创建副本，副本坐标会变成无效值。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 多选后可在右侧“选区”或右键菜单批量锁定 / 解锁，混合选区只处理需要改变的对象，可撤销。\n· 棋子新增填充透明度和边框透明度（0%～100%）；图片棋子随填充一起变透明，设置随工程保存。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增“阵营”：每枚棋子归属一个阵营（内置“无 / 盟友 / 敌人 / 第三方”），在右侧面板切换；改阵营会重设棋子外形和边缘颜色，不改填充，可撤销。\n· 阵营设置弹窗可改阵营名称、新增阵营；内置阵营不能删除。新棋子默认“无”阵营（方形、灰边）。\n· 命中、伤害工具各新增目标过滤器：阵营下拉框加“反转”复选框，只对所选阵营生效或避开它。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”选项与数值框：勾选后填非负整数，对应伤害类型的正抗性先减该值（最低 0，不成负数），双属性取小，不接受负值；提示语精简后工具条保持单行。\n· 棋子右侧“数据”区九项本体抗性改为一行三个输入框（共三行）。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 棋子新增“护盾值”“装甲值”及各自九种可手动设置的附带抗性；与本体叠加，伤害依次扣护盾、装甲、生命值，池归零清附带抗性。数据表、右侧面板和画布同步支持。\n· 伤害标记改为抗性后的待处理伤害，ZERO 仅表示抗性后无伤害；角色卡无关护盾、装甲。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单：点击展开可选“测量”或“指示”；再次选择子工具回到选择工具。\n· 去除棋子边缘的黑色描边，只保留设置的边缘颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 顶栏“指示”后新增“命中”工具：输入 d20＋加值后的结果，选择 1～5 格方形范围；左键为范围内棋子标出 HIT! / MISS，不改数值，只覆盖范围内旧标记，可手动清除。\n· 数据表新增“回避”列，可手动修改，绑定 / 重设角色卡时自动读取；HP / MP / SP 与回避的算式计算到最终结果（如 19+4 → 23）。\n· 顶栏“命中”后新增“伤害”工具：填写伤害值、单 / 双类型与 1～5 格范围；左键按抗性标出 -N / ZERO（双属性取小，完全免伤为 ZERO），不改数值，可手动处理扣血或清除标记。\n· 棋子数据表新增可折叠的“抗性”组（甲、法、火、冰、雷、光、暗、酸、毒），可手动填负数；绑定 / 重设角色卡时读取护甲、抗性与全抗（计入九项），未写按 0。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库：复制棋子只共享引用，旧工程合并相同卡文；新增“角色卡库”弹窗，可筛选、查看、编辑并同步引用棋子（可撤销）。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，便于查看大量数据。\n· MP、MMP、SP、MSP 四列默认折叠，需时展开。\n· “棋子与素材”改为素材库弹窗：侧栏只留快捷按钮与素材数，弹窗内可看缩略图、筛选、创建棋子、改名或删除。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整文字与血条：名字贴近上缘内侧，血条收窄至下缘内侧并以当前/最大值小字显示，缩写常显；名字低于 50%、数字低于 75% 隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离、棋盘距离。\n· 距离图：直角距离渐淡并逐格标数，棋盘距离明暗交替、中心行列标十字；可切换、进截图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 地形 55 种（家具/陈设/覆盖/隔断），墙体门窗“立体”画法，物件/覆盖不描边。\n· 框选、整组移动、创建副本、剪贴板复制/剪切/粘贴及快捷键。\n· 形状/地形可锁定、移除对象级显隐；截图仅保留战场；修复属性栏标题竖排。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 地图：导入/替换、网格与场景范围、缩放平移、自动保存、导入导出。\n· 形状与地形：内置/自定义形状、90° 旋转、18 种纹理地形、填充与边框无色。\n· 棋子与角色卡：纯色/图片棋子、吸附层级；识别名字及最大 HP / MP / SP，含血条、死阈、重设。\n· 数据表与先攻：编辑各项数值与备注、排序、清空、导出先攻。\n· 辅助：战争迷雾、测量、位置指示、标签、整场截图、撤销重做。\n\n修复\n· 角色卡数值识别：只解析以属性标签开头的行，正文和升级说明里的数字不再误读。\n· 选中棋子后，数据表自动滚动避开吸顶表头，选中行完整可见。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -7272,6 +7272,83 @@ function selectInput(value, options, onchange) {
   return el;
 }
 
+// ---------- DOCX 角色卡读取 ----------
+// 旧版 .doc 是 OLE2 复合文档，不是 DOCX 使用的 ZIP，无法走下面的读取路线。
+const OLD_WORD_CARD_MESSAGE = '不支持旧版 Word（.doc）。请在 Word 或 WPS 中另存为 .docx 后再读取，或直接粘贴文字。';
+function isOldWordCard(bytes) {
+  return bytes.length >= 8 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0
+    && bytes[4] === 0xa1 && bytes[5] === 0xb1 && bytes[6] === 0x1a && bytes[7] === 0xe1;
+}
+// 只读取 DOCX 的 word/document.xml：ZIP 目录与本地文件头由这里定位，
+// DEFLATE 解压交给浏览器原生 DecompressionStream，不加载其他 Word 部件。
+async function readWordCard(file) {
+  if (file.size > 60 * 1024 * 1024) throw Error('Word 文件过大（超过 60 MB），请将角色卡文字复制后粘贴。');
+  const bytes = new Uint8Array(await file.arrayBuffer()), v = new DataView(bytes.buffer), u = function (i) { return v.getUint16(i, true); },
+    l = function (i) { return v.getUint32(i, true); }, utf = new TextDecoder();
+  if (isOldWordCard(bytes)) throw Error('这个文件是旧版 .doc 或受保护的 DOCX。请在 Word 或 WPS 中另存为未加密的 .docx 后再读取，或直接粘贴文字。');
+  let end = bytes.length - 22;
+  while (end >= 0 && end >= bytes.length - 65557 && l(end) !== 0x06054b50) end--;
+  if (end < 0 || l(end) !== 0x06054b50) throw Error('不是有效的 DOCX 文件。请另存为 .docx 后重试，或直接粘贴文字。');
+  let xmlBytes = null;
+  try {
+    for (let i = 0, p = l(end + 16); i < u(end + 10) && l(p) === 0x02014b50; i++) {
+      const n = u(p + 28), next = p + 46 + n + u(p + 30) + u(p + 32), name = utf.decode(bytes.subarray(p + 46, p + 46 + n));
+      if (name === 'word/document.xml') {
+        const q = l(p + 42), at = q + 30 + u(q + 26) + u(q + 28), len = l(p + 20), size = l(p + 24), method = u(p + 10);
+        if (size > 16000000 || at + len > bytes.length || l(q) !== 0x04034b50 || (u(p + 8) & 1)) {
+          throw Error('DOCX 正文过大、已加密或已损坏。请去掉保护后重试，或把角色卡文字粘贴到输入框。');
+        }
+        const data = bytes.slice(at, at + len);
+        if (method === 0) xmlBytes = data;
+        else if (method === 8) {
+          let stream;
+          try { stream = new DecompressionStream('deflate-raw'); }
+          catch (err) { throw Error('当前浏览器不支持 DOCX 解压，请把角色卡文字复制后粘贴到输入框。'); }
+          const reader = new Blob([data]).stream().pipeThrough(stream).getReader();
+          let pos = 0;
+          xmlBytes = new Uint8Array(size);
+          try {
+            for (;;) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              if (pos + chunk.value.length > size) {
+                reader.cancel().catch(function () {});
+                throw Error('DOCX 正文解压后的大小异常，请另存为 .docx 后重试，或直接粘贴文字。');
+              }
+              xmlBytes.set(chunk.value, pos);
+              pos += chunk.value.length;
+            }
+          } catch (err) {
+            if (err && /^DOCX /.test(err.message || '')) throw err;
+            throw Error('DOCX 正文解压失败，文件可能已损坏或受保护。请另存为 .docx 后重试，或直接粘贴文字。');
+          }
+          if (pos !== size) throw Error('DOCX 正文不完整，请另存为 .docx 后重试，或直接粘贴文字。');
+        } else throw Error('DOCX 正文使用了不支持的压缩方式，请另存为 .docx 后重试，或直接粘贴文字。');
+        break;
+      }
+      p = next;
+    }
+  } catch (err) {
+    if (err && err.name === 'RangeError') throw Error('DOCX 文件结构不完整或已损坏。请另存为 .docx 后重试，或直接粘贴文字。');
+    throw err;
+  }
+  if (!xmlBytes) throw Error('没有找到 DOCX 正文。请确认文件未加密，或把角色卡文字粘贴到输入框。');
+  const xml = utf.decode(xmlBytes);
+  const list = [];
+  for (const m of xml.matchAll(/<w:(?:t(?=\s|>)[^>]*>([\s\S]*?)<\/w:t>|(tab|br|cr)(?=[\s/>])[^>]*>)|<\/w:p>/g)) {
+    if (m[1] != null) {
+      list.push(m[1].replace(/&(amp|lt|gt|quot|apos|#x[\da-f]+|#\d+);/gi, function (_, s) {
+        if (s[0] === '#') return String.fromCodePoint(s[1] === 'x' ? parseInt(s.slice(2), 16) : Number(s.slice(1)));
+        return {amp:'&', lt:'<', gt:'>', quot:'"', apos:"'"}[s.toLowerCase()];
+      }));
+    } else list.push(m[2] === 'tab' ? '\t' : '\n');
+  }
+  const txt = list.join('').trim();
+  if (!txt) throw Error('没有从 DOCX 中读到正文。请把角色卡文字复制后粘贴到输入框。');
+  return txt;
+}
+UI.readWordCard = readWordCard;
+
 // ---------- 初始化与工具栏 ----------
 UI.init = function () {
   $('tool-buttons').addEventListener('click', function (ev) {   // 事件委托：后登记的工具按钮同样生效
@@ -7304,16 +7381,22 @@ UI.init = function () {
     if (f && id) Actions.setTokenImage(id, f);
   });
   $('file-project').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.importProject(f); });
-  $('file-card').addEventListener('change', function (ev) {
+  $('file-card').addEventListener('change', async function (ev) {
     const f = ev.target.files[0]; ev.target.value = '';
     if (!f) return;
-    if (f.size > 1024 * 1024) { UI.toast('角色卡文件过大（超过 1 MB）', 'error'); return; }
-    f.text().then(function (txt) {
+    const docx = /\.docx$/i.test(f.name || '');
+    if (/\.doc$/i.test(f.name || '')) { UI.toast(OLD_WORD_CARD_MESSAGE, 'warn', 6500); return; }
+    if (!docx && f.size > 1024 * 1024) { UI.toast('角色卡文件过大（超过 1 MB）', 'error'); return; }
+    try {
+      const txt = docx ? await readWordCard(f) : await f.text();
+      if (!txt.trim()) { UI.toast('没有从角色卡文件中读到文字', 'warn'); return; }
       const ta = document.querySelector('#modal-root .card-bind-text');
-      if (!ta) { UI.toast('请先打开“绑定角色卡”对话框', 'warn'); return; }
+      if (!ta) { UI.toast('请先打开“绑定角色卡”或“编辑角色卡”对话框', 'warn'); return; }
       ta.value = txt;
       ta.dispatchEvent(new Event('input'));
-    }).catch(function () { UI.toast('读取角色卡文件失败', 'error'); });
+    } catch (err) {
+      UI.toast(err && err.message ? err.message : '读取角色卡文件失败，请复制文字后粘贴。', 'error', 6500);
+    }
   });
   document.addEventListener('pointerdown', function (ev) {
     const t = ev.target, inSide = t.closest && (t.closest('.shape-submenu') || t.closest('.shape-menu-btn'));
@@ -8573,7 +8656,7 @@ UI.openChangelog = function () {
 // 绑定角色卡：粘贴全文或从文件读取；实时显示识别到的名字和生命值
 UI.openCardBind = function (tokenId) {
   if (!App.findToken(tokenId)) return;
-  const ta = h('textarea', {class:'card-bind-text', rows: 14, placeholder: '把角色卡全文粘贴到这里，或点“从文件读取”', oninput: refresh});
+  const ta = h('textarea', {class:'card-bind-text', rows: 14, placeholder: '把角色卡全文粘贴到这里，或点“从文件读取”（支持 DOCX / TXT / MD）', oninput: refresh});
   const hint = h('div', {class:'muted small-text', style:{marginTop:'8px'}});
   const src = h('div', {class:'muted small-text'});
   function refresh() {
