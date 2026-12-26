@@ -111,7 +111,7 @@ Actions.createCopies = function (refs) {
   const tokenCopies = [], shapeCopies = [];
   let z = topZ(scene.tokens, function (t) { return t.base.z; });
   tokens.forEach(function (x) {
-    const c = U.clone(x.item);
+    const c = Actions.stripPendingDamage(U.clone(x.item));   // 副本不带待结算的首条与队列
     c.id = U.uid('tk'); c.base.name += ' 副本';
     c.base.x += dx; c.base.y += dy; c.base.z = ++z;
     tokenCopies.push(c); newRefs.push({ type: 'token', id: c.id });
@@ -205,6 +205,8 @@ Clipboard.paste = function () {
   let z = topZ(scene.tokens, function (t) { return t.base.z; });
   snap.tokens.forEach(function (src) {
     const c = U.clone(src);
+    // 复制粘贴不带待结算的首条与队列；剪切后的第一次粘贴是移动同一枚棋子，保留。
+    if (!Clipboard.cutPending) Actions.stripPendingDamage(c);
     c.id = U.uid('tk'); c.base.x += dx; c.base.y += dy; c.base.z = ++z;
     tokenCopies.push(c); newRefs.push({ type: 'token', id: c.id });
   });

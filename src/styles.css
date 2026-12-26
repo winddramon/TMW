@@ -58,11 +58,9 @@ button { cursor: pointer; }
 /* 命中 / 伤害工具的阵营目标过滤器：下拉框和“反转”复选框是一个整体，不在两者之间换行 */
 #tool-options .faction-filter-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 #tool-options #hit-faction, #tool-options #damage-faction { width: 96px; }
-/* 伤害工具条在常见宽度下放不下全部控件：阵营过滤器连同操作按钮换到第二行；宽屏（≥1600px）仍是单行 */
-#tool-options .tool-options-break { display: none; }
-@media (max-width: 1599px) {
-  #tool-options .tool-options-break { display: block; flex: 0 0 100%; height: 0; margin: -4px 0; }
-}
+/* 伤害工具条固定两行：第一行是判定参数，第二行是阵营过滤器、忽视抗性与操作按钮 */
+#tool-options.two-rows { flex-direction: column; align-items: stretch; gap: 4px; }
+#tool-options .tool-options-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 26px; }
 
 #main { display: grid; grid-template-columns: 272px minmax(0, 1fr) 308px; min-height: 0; }
 .side { background: var(--panel); overflow-y: auto; min-height: 0; }
@@ -263,6 +261,20 @@ table.data.with-resist td input[data-field^="res"] { padding-left: 3px; padding-
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
 .confirm-text { white-space: pre-wrap; line-height: 1.6; max-width: 460px; }
 .error-list { margin: 8px 0 0; padding-left: 18px; color: #ffb4ae; }
+
+/* 处理明细弹窗：上次处理的逐条结算过程 + 当前场景的待处理首条与队列（只读） */
+.damage-detail { display: flex; flex-direction: column; gap: 16px; }
+.damage-detail-title { font-weight: 600; color: #fff; margin-bottom: 6px; }
+.damage-detail-note { color: var(--muted); font-size: 12px; line-height: 1.6; margin-bottom: 6px; }
+.damage-detail-box { max-height: min(46vh, 460px); overflow-y: auto; padding-right: 2px; }
+.damage-token { margin-bottom: 10px; }
+.damage-token:last-child { margin-bottom: 0; }
+.damage-token-name { font-weight: 600; margin-bottom: 3px; }
+.damage-pending-lines { font-size: 12px; line-height: 1.7; color: var(--text); }
+.damage-report { width: 100%; border-collapse: collapse; font-size: 12px; }
+.damage-report th, .damage-report td { border-bottom: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; }
+.damage-report th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.damage-report td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .keys-help { display: flex; flex-direction: column; gap: 12px; }
 .keys-group-title { margin-bottom: 4px; font-size: 12px; color: var(--muted); }

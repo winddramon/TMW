@@ -31,7 +31,12 @@ Render.DAMAGE_MARK_STYLES = {
   zero: { fill: '#bfd4ea', ink: '#10243a' }
 };
 Render.DAMAGE_MARK_ZERO_TEXT = 'ZERO';
-Render.damageMarkText = function (mark) { return mark === 0 ? Render.DAMAGE_MARK_ZERO_TEXT : '-' + mark; };
+// 徽标文本：首条净值（-N 或 ZERO）；后面还有队列时追加条数提示（如 -10 &2）。
+Render.damageMarkText = function (mark, queueCount) {
+  const base = mark === 0 ? Render.DAMAGE_MARK_ZERO_TEXT : '-' + mark;
+  return queueCount > 0 ? base + ' &' + queueCount : base;
+};
+Render.DAMAGE_MARK_FONT_MIN = 6;   // 文本变长（如 -10 &2）时按棋子宽度缩小字号的下限
 
 // 护盾 / 装甲标记：画布上只用“独立图标 + 当前余额数字”，不画比例条，避免暗示存在最大值。
 // 两枚标记各自有底色和专属图标；只在余额大于 0 时绘制，属于棋子覆盖层的持久内容，会进入截图。
@@ -904,12 +909,25 @@ function drawHitMark(ctx, t, g, centerY) {
   if (!def) return;
   drawMarkBadge(ctx, def.text, def, t.base.x, centerY === undefined ? t.base.y : centerY, g, markFontScreen(g));
 }
-// 伤害标记：正数显示为 -N，零伤害显示 ZERO。数据是已应用过抗性的非负整数，渲染层不再计算伤害。
+// 伤害标记：首条正数显示为 -N、零伤害显示 ZERO，后面带队列条数（&n）。首条数据是已应用过抗性的非负整数，
+// 渲染层不再计算伤害；队列只显示条数，具体内容在“处理明细”里看。
+// 文本变长时按棋子宽度缩小字号（与护盾 / 装甲徽标同一套可用宽度），避免溢出格子。
 function drawDamageMark(ctx, t, g, centerY) {
   const mark = t.data.damageMark;
   if (!Number.isSafeInteger(mark) || mark < 0) return;
   const def = mark === 0 ? Render.DAMAGE_MARK_STYLES.zero : Render.DAMAGE_MARK_STYLES.damage;
-  drawMarkBadge(ctx, Render.damageMarkText(mark), def, t.base.x, centerY === undefined ? t.base.y : centerY, g, markFontScreen(g));
+  const text = Render.damageMarkText(mark, Schema.damageQueueOf(t).length);
+  const maxW = Math.max(12, g.r * g.s * 1.84);
+  let fs = markFontScreen(g);
+  for (let pass = 0; pass < 24; pass++) {
+    ctx.save();
+    ctx.font = '800 ' + fs + 'px ' + FONT;
+    const width = ctx.measureText(text).width + 2 * Math.max(2.6, fs * 0.30);
+    ctx.restore();
+    if (width <= maxW || fs <= Render.DAMAGE_MARK_FONT_MIN) break;
+    fs = Math.max(Render.DAMAGE_MARK_FONT_MIN, fs * 0.92);
+  }
+  drawMarkBadge(ctx, text, def, t.base.x, centerY === undefined ? t.base.y : centerY, g, fs);
 }
 
 function drawFog(scene) {

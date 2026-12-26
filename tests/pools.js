@@ -64,12 +64,14 @@ let browser = null;
   const tokenState = id => ev(id => {
     const A = __tmw, t = A.findToken(id), d = t.data;
     return JSON.parse(JSON.stringify({ shield: d.shieldCurrent, armor: d.armorCurrent, shieldRes: d.shieldResistances, armorRes: d.armorResistances,
-      hp: d.hpCurrent, mark: d.damageMark, effective: A.Schema.effectiveResistances(t) }));
+      hp: d.hpCurrent, mark: d.damageMark, queue: d.damageQueue, effective: A.Schema.effectiveResistances(t) }));
   }, id);
   const judge = (id, raw, types) => ev(({ id, raw, types }) => {
     const A = __tmw, t = A.findToken(id), sq = A.Tools.hitSquare(A.scene(), 1, t.base.x, t.base.y);
     return A.actions.judgeDamage(raw, types, sq);
   }, { id, raw, types });
+  // 1.3.0 起已有首条的棋子再次被判定时改为入队；需要“每次都重新写首条”的段落先清掉待处理伤害。
+  const clearMarks = () => ev(() => __tmw.actions.clearDamageMarks());
   const tableInput = (id, field) => page.locator('#bottom-body tr[data-id="' + id + '"] input[data-field="' + field + '"]');
   const rightPoolRes = (pool, type) => page.locator('#right [data-pool-res="' + pool + ':' + type + '"]');
   const rightPoolBalance = pool => page.locator('#right [data-pool-balance="' + pool + '"]');
@@ -110,8 +112,8 @@ let browser = null;
       effective: S.effectiveResistances(b)
     };
   });
-  check(boot.version === '1.2.6' && boot.button.includes('1.2.6') && boot.schemaVersion === 2,
-    '应用版本更新为 1.2.6；只是棋子字段扩展，工程数据版本仍为 2');
+  check(boot.version === '1.3.0' && boot.button.includes('1.3.0') && boot.schemaVersion === 2,
+    '应用版本更新为 1.3.0；只是棋子字段扩展，工程数据版本仍为 2');
   check(JSON.stringify(boot.pools) === JSON.stringify([
     { id: 'shield', label: '护盾', field: 'shieldCurrent', resField: 'shieldResistances' },
     { id: 'armor', label: '装甲', field: 'armorCurrent', resField: 'armorResistances' }
@@ -215,36 +217,44 @@ let browser = null;
   let fs = await tokenState(efId);
   check(fs.mark === 6 && fs.shield === 10 && fs.armor === 15 && fs.hp === null,
     '物理 10 对有效抗性 4 得待处理 6；装甲的物理抗性参与整次计算，即使护盾仍会先吸收');
+  await clearMarks();   // 下面每一段都要重新写首条：已有首条时新语义改为入队
   await judge(efId, 10, ['acid']);
   fs = await tokenState(efId);
   check(fs.mark === 12, '负正混合按有符号总和：酸有效抗性 3−5＝−2，原伤害 10 增为待处理 12');
+  await clearMarks();
   await judge(efId, 10, ['lightning', 'cold']);
   fs = await tokenState(efId);
   check(fs.mark === 13, '双类型先分别求总值：雷电 −3、寒冷 12，取 −3，10 → 待处理 13（不是低估负抗性）');
   await ev(id => { const d = __tmw.findToken(id).data; d.resFire = 5; d.shieldResistances = __tmw.Schema.defaultPoolResistances(); d.shieldResistances.fire = 2; d.armorResistances = __tmw.Schema.defaultPoolResistances(); d.resCold = 0; __tmw.refresh(); }, efId);
   eff = (await tokenState(efId)).effective;
+  await clearMarks();
   await judge(efId, 10, ['fire', 'cold']);
   fs = await tokenState(efId);
   check(eff.fire === 7 && eff.cold === 0 && fs.mark === 10,
     '双类型必须先加完再取小：本体火 5＋护盾火 2＝7、寒冷 0，应取 0 得 10；不能先在本体取 0 再加 2 得 8');
   await ev(id => { const d = __tmw.findToken(id).data; d.resFire = -3; d.shieldResistances.fire = 2; d.armorResistances = __tmw.Schema.defaultPoolResistances(); d.resCold = 0; __tmw.refresh(); }, efId);
+  await clearMarks();
   await judge(efId, 10, ['fire']);
   fs = await tokenState(efId);
   check(fs.effective.fire === -1 && fs.mark === 11, '本体火焰 −3 与护盾火焰 +2 有符号相加为 −1，仍为弱点：10 → 11');
   await ev(id => { const d = __tmw.findToken(id).data; d.resFire = -1; d.shieldResistances.fire = 2; d.armorResistances = __tmw.Schema.defaultPoolResistances(); __tmw.refresh(); }, efId);
+  await clearMarks();
   await judge(efId, 10, ['fire']);
   fs = await tokenState(efId);
   check(fs.effective.fire === 1 && fs.mark === 9, '本体火焰 −1 与护盾火焰 +2 抵消后为 +1，转为减免 1 点：10 → 9');
   await ev(id => { const d = __tmw.findToken(id).data; d.resFire = 0; d.shieldResistances.fire = -4; d.armorResistances.cold = -3; __tmw.refresh(); }, efId);
+  await clearMarks();
   await judge(efId, 10, ['fire', 'cold']);
   fs = await tokenState(efId);
   check(fs.effective.fire === -4 && fs.effective.cold === -3 && fs.mark === 14, '两个池的负抗性先在各自类型内汇总：火 −4、冷 −3，取较小者 −4，10 → 14');
 
   await ev(id => { const d = __tmw.findToken(id).data; d.resCold = 4; d.shieldResistances = __tmw.Schema.defaultPoolResistances(); d.armorResistances = __tmw.Schema.defaultPoolResistances(); __tmw.refresh(); }, efId);
+  await clearMarks();
   await judge(efId, 0, ['fire', 'cold']);
   fs = await tokenState(efId);
   check(fs.mark === 0, '伤害值 0 且有效抗性均非负时待处理为 0（ZERO），判定不会扣池');
   await ev(id => { __tmw.findToken(id).data.resFire = -2; __tmw.findToken(id).data.shieldResistances.fire = -3; __tmw.refresh(); }, efId);
+  await clearMarks();
   await judge(efId, 0, ['fire', 'cold']);
   fs = await tokenState(efId);
   check(fs.effective.fire === -5 && fs.effective.cold === 4 && fs.mark === 5, '即使原伤害为 0，负抗性仍按公式使待处理值增至 5；说明 ZERO 只看最终待处理值');
@@ -253,7 +263,7 @@ let browser = null;
   check(eff.fire === 0, '防御性计算：余额为 0 时即使运行时残留了非零抗性对象，也不会计入有效抗性');
 
   // ---------------------------------------------------------------
-  step('判定冻结：只写 damageMark；改余额、改池抗性、角色抗性均不重算');
+  step('判定冻结与伤害队列：首条只写 damageMark；再次判定改为入队，队列项到处理时才读抗性');
   await newProject();
   const frzId = await addOne({ name: '冻结', hpCurrent: 10, hpMax: 20, shield: 10, shieldRes: { fire: 2 }, armor: 6, armorRes: { fire: 3, cold: 5 } });
   const histBeforeJudge = await historyInfo();
@@ -283,6 +293,45 @@ let browser = null;
   s = await tokenState(oldId);
   check(s.mark === 7 && s.effective.fire === 52,
     '本体抗性本来就有的快照规则保持：判定后从 0 改到 50，旧标记仍是 7，有效抗性当前显示 52');
+
+  // 已有首条（含净值为 0 的 ZERO）再次判定：不再覆盖也不累加，只把“原始伤害值＋类型＋本次忽视抗性”追加到队尾；
+  // 队列项的抗性留到“处理伤害”时逐条重算，前一条结算后的余额与被清空的池附带抗性立即对下一条生效。
+  await clearMarks();   // “处理伤害”作用于当前场景全部待处理棋子：先清掉上一段留下的标记，下面每步只结算当前这枚
+  const qId = await addOne({ name: '队列', hpCurrent: 10, hpMax: 20, shield: 5, shieldRes: { fire: 3 } });
+  await judge(qId, 10, ['fire']);
+  const qr = await judge(qId, 4, ['fire']);
+  s = await tokenState(qId);
+  check(qr.ok && qr.total === 1 && qr.marked === 1 && qr.head === 0 && qr.queued === 1 && qr.queuedDamage === 4 && qr.totalDamage === 0
+    && s.mark === 7 && s.queue.length === 1 && s.queue[0].value === 4 && s.queue[0].types.join() === 'fire' && s.queue[0].ignore === 0 && s.shield === 5,
+    '已有首条时再次判定不覆盖也不累加：4 点火焰按原始值入队，首条仍是 7，入队时不算抗性、不预扣余额');
+  await ev(id => __tmw.actions.setPoolResistance(id, 'shield', 'fire', 1), qId);   // 入队之后才改抗性
+  const qpr = await ev(() => __tmw.actions.processDamage());
+  s = await tokenState(qId);
+  check(qpr.queued === 1 && qpr.totalDamage === 11 && qpr.shieldAbsorbed === 5 && qpr.hpDamage === 6 && qpr.depletedPools.length === 1 && qpr.depletedPools[0].pool === 'shield'
+    && s.mark === null && s.queue.length === 0 && s.shield === 0 && s.hp === 4 && Object.values(s.shieldRes).every(v => v === 0),
+    '处理时先扣冻结的首条 7（护盾 5→0 耗尽并清除附带抗性、余 2 扣 HP），队列项再按此刻的抗性重算：护盾抗性已清空，4 点全额结算');
+
+  const q2Id = await addOne({ name: '队列抗性', hpCurrent: 10, hpMax: 20, shield: 20, shieldRes: { fire: 3 } });
+  await judge(q2Id, 10, ['fire']);
+  await judge(q2Id, 5, ['fire']);
+  await ev(id => __tmw.actions.setPoolResistance(id, 'shield', 'fire', 1), q2Id);   // 入队时火 +3，结算时只剩 +1
+  const q2 = await ev(() => __tmw.actions.processDamage());
+  s = await tokenState(q2Id);
+  check(q2.queued === 1 && q2.totalDamage === 11 && q2.shieldAbsorbed === 11 && q2.hpDamage === 0 && s.shield === 9 && s.hp === 10 && s.shieldRes.fire === 1
+    && q2.details.length === 1 && q2.details[0].rows.length === 2 && q2.details[0].rows[0].kind === 'head' && q2.details[0].rows[0].net === 7
+    && q2.details[0].rows[1].kind === 'queue' && q2.details[0].rows[1].index === 1 && q2.details[0].rows[1].resist === 1 && q2.details[0].rows[1].net === 4,
+    '队列项的净值按“处理那一刻”的抗性计算：入队后把护盾火改为 +1，5 点只减 1 得 4；明细逐条给出首条与队列项的抗性、净值与扣层');
+
+  const zeroQId = await addOne({ name: 'ZERO入队', hpCurrent: 10, hpMax: 20, shield: 5, shieldRes: { fire: 10 } });
+  await judge(zeroQId, 5, ['fire']);
+  const zq = await judge(zeroQId, 5, ['fire']);
+  s = await tokenState(zeroQId);
+  check(zq.queued === 1 && zq.head === 0 && s.mark === 0 && s.queue.length === 1 && s.shield === 5,
+    '净值为 0 的 ZERO 首条同样算“已有首条”：再次判定改为入队，不覆盖成别的值');
+  const zc = await clearMarks();
+  s = await tokenState(zeroQId);
+  check(zc.ok && zc.cleared === 1 && zc.clearedQueue === 1 && s.mark === null && s.queue.length === 0 && s.hp === 10 && s.shield === 5 && s.shieldRes.fire === 10,
+    '清除伤害标记清空当前场景全部棋子的首条与队列（clearedQueue 计数），不扣生命值、护盾，也不触发归零清除');
 
   // ---------------------------------------------------------------
   step('处理伤害：依次护盾→装甲→生命值，只有本次新归零的池清除抗性');
@@ -363,7 +412,7 @@ let browser = null;
     '只有真正从余额扣除才会减少池：火焰有效 7，10 点得 3，护盾 5→2，两层抗性均保留');
 
   // ---------------------------------------------------------------
-  step('负数池、纯缓冲池、空 HP、全类型吸收、覆盖与清除');
+  step('负数池、纯缓冲池、空 HP、全类型吸收、入队与清除');
   await newProject();
   const curseId = await addOne({ name: '负面护盾', hpCurrent: 10, hpMax: 20, shield: 5, shieldRes: { fire: -3 }, armor: 0 });
   await judge(curseId, 5, ['fire']);
@@ -395,19 +444,21 @@ let browser = null;
   await ev(id => { const A = __tmw; A.actions.updateToken(id, 'data', { shieldCurrent: 10, armorCurrent: 0, shieldResistances: Object.assign(A.Schema.defaultPoolResistances(), { fire: 2, ice: 5, cold: 3 }) }, '测试准备'); }, pureId);
   await judge(pureId, 9, ['fire']);
   s = await tokenState(pureId);
-  check(s.mark === 7, '准备连续判定：满护盾 10、火 +2，9 点火焰待处理 7');
-  await judge(pureId, 3, ['fire']);
+  check(s.mark === 7 && s.queue.length === 0, '准备连续判定：满护盾 10、火 +2，9 点火焰待处理 7（首条）');
+  const queued = await judge(pureId, 3, ['fire']);
   s = await tokenState(pureId);
-  check(s.mark === 1 && s.shield === 10, '第二次判定用同一枚棋子的当前状态重算并覆盖：3−2＝1；不累加、不预扣余额');
+  check(queued.head === 0 && queued.queued === 1 && queued.queuedDamage === 3 && s.mark === 7 && s.queue.length === 1 && s.queue[0].value === 3 && s.shield === 10,
+    '第二次判定不再覆盖：3 点火焰按原始值入队，首条仍是 7，不累加、不预扣余额');
   await ev(() => __tmw.actions.processDamage());
   s = await tokenState(pureId);
-  check(s.shield === 9 && s.hp === 6 && s.shieldRes.fire === 2,
-    '处理被覆盖后的 1：护盾 10→9，只结算最后一次；第一次的 7 不会补扣');
+  check(s.mark === null && s.queue.length === 0 && s.shield === 2 && s.hp === 6 && s.shieldRes.fire === 2,
+    '处理时先扣首条 7（护盾 10→3），再结算队列里的 3：此刻护盾火 +2 仍有效，3−2＝1，护盾 3→2；两条都结算，首条不重复扣');
+  await ev(id => __tmw.actions.setPoolBalance(id, 'shield', 9), pureId);   // 恢复余额，让下面“清除 / 隐藏棋子”两段沿用原来的数值
   await judge(pureId, 4, ['fire']);
   const clearHist = await historyInfo();
-  await ev(() => __tmw.actions.clearDamageMarks());
+  const cleared = await ev(() => __tmw.actions.clearDamageMarks());
   s = await tokenState(pureId);
-  check(s.mark === null && s.shield === 9 && s.shieldRes.fire === 2 && s.hp === 6 && (await historyInfo()).label === '清除伤害标记' && (await historyInfo()).undo === clearHist.undo + 1,
+  check(cleared.cleared === 1 && cleared.clearedQueue === 0 && s.mark === null && s.shield === 9 && s.shieldRes.fire === 2 && s.hp === 6 && (await historyInfo()).label === '清除伤害标记' && (await historyInfo()).undo === clearHist.undo + 1,
     '清除伤害标记只丢弃待处理结果，不扣护盾 / 装甲 / HP，不触发归零清除');
 
   await judge(pureId, 15, ['fire']);
@@ -644,22 +695,25 @@ let browser = null;
   await newProject();
   const saveId = await addOne({ name: '持久化', hpCurrent: 10, hpMax: 20, shield: 9, shieldRes: { fire: 3, cold: -2 }, armor: 6, armorRes: { acid: 4, poison: -1 } });
   await judge(saveId, 10, ['fire']);
+  await judge(saveId, 4, ['cold']);   // 已有首条：再判一次寒冷 4，入队（结算时才算抗性）
   const expectedSaved = await tokenState(saveId);
   const round = await ev(id => {
     const A = __tmw, S = A.Schema, q = S.normalize(S.deserialize(JSON.parse(JSON.stringify(S.serialize(A.project())))));
     const t = q.scenes.find(s => s.id === q.activeSceneId).tokens.find(x => x.id === id);
-    return { shield: t.data.shieldCurrent, armor: t.data.armorCurrent, sr: t.data.shieldResistances, ar: t.data.armorResistances, mark: t.data.damageMark };
+    return { shield: t.data.shieldCurrent, armor: t.data.armorCurrent, sr: t.data.shieldResistances, ar: t.data.armorResistances, mark: t.data.damageMark, queue: t.data.damageQueue };
   }, saveId);
-  check(round.shield === 9 && round.armor === 6 && round.sr.fire === 3 && round.sr.cold === -2 && round.ar.acid === 4 && round.ar.poison === -1 && round.mark === 7,
-    '工程序列化 → 反序列化 → 归一化完整保留两池余额、正负抗性与冻结的待处理伤害');
+  check(round.shield === 9 && round.armor === 6 && round.sr.fire === 3 && round.sr.cold === -2 && round.ar.acid === 4 && round.ar.poison === -1 && round.mark === 7
+    && round.queue.length === 1 && round.queue[0].value === 4 && round.queue[0].types.join() === 'cold' && round.queue[0].ignore === 0,
+    '工程序列化 → 反序列化 → 归一化完整保留两池余额、正负抗性、冻结的首条与队列里的原始值 / 类型');
   await ev(() => __tmw.flushSave());
   await page.reload();
   await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
   await frames();
   s = await tokenState(saveId);
   check(s.shield === expectedSaved.shield && s.armor === expectedSaved.armor && JSON.stringify(s.shieldRes) === JSON.stringify(expectedSaved.shieldRes)
-    && JSON.stringify(s.armorRes) === JSON.stringify(expectedSaved.armorRes) && s.mark === expectedSaved.mark,
-    '自动保存并刷新后，护盾 9、装甲 6、四项正负附带抗性和挂起的 7 全部保留');
+    && JSON.stringify(s.armorRes) === JSON.stringify(expectedSaved.armorRes) && s.mark === expectedSaved.mark
+    && JSON.stringify(s.queue) === JSON.stringify(expectedSaved.queue),
+    '自动保存并刷新后，护盾 9、装甲 6、四项正负附带抗性、挂起的 7 和队列里的 1 条全部保留');
   await ev(id => { __tmw.select('token', id); __tmw.refresh(); }, saveId);
   await frames();
   check((await tableInput(saveId, 'shieldCurrent').inputValue()) === '9' && (await tableInput(saveId, 'armorCurrent').inputValue()) === '6' && (await rightPoolRes('shield', 'cold').inputValue()) === '-2' && (await rightPoolRes('armor', 'poison').inputValue()) === '-1',
@@ -669,10 +723,11 @@ let browser = null;
     const A = __tmw, before = A.scene().tokens.length;
     A.actions.duplicateToken(id);
     const copy = A.scene().tokens[before], orig = A.findToken(id);
-    return { copyId: copy.id, origId: orig.id, same: JSON.stringify([copy.data.shieldCurrent, copy.data.armorCurrent, copy.data.shieldResistances, copy.data.armorResistances, copy.data.damageMark]) };
+    return { copyId: copy.id, origId: orig.id, same: JSON.stringify([copy.data.shieldCurrent, copy.data.armorCurrent, copy.data.shieldResistances, copy.data.armorResistances]),
+      mark: copy.data.damageMark, queue: copy.data.damageQueue.length };
   }, saveId);
-  check(dup.same === JSON.stringify([9, 6, expectedSaved.shieldRes, expectedSaved.armorRes, 7]) && dup.copyId !== dup.origId,
-    '创建副本携带余额、九项抗性（含负数）和待处理标记的独立深拷贝');
+  check(dup.same === JSON.stringify([9, 6, expectedSaved.shieldRes, expectedSaved.armorRes]) && dup.mark === null && dup.queue === 0 && dup.copyId !== dup.origId,
+    '创建副本携带余额与九项抗性（含负数）的独立深拷贝，但不带待结算的首条与队列');
   await ev(id => __tmw.actions.setPoolResistance(id, 'shield', 'fire', -99), dup.copyId);
   await ev(id => __tmw.actions.setPoolBalance(id, 'armor', 0), dup.copyId);
   let origAfter = await tokenState(dup.origId), copyAfter = await tokenState(dup.copyId);
@@ -681,14 +736,32 @@ let browser = null;
 
   const clip = await ev(id => {
     const A = __tmw; A.select('token', id); A.Clipboard.copySelection(); A.Clipboard.paste();
-    const pasted = A.findToken(A.state.selection.id); return { id: pasted.id, origId: id, shield: pasted.data.shieldCurrent, armor: pasted.data.armorCurrent, fire: pasted.data.shieldResistances.fire, poison: pasted.data.armorResistances.poison };
+    const pasted = A.findToken(A.state.selection.id); return { id: pasted.id, origId: id, shield: pasted.data.shieldCurrent, armor: pasted.data.armorCurrent, fire: pasted.data.shieldResistances.fire, poison: pasted.data.armorResistances.poison,
+      mark: pasted.data.damageMark, queue: pasted.data.damageQueue.length };
   }, saveId);
-  check(clip.id !== clip.origId && clip.shield === 9 && clip.armor === 6 && clip.fire === 3 && clip.poison === -1,
-    '应用内剪贴板粘贴得到同样余额和正负抗性的新棋子');
+  check(clip.id !== clip.origId && clip.shield === 9 && clip.armor === 6 && clip.fire === 3 && clip.poison === -1 && clip.mark === null && clip.queue === 0,
+    '应用内剪贴板复制后粘贴得到同样余额和正负抗性的新棋子，但不带待结算的首条与队列');
   await ev(id => __tmw.actions.setPoolBalance(id, 'shield', 0), clip.id);
   origAfter = await tokenState(saveId);
   check(origAfter.shield === 9 && origAfter.shieldRes.fire === 3 && origAfter.armor === 6 && origAfter.armorRes.poison === -1,
     '粘贴后清空新棋子的护盾，原棋子余额与抗性完全不受影响（无共享嵌套对象）');
+
+  // 剪切后的第一次粘贴视为移动同一枚棋子：首条与队列保留；之后的粘贴按复制处理，不再带。
+  const cut = await ev(id => {
+    const A = __tmw; A.select('token', id); A.Clipboard.cutSelection(); A.Clipboard.paste();
+    const moved = A.findToken(A.state.selection.id);
+    return { id: moved.id, gone: !A.findToken(id), mark: moved.data.damageMark, queue: moved.data.damageQueue.map(e => e.value + ':' + e.types.join('+')),
+      shield: moved.data.shieldCurrent, fire: moved.data.shieldResistances.fire };
+  }, saveId);
+  check(cut.id !== saveId && cut.gone && cut.mark === 7 && cut.queue.join('|') === '4:cold' && cut.shield === 9 && cut.fire === 3,
+    '剪切后的第一次粘贴视为移动同一枚棋子：首条 7 与队列里的寒冷 4 原样保留');
+  const cutAgain = await ev(() => {
+    const A = __tmw; A.Clipboard.paste();
+    const again = A.findToken(A.state.selection.id);
+    return { mark: again.data.damageMark, queue: again.data.damageQueue.length, shield: again.data.shieldCurrent };
+  });
+  check(cutAgain.mark === null && cutAgain.queue === 0 && cutAgain.shield === 9,
+    '剪切后的第二次粘贴按复制处理：余额与抗性照带，首条与队列不再带');
 
   // ---------------------------------------------------------------
   step('画布：有效池才显示独立图标＋余额数字，不依赖血条开关，进入截图且受显隐 / 迷雾约束');

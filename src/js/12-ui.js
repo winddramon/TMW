@@ -158,7 +158,8 @@ UI.renderToolOptions = function (force) {
   if (!tool || (!force && UI._optTool === id && UI._optFactionSig === sig)) return;
   UI._optTool = id; UI._optFactionSig = sig;
   const ui = App.state.ui;
-  const kids = [h('span', {class:'hint'}, tool.label + '：' + (tool.hint || ''))];
+  const kids = [];
+  if (id !== 'damage') kids.push(h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')));
   if (id === 'select') {
     kids.push(h('span', {class:'muted'}, '框选类型：'));
     [['token', '棋子'], ['area', '形状'], ['terrain', '地形']].forEach(function (entry) {
@@ -237,21 +238,28 @@ UI.renderToolOptions = function (force) {
       value: ui.damageIgnoreValue === null ? '' : ui.damageIgnoreValue, placeholder:'点数', 'aria-label':'忽视抗性值', autocomplete:'off',
       title:'勾选后填写非负整数：对应伤害类型的正抗性先减去此值，最低为 0；没有抗性或负抗性（弱点）不会被降成更负',
       oninput: function (ev) { ui.damageIgnoreValue = U.parseNum(ev.target.value); }});
+    // 伤害工具条固定两行：第一行是判定参数，第二行是阵营过滤器、忽视抗性与操作按钮。
     kids.push(
-      h('label', {class:'hit-option', for:'damage-value'}, h('span', null, '伤害值'), damageValue),
-      h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
-      h('label', {class:'hit-option', for:'damage-type2'}, h('span', null, '第二类型'), damageType2),
-      h('label', {class:'hit-option', for:'damage-range'}, h('span', null, '范围'), damageRange),
-      h('span', {class:'tool-options-break', 'aria-hidden':'true'}),   // 常见宽度下让过滤器连同操作按钮换到第二行
-      factionFilterGroup('damage'),
-      h('span', {class:'damage-ignore-group'},
-        h('label', {class:'hit-option', for:'damage-ignore', title:'勾选并填写非负整数后，对应伤害类型的正抗性先减去该值（最低为 0，不会变成负抗性；负抗性弱点原样保留）'}, damageIgnore, h('span', null, '忽视抗性')),
-        damageIgnoreValue),
-      btn('处理伤害', function () { UI.processDamage(); }, {id:'btn-apply-damage', cls:'small primary', title:'把当前场景全部待处理伤害依次扣入护盾、装甲和生命值；耗尽的池清除附带抗性（可撤销）'}),
-      btn('清除伤害标记', function () { UI.clearDamageMarks(); }, {id:'btn-clear-damage-marks', cls:'small', title:'只清除当前场景全部待处理伤害标记，不扣生命值、护盾或装甲（可撤销）'})
+      h('div', {class:'tool-options-row'},
+        h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')),
+        h('label', {class:'hit-option', for:'damage-value'}, h('span', null, '伤害值'), damageValue),
+        h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
+        h('label', {class:'hit-option', for:'damage-type2'}, h('span', null, '第二类型'), damageType2),
+        h('label', {class:'hit-option', for:'damage-range'}, h('span', null, '范围'), damageRange)),
+      h('div', {class:'tool-options-row'},
+        factionFilterGroup('damage'),
+        h('span', {class:'damage-ignore-group'},
+          h('label', {class:'hit-option', for:'damage-ignore', title:'勾选并填写非负整数后，对应伤害类型的正抗性先减去该值（最低为 0，不会变成负抗性；负抗性弱点原样保留）'}, damageIgnore, h('span', null, '忽视抗性')),
+          damageIgnoreValue),
+        btn('处理伤害', function () { UI.processDamage(); }, {id:'btn-apply-damage', cls:'small primary', title:'结算当前场景全部待处理伤害：先扣首条（冻结净值），再按当时抗性逐条结算队列，依次扣护盾、装甲和生命值；耗尽的池清除附带抗性（可撤销）'}),
+        btn('清除伤害标记', function () { UI.clearDamageMarks(); }, {id:'btn-clear-damage-marks', cls:'small', title:'只清除当前场景全部棋子的首条与队列，不扣生命值、护盾或装甲（可撤销）'}),
+        btn('处理明细', function () { UI.openDamageDetail(); }, {id:'btn-damage-detail', cls:'small', title:'查看上次“处理伤害”的逐条明细，以及当前场景各棋子的待处理首条与队列（只读）'}),
+        h('span', {class:'spacer'}),
+        btn('退出伤害工具', function () { Tools.set('select'); }, {cls:'small'}))
     );
   }
-  if (id !== 'select') kids.push(h('span', {class:'spacer'}), btn('退出' + tool.label + '工具', function () { Tools.set('select'); }, {cls:'small'}));
+  if (id !== 'select' && id !== 'damage') kids.push(h('span', {class:'spacer'}), btn('退出' + tool.label + '工具', function () { Tools.set('select'); }, {cls:'small'}));
+  box.classList.toggle('two-rows', id === 'damage');
   box.replaceChildren.apply(box, kids);
 };
 
@@ -362,14 +370,21 @@ UI.judgeDamage = function (square) {
     else if (r.reason === 'invalid-type') UI.toast('请先选择一种伤害类型；双属性需选择第二种不同的类型', 'warn');
     else if (r.reason === 'invalid-ignore') UI.toast('忽视抗性值必须填写非负整数（0 或留空表示不忽视）', 'warn');
     else if (r.reason === 'invalid-faction') UI.toast('所选阵营已不存在，请重新选择目标阵营', 'warn');
+    else if (r.reason === 'queue-full') UI.toast('有 ' + r.queueFull + ' 枚棋子的伤害队列已满（上限 ' + Schema.DAMAGE_QUEUE_MAX + ' 条），请先处理伤害；本次没有写入任何伤害', 'warn');
     return r;
   }
   let msg;
   if (!r.total) msg = '伤害范围内没有可判定的棋子';
   else {
-    msg = '伤害判定：标记 ' + r.total + ' 枚';
-    if (r.damaged) msg += '，' + r.damaged + ' 枚共 ' + r.totalDamage + ' 点待处理伤害';
-    if (r.zero) msg += '，' + r.zero + ' 枚 ZERO（抗性后无伤害）';
+    const parts = [];
+    if (r.head) {
+      let head = '新增首条 ' + r.head + ' 枚';
+      if (r.damaged) head += '，' + r.damaged + ' 枚共 ' + r.totalDamage + ' 点待处理伤害';
+      if (r.zero) head += '，' + r.zero + ' 枚 ZERO（抗性后无伤害）';
+      parts.push(head);
+    }
+    if (r.queued) parts.push('入队 ' + r.queued + ' 枚（原始伤害合计 ' + r.queuedDamage + '，处理时才算抗性）');
+    msg = '伤害判定：' + parts.join('；');
     if (r.ignoreResistance > 0) msg += '；本次忽视抗性 ' + r.ignoreResistance;
     if (r.filtered) msg += '；已按阵营过滤 ' + r.filtered + ' 枚，原标记保持不变';
   }
@@ -380,11 +395,14 @@ UI.processDamage = function () {
   const r = Actions.processDamage();
   if (!r.ok) return r;
   if (!r.processed) { UI.toast('当前场景没有待处理的伤害标记', 'warn'); return r; }
+  const scene = App.scene();
+  UI.lastDamageReport = { sceneName: scene ? scene.name : '', at: U.timeStr(Date.now()), result: r };
   const parts = [];
   if (r.shieldAbsorbed) parts.push('护盾吸收 ' + r.shieldAbsorbed + ' 点');
   if (r.armorAbsorbed) parts.push('装甲吸收 ' + r.armorAbsorbed + ' 点');
   parts.push(r.hpDamage ? '生命值扣除 ' + r.hpDamage + ' 点' : '生命值未扣除');
   let msg = '已处理 ' + r.processed + ' 枚棋子：' + parts.join('，') + '，并清除伤害标记（可撤销）';
+  if (r.queued) msg += '；队列结算 ' + r.queued + ' 条';
   if (r.depletedPools && r.depletedPools.length) {
     const labels = ['护盾', '装甲'].map(function (label) {
       const n = r.depletedPools.filter(function (x) { return x.label === label; }).length;
@@ -392,6 +410,7 @@ UI.processDamage = function () {
     }).filter(Boolean);
     msg += '；' + labels.join('、') + '，附带抗性已清除';
   }
+  msg += '；逐条明细见“处理明细”';
   UI.toast(msg, 'ok');
   return r;
 };
@@ -399,8 +418,71 @@ UI.clearDamageMarks = function () {
   const r = Actions.clearDamageMarks();
   if (!r.ok) return r;
   if (!r.cleared) { UI.toast('当前场景没有伤害标记', 'warn'); return r; }
-  UI.toast('已清除当前场景 ' + r.cleared + ' 枚棋子的伤害标记，生命值、护盾与装甲均未改动（可撤销）', 'ok');
+  UI.toast('已清除当前场景 ' + r.cleared + ' 枚棋子的伤害标记' + (r.clearedQueue ? '（含队列 ' + r.clearedQueue + ' 条）' : '') + '，生命值、护盾与装甲均未改动（可撤销）', 'ok');
   return r;
+};
+
+// ---------- 处理明细 ----------
+// 只保留最近一次“处理伤害”的结果：存在内存里，不进工程、历史和导出；撤销或重做那条历史后清空。
+UI.lastDamageReport = null;
+function damageTypeNames(types) {
+  return (types || []).map(function (id) { return Schema.RESISTANCE_TYPE_MAP[id] ? Schema.RESISTANCE_TYPE_MAP[id].label : String(id); }).join('＋');
+}
+function damageLayersText(row) {
+  const parts = [];
+  if (row.shield) parts.push('护盾 ' + row.shield);
+  if (row.armor) parts.push('装甲 ' + row.armor);
+  if (row.hp) parts.push('生命值 ' + row.hp);
+  return parts.length ? parts.join(' / ') : '未扣任何层';
+}
+function damageRowCells(row) {
+  const note = [];
+  (row.depleted || []).forEach(function (id) { note.push(Schema.POOL_TYPE_MAP[id].label + '耗尽，附带抗性已清除'); });
+  if (row.kind === 'head') {
+    return ['首条', '判定时已计抗性（冻结）', '—', row.net === 0 ? 'ZERO' : '-' + row.net, damageLayersText(row), note.join('；')];
+  }
+  if (row.net === 0) note.push('完全抵消');
+  return ['队列 ' + row.index, damageTypeNames(row.types) + ' ' + row.value + (row.ignore > 0 ? '（忽视抗性 ' + row.ignore + '）' : ''),
+    String(row.resist), String(row.net), damageLayersText(row), note.join('；')];
+}
+function damageReportTable(rows) {
+  return h('table', {class:'damage-report'},
+    h('thead', null, h('tr', null, ['来源', '伤害', '有效抗性', '净值', '扣层', '备注'].map(function (title) { return h('th', null, title); }))),
+    h('tbody', null, rows.map(function (row) {
+      return h('tr', null, damageRowCells(row).map(function (cell, i) { return h('td', {class: i >= 2 && i <= 4 ? 'num' : null}, cell); }));
+    })));
+}
+// “处理明细”弹窗：上次处理的逐条结算过程 + 当前场景各棋子的待处理首条与队列（只读，不提供单条删除）。
+UI.openDamageDetail = function () {
+  const scene = App.scene();
+  const report = UI.lastDamageReport;
+  const lastSection = h('div', {class:'damage-detail-section'},
+    h('div', {class:'damage-detail-title'}, '上次处理明细'),
+    report
+      ? h('div', null,
+          h('div', {class:'damage-detail-note'}, '场景“' + report.sceneName + '” · ' + report.at + '：处理 ' + report.result.processed + ' 枚棋子，护盾吸收 '
+            + report.result.shieldAbsorbed + '、装甲吸收 ' + report.result.armorAbsorbed + '、生命值扣除 ' + report.result.hpDamage + '，队列结算 ' + report.result.queued + ' 条。'),
+          h('div', {class:'damage-detail-box'}, report.result.details.map(function (d) {
+            return h('div', {class:'damage-token'}, h('div', {class:'damage-token-name'}, d.name), damageReportTable(d.rows));
+          })))
+      : h('div', {class:'muted small-text'}, '还没有处理记录。点“处理伤害”后，这里会列出每枚棋子每一条伤害的结算过程。'));
+  const hasHead = function (t) { return Number.isSafeInteger(t.data.damageMark) && t.data.damageMark >= 0; };
+  const pending = scene ? scene.tokens.filter(function (t) { return hasHead(t) || Schema.damageQueueOf(t).length > 0; }) : [];
+  const pendingSection = h('div', {class:'damage-detail-section'},
+    h('div', {class:'damage-detail-title'}, '当前待处理（只读）'),
+    h('div', {class:'damage-detail-note'}, '处理时先扣首条（已计抗性的冻结净值），再按队列顺序逐条用当时的抗性重算。这里不提供单条删除，误点请用撤销。'),
+    pending.length
+      ? h('div', {class:'damage-detail-box'}, pending.map(function (t) {
+          const lines = [];
+          if (hasHead(t)) lines.push('首条：' + (t.data.damageMark === 0 ? 'ZERO' : '-' + t.data.damageMark) + '（已计抗性，冻结）');
+          Schema.damageQueueOf(t).forEach(function (entry, i) {
+            lines.push('队列 ' + (i + 1) + '：' + damageTypeNames(entry.types) + ' ' + entry.value + (entry.ignore > 0 ? '（忽视抗性 ' + entry.ignore + '）' : '') + '（处理时才算抗性）');
+          });
+          return h('div', {class:'damage-token'}, h('div', {class:'damage-token-name'}, t.base.name),
+            h('div', {class:'damage-pending-lines'}, lines.map(function (line) { return h('div', null, line); })));
+        }))
+      : h('div', {class:'muted small-text'}, '当前场景没有待处理的伤害。'));
+  UI.modal({ title: '处理明细', width: '760px', content: h('div', {class:'damage-detail'}, lastSection, pendingSection), actions: [{label:'关闭', kind:'primary'}] });
 };
 
 UI.updateZoom = function () {

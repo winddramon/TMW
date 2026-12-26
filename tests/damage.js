@@ -1,4 +1,4 @@
-// 1.2.0 专项验收：伤害判定工具、待处理伤害标记、处理 / 清除、九项抗性与角色卡读取。
+// 1.3.0 专项验收：伤害判定工具、伤害队列（首条 + 入队）、处理 / 清除 / 处理明细、九项抗性与角色卡读取。
 const { chromium } = require('playwright');
 const path = require('path');
 
@@ -22,8 +22,10 @@ let browser = null;
   await page.addInitScript(() => {
     window.__markTexts = [];
     const proto = CanvasRenderingContext2D.prototype, orig = proto.fillText;
+    // 画布徽标文本：HIT! / MISS / -N / ZERO，以及带队列条数的 -N &M / ZERO &M。
+    const MARK_TEXT = /^(HIT!|MISS|ZERO( &\d+)?|-\d+( &\d+)?)$/;
     proto.fillText = function (text, x, y, maxWidth) {
-      if (text === 'HIT!' || text === 'MISS' || text === 'ZERO' || /^-\d+$/.test(text)) {
+      if (typeof text === 'string' && MARK_TEXT.test(text)) {
         window.__markTexts.push({ text: text, x: x, y: y, fill: this.fillStyle, font: this.font, baseline: this.textBaseline,
           canvas: this.canvas.id || 'offscreen' });
       }
@@ -52,13 +54,25 @@ let browser = null;
     __tmw.scene().tokens.forEach(t => { out[t.base.name] = t.data.damageMark; });
     return out;
   });
+  const queues = () => ev(() => {
+    const out = {};
+    __tmw.scene().tokens.forEach(t => {
+      out[t.base.name] = __tmw.Schema.damageQueueOf(t).map(e => ({ value: e.value, types: e.types.slice(), ignore: e.ignore }));
+    });
+    return out;
+  });
+  const queueLens = () => ev(() => {
+    const out = {};
+    __tmw.scene().tokens.forEach(t => { out[t.base.name] = __tmw.Schema.damageQueueOf(t).length; });
+    return out;
+  });
   const hitMarks = () => ev(() => {
     const out = {};
     __tmw.scene().tokens.forEach(t => { out[t.base.name] = t.data.hitMark; });
     return out;
   });
   const withoutMarks = () => ev(() => JSON.stringify(__tmw.scene().tokens.map(t => {
-    const data = Object.assign({}, t.data); delete data.hitMark; delete data.damageMark;
+    const data = Object.assign({}, t.data); delete data.hitMark; delete data.damageMark; delete data.damageQueue;
     return { id: t.id, name: t.base.name, visible: t.base.visible, locked: t.base.locked, x: t.base.x, y: t.base.y, sizeCells: t.base.sizeCells, data: data };
   })));
   const historyInfo = () => ev(() => ({ undo: __tmw.History.undoStack.length, redo: __tmw.History.redoStack.length, label: __tmw.History.undoLabel() }));
@@ -131,7 +145,7 @@ let browser = null;
       ui: { resistOpen: A.state.ui.tableResistOpen, manaOpen: A.state.ui.tableManaOpen }
     };
   });
-  check(boot.version === '1.2.6' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
+  check(boot.version === '1.3.0' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
     && boot.tools[7].text === '伤害' && boot.damageDef.label === '伤害' && boot.damageDef.cursor === 'crosshair',
     '“伤害”是排在“命中”之后的独立工具，提供伤害判定，光标为 crosshair：' + boot.tools.map(t => t.text).join('、'));
   const topbarStable = await ev(() => {
@@ -153,12 +167,14 @@ let browser = null;
     '护盾值、装甲值登记在最大生命值之后，九项本体抗性仍在回避之后、状态/备注之前，共用同一注册表');
   check(resFieldDefs.length === 9 && resFieldDefs.every(f => f.integer && f.defaultValue === 0) && resFieldDefs.map(f => f.short).join('') === '甲法火冰雷光暗酸毒',
     '九项抗性都是可填写负数的整数字段，空白 / 缺失默认为 0；默认只在数据表中折叠');
-  check(boot.fresh.damageMark === null && boot.fresh.hitMark === null && RES_FIELDS.every(k => boot.fresh[k] === 0) && boot.ui.resistOpen === false && boot.ui.manaOpen === false,
-    '新棋子的伤害 / 命中标记相互独立且默认为空；九项抗性默认为 0；抗性列与法力 / 精神列默认都折叠');
+  check(boot.fresh.damageMark === null && boot.fresh.hitMark === null && Array.isArray(boot.fresh.damageQueue) && boot.fresh.damageQueue.length === 0
+    && RES_FIELDS.every(k => boot.fresh[k] === 0) && boot.ui.resistOpen === false && boot.ui.manaOpen === false,
+    '新棋子的伤害 / 命中标记相互独立且默认为空，伤害队列默认为空数组；九项抗性默认为 0；抗性列与法力 / 精神列默认都折叠');
 
   await tool('damage');
   const options = await ev(() => {
     const ui = __tmw.state.ui, box = document.getElementById('tool-options');
+    const rows = Array.from(box.querySelectorAll(':scope > .tool-options-row'));
     return {
       tool: __tmw.Tools.currentId, value: ui.damageValue, type: ui.damageType, type2: ui.damageType2, range: ui.damageRange,
       input: { id: 'damage-value', type: document.getElementById('damage-value').type, min: document.getElementById('damage-value').getAttribute('min'),
@@ -167,6 +183,15 @@ let browser = null;
       type2Options: Array.from(document.querySelectorAll('#damage-type2 option')).map(o => o.value + ':' + o.textContent),
       rangeOptions: Array.from(document.querySelectorAll('#damage-range option')).map(o => o.value + ':' + o.textContent),
       buttons: Array.from(box.querySelectorAll('button')).map(b => b.textContent),
+      twoRows: box.classList.contains('two-rows'),
+      rowCount: rows.length,
+      rows: rows.map(r => ({
+        hint: !!r.querySelector('.hint'),
+        controls: Array.from(r.querySelectorAll('input, select, button')).map(el => el.id || el.textContent.trim()),
+        faction: !!r.querySelector('.faction-filter-group'),
+        ignoreGroup: !!r.querySelector('.damage-ignore-group')
+      })),
+      break: !!box.querySelector('.tool-options-break'),
       ignore: (function () {
         const c = document.getElementById('damage-ignore'), v = document.getElementById('damage-ignore-value');
         return c && v ? { type: c.type, checked: c.checked, value: v.value, numType: v.type, min: v.getAttribute('min'), step: v.getAttribute('step'), aria: v.getAttribute('aria-label'), inBox: box.contains(c) && box.contains(v) } : null;
@@ -176,13 +201,6 @@ let browser = null;
         const s = document.getElementById('damage-faction'), c = document.getElementById('damage-faction-invert');
         return s && c ? { options: Array.from(s.querySelectorAll('option')).map(o => o.value + ':' + o.textContent), value: s.value, checked: c.checked,
           inBox: box.contains(s) && box.contains(c), group: !!s.closest('.faction-filter-group') } : null;
-      })(),
-      lines: (function () {
-        const centers = Array.from(box.children).filter(el => el.getBoundingClientRect().width > 0 && !el.classList.contains('tool-options-break'))
-          .map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
-        const groups = [];
-        centers.forEach(c => { if (!groups.some(g => Math.abs(g - c) <= 10)) groups.push(c); });
-        return groups.length;
       })(),
       overflow: box.scrollWidth > box.clientWidth + 1,
       optionsTop: box.getBoundingClientRect().top, topbarBottom: document.getElementById('topbar').getBoundingClientRect().bottom,
@@ -196,24 +214,35 @@ let browser = null;
     && options.type2Options[0] === ':无（单属性）' && options.type2Options.length === 10,
     '第一个类型必须明确选择，第二个类型默认“无（单属性）”且可任选一种不同属性');
   check(options.rangeOptions.join('|') === '1:1 格|2:2 格|3:3 格|4:4 格|5:5 格'
-    && ['处理伤害', '清除伤害标记', '退出伤害工具'].every(t => options.buttons.includes(t)) && options.optionsTop >= options.topbarBottom - 1,
-    '范围仍是 1～5 格；第二行同时提供处理伤害、清除伤害标记和退出工具');
+    && JSON.stringify(options.buttons) === JSON.stringify(['处理伤害', '清除伤害标记', '处理明细', '退出伤害工具'])
+    && options.optionsTop >= options.topbarBottom - 1,
+    '范围仍是 1～5 格；按钮依次为处理伤害、清除伤害标记、处理明细、退出伤害工具');
+  check(options.twoRows && options.rowCount === 2 && !options.break
+    && JSON.stringify(options.rows[0].controls) === JSON.stringify(['damage-value', 'damage-type', 'damage-type2', 'damage-range'])
+    && options.rows[0].hint && !options.rows[0].faction && !options.rows[0].ignoreGroup
+    && JSON.stringify(options.rows[1].controls) === JSON.stringify(['damage-faction', 'damage-faction-invert', 'damage-ignore', 'damage-ignore-value',
+      'btn-apply-damage', 'btn-clear-damage-marks', 'btn-damage-detail', '退出伤害工具'])
+    && !options.rows[1].hint && options.rows[1].faction && options.rows[1].ignoreGroup,
+    '伤害工具条固定两行：第一行是提示语 + 伤害值 / 类型 / 第二类型 / 范围，第二行是阵营过滤器 + 忽视抗性 + 四个按钮；旧的 .tool-options-break 元素已不存在');
   check(options.ignore && options.ignore.type === 'checkbox' && options.ignore.checked === false && options.ignore.numType === 'number'
     && options.ignore.min === '0' && options.ignore.step === '1' && options.ignore.value === '' && options.ignore.aria === '忽视抗性值' && options.ignore.inBox
-    && options.hint.startsWith('伤害：') && options.hint.length < 40,
-    '伤害工具条新增默认不勾选的“忽视抗性”复选框和对应的非负整数数值框（初始为空、step=1），最左侧提示语精简到 ' + options.hint.length + ' 个字符');
+    && options.hint === '伤害：填值选类型点地图；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
+    '伤害工具条提供默认不勾选的“忽视抗性”复选框和对应的非负整数数值框（初始为空、step=1）；提示语说明“已有首条则入队；处理时先扣首条，再按当时抗性逐条结算”');
   check(options.filter && options.filter.value === '' && options.filter.checked === false && options.filter.inBox && options.filter.group
     && options.filter.options.join('|') === ':全部阵营|fac_none:无|fac_ally:盟友|fac_enemy:敌人|fac_third:第三方',
     '伤害工具条新增阵营目标过滤器：阵营下拉框默认“全部阵营”（不过滤）并列出四个内置阵营，“反转”复选框默认不勾选');
-  check(options.optionsHeight < 100 && options.lines === 2 && !options.overflow,
+  check(options.optionsHeight < 100 && options.rowCount === 2 && !options.overflow,
     '1440×900 下伤害工具条分成两行：第一行是判定参数，第二行是阵营过滤器、忽视抗性、处理 / 清除与退出（高 ' + options.optionsHeight + 'px），不横向溢出');
   await page.setViewportSize({ width: 1920, height: 900 });
   await frames();
   const wide = await ev(() => {
-    const box = document.getElementById('tool-options'), br = box.querySelector('.tool-options-break');
-    return { height: Math.round(box.getBoundingClientRect().height), overflow: box.scrollWidth > box.clientWidth + 1, breakShown: !!br && getComputedStyle(br).display !== 'none' };
+    const box = document.getElementById('tool-options');
+    return { height: Math.round(box.getBoundingClientRect().height), overflow: box.scrollWidth > box.clientWidth + 1,
+      twoRows: box.classList.contains('two-rows'), rows: box.querySelectorAll(':scope > .tool-options-row').length,
+      breakShown: !!box.querySelector('.tool-options-break') };
   });
-  check(wide.height < 50 && !wide.overflow && !wide.breakShown, '宽屏（1920×900）下伤害工具条恢复单行（高 ' + wide.height + 'px）且不横向溢出');
+  check(wide.twoRows && wide.rows === 2 && !wide.overflow && !wide.breakShown && wide.height === options.optionsHeight,
+    '宽屏（1920×900）下伤害工具条仍是固定两行（高 ' + wide.height + 'px，不随宽度合并成单行），不横向溢出');
   await page.setViewportSize({ width: 1440, height: 900 });
   await frames();
 
@@ -577,7 +606,7 @@ let browser = null;
     '刷新后阵营过滤器同样复位为“全部阵营”、不反转，不随工程保存或导出');
 
   // ---------------------------------------------------------------
-  step('判定：标记时应用抗性、双属性取较小值、纯手动与只覆盖范围内标记');
+  step('判定：首条按当时抗性冻结、双属性取较小值、范围外不受影响');
   await newProject();
   const ids = await addTokens([
     { name: '甲', col: 4, row: 3, hpCurrent: 10, hpMax: 20, mpCurrent: 4, mpMax: 8, spCurrent: 3, spMax: 6, status: '原有状态', resPhysical: 4, resFire: 2, resCold: 5, resLightning: -3, hitMark: 'hit' },
@@ -599,8 +628,11 @@ let browser = null;
   let hist = await historyInfo();
   check(JSON.stringify(dm) === JSON.stringify({ '甲': 8, '乙': 8, '丙': 0, '丁': null }),
     '10 点火焰、3×3 命中三枚：火焰抗性 2 → -8（甲、乙），抗性 10 完全抵消 → 0（丙），范围外丁仍为空');
-  check(hist.undo === histBeforeJudge.undo + 1 && hist.label === '伤害判定' && (await toastText()).includes('标记 3 枚，2 枚共 16 点待处理伤害，1 枚 ZERO'),
-    '一次判定只记一条“伤害判定”，提示区分实际伤害与 ZERO（两枚共 16 点、一枚无伤）');
+  check(JSON.stringify(await queueLens()) === JSON.stringify({ '甲': 0, '乙': 0, '丙': 0, '丁': 0 }),
+    '首次判定只写首条：三枚棋子的伤害队列都还是空的');
+  check(hist.undo === histBeforeJudge.undo + 1 && hist.label === '伤害判定'
+    && (await toastText()).includes('伤害判定：新增首条 3 枚，2 枚共 16 点待处理伤害，1 枚 ZERO（抗性后无伤害）'),
+    '一次判定只记一条“伤害判定”，提示按“新增首条”计数并区分实际伤害与 ZERO（两枚共 16 点、一枚无伤）');
   check(await withoutMarks() === beforeJudgeData && JSON.stringify(hm) === JSON.stringify(beforeJudgeHit),
     '判定只写 damageMark：HP / MP / SP、抗性、状态、位置等全部不变，原有 HIT! / MISS 原样保留（包括 MISS 和没有命中标记的棋子）');
 
@@ -651,6 +683,12 @@ let browser = null;
     && JSON.stringify(await marks()) === JSON.stringify({ '甲': 8, '乙': 8, '丙': 0, '丁': null }),
     '撤销抗性修改后火焰抗性回到 2，伤害标记仍保持 -8 / -8 / ZERO，没有产生额外的伤害历史');
 
+  // 撤销上一次判定后三枚棋子重新回到“没有首条”，这样才能验证双属性写首条时的取较小值。
+  await page.click('#btn-undo');
+  await frames();
+  check(Object.values(await marks()).every(v => v === null) && Object.values(await queueLens()).every(n => n === 0),
+    '撤销这次判定后甲、乙、丙的首条全部清空（准备验证双属性首条）');
+
   await prepareDamage(10, 'fire', 'cold', 3);
   await clearToasts();
   await clickMap(center.mx, center.my);
@@ -661,16 +699,29 @@ let browser = null;
     '双属性判定同样不扣血、不改抗性，HIT! / MISS 保持不变');
   await prepareDamage(20, 'fire', '', 1);
   await clickMap(far.mx, far.my);
-  check(JSON.stringify(await marks()) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': 20 }),
-    '换到远处丁单独判 20 点：丁被标记，范围外甲、乙、丙的旧伤害保留，未累加');
-  const histBeforeSame = await historyInfo();
-  await prepareDamage(10, 'fire', 'cold', 3);
-  await clickMap(center.mx, center.my);
   check(JSON.stringify(await marks()) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': 20 })
-    && JSON.stringify(await historyInfo()) === JSON.stringify(histBeforeSame),
-    '同样参数再判一次结果不变，不新增历史也不累加');
+    && JSON.stringify(await queueLens()) === JSON.stringify({ '甲': 0, '乙': 0, '丙': 0, '丁': 0 }),
+    '换到远处丁单独判 20 点：丁被标记，范围外甲、乙、丙的首条原样保留，既不覆盖也不入队');
 
-  // 无效输入只提示，不覆盖任何已有伤害标记。
+  // 已有首条的棋子再次判定：不再覆盖首条，而是把原始值 + 类型 + 本次忽视抗性追加到队尾。
+  const histBeforeQueue = await historyInfo();
+  await prepareDamage(10, 'fire', 'cold', 3);
+  await clearToasts();
+  await clickMap(center.mx, center.my);
+  const queuedOnce = await queues();
+  check(JSON.stringify(await marks()) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': 20 })
+    && JSON.stringify(queuedOnce) === JSON.stringify({
+      '甲': [{ value: 10, types: ['fire', 'cold'], ignore: 0 }],
+      '乙': [{ value: 10, types: ['fire', 'cold'], ignore: 0 }],
+      '丙': [{ value: 10, types: ['fire', 'cold'], ignore: 0 }],
+      '丁': [] })
+    && (await historyInfo()).undo === histBeforeQueue.undo + 1
+    && (await toastText()).includes('伤害判定：入队 3 枚（原始伤害合计 30，处理时才算抗性）'),
+    '同样参数再判一次：首条 8 / 13 / 2 / 20 原样保留，三枚范围内棋子各入队一条 { 原始值 10、火焰＋寒冷、忽视 0 }，记一条“伤害判定”');
+
+  // 无效输入只提示，不覆盖任何已有首条，也不入队。
+  const histBeforeInvalid = await historyInfo();
+  const dataBeforeInvalid = JSON.stringify({ m: await marks(), q: await queues() });
   await prepareDamage(null, 'fire', '', 3);
   await clearToasts(); await clickMap(center.mx, center.my);
   const invalidEmpty = await toastText();
@@ -685,17 +736,28 @@ let browser = null;
   check(invalidEmpty.includes('非负整数伤害值') && invalidDecimal.includes('非负整数伤害值') && invalidNegative.includes('非负整数伤害值')
     && invalidMissingType.includes('请先选择一种伤害类型') && invalidDuplicate.includes('不能相同'),
     '空值、小数、负数伤害与缺失 / 重复伤害类型分别提示，不进行判定');
-  check(JSON.stringify(await marks()) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': 20 }) && JSON.stringify(await historyInfo()) === JSON.stringify(histBeforeSame),
-    '上述无效点击均不覆盖已有标记，也不新增历史');
+  check(JSON.stringify({ m: await marks(), q: await queues() }) === dataBeforeInvalid && JSON.stringify(await historyInfo()) === JSON.stringify(histBeforeInvalid),
+    '上述无效点击既不覆盖已有首条，也不往队列里追加条目，也不新增历史');
   await prepareDamage(999, 'fire', '', 5);
-  check(JSON.stringify(await marks()) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': 20 }),
+  check(JSON.stringify({ m: await marks(), q: await queues() }) === dataBeforeInvalid,
     '仅修改伤害值、类型或范围不会自动重判，必须左键点击地图');
 
   // 撤销 / 重做伤害判定。
   await page.click('#btn-undo');
   await frames();
-  check(JSON.stringify(await marks()) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': null }),
-    '撤销最近一次实际生效的伤害判定只移除丁的标记，先前范围内的结果保留');
+  check(JSON.stringify(await marks()) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': 20 })
+    && Object.values(await queueLens()).every(n => n === 0),
+    '撤销这次入队判定：三枚棋子刚追加的队列条目全部移除，首条与丁的标记保留');
+  await page.click('#btn-redo');
+  await frames();
+  check(JSON.stringify(await queueLens()) === JSON.stringify({ '甲': 1, '乙': 1, '丙': 1, '丁': 0 }), '重做后三条队列条目恢复');
+  await page.click('#btn-undo');
+  await frames();
+  await page.click('#btn-undo');
+  await frames();
+  check(JSON.stringify(await marks()) === JSON.stringify({ '甲': 8, '乙': 13, '丙': 2, '丁': null })
+    && Object.values(await queueLens()).every(n => n === 0),
+    '再撤销一步（丁的那次判定）：只移除丁的标记，先前范围内的首条结果保留');
   await page.click('#btn-redo');
   await frames();
   check((await marks())['丁'] === 20, '重做后丁的 -20 恢复');
@@ -720,9 +782,10 @@ let browser = null;
   hist = await historyInfo();
   check(Object.values(await marks()).every(v => v === null) && hist.undo === histBeforeClear.undo + 1 && hist.label === '清除伤害标记'
     && (await toastText()).includes('4 枚棋子的伤害标记，生命值、护盾与装甲均未改动')
+    && !(await toastText()).includes('含队列')
     && JSON.stringify(await ev(() => __tmw.scene().tokens.map(t => t.data.hpCurrent))) === JSON.stringify(hpBeforeProcess)
     && JSON.stringify(await hitMarks()) === JSON.stringify(hitBeforeClear),
-    '“清除伤害标记”一次清除当前场景全部四枚伤害标记，不扣 HP，也不动已恢复的 HIT! / MISS，记为一条可撤销历史');
+    '“清除伤害标记”一次清除当前场景全部四枚的首条（没有队列时提示不带“含队列”段），不扣 HP，也不动已恢复的 HIT! / MISS，记为一条可撤销历史');
   await clearToasts();
   await page.locator('#btn-clear-damage-marks').click();
   await frames();
@@ -747,11 +810,13 @@ let browser = null;
     const A = __tmw, s = A.scene();
     return s.tokens.map(t => ({ name: t.base.name, hp: t.data.hpCurrent, mark: t.data.damageMark, hit: t.data.hitMark,
       dead: A.isDead(t), downed: A.isDowned(t), mp: t.data.mpCurrent, sp: t.data.spCurrent, status: t.data.status,
+      queue: A.Schema.damageQueueOf(t).length,
       res: A.Schema.RESISTANCE_TYPES.map(r => t.data[r.field]) }));
   }, ids);
-  check(applied.map(t => t.hp).join('/') === '2/-8/-1/-11' && applied.every(t => t.mark === null)
-    && hist.label === '处理伤害' && hist.undo === histBeforeApply.undo + 1 && (await toastText()).includes('已处理 4 枚棋子：生命值扣除 43 点'),
-    '“处理伤害”从当前生命值分别扣除 8 / 13 / 2 / 20 得 2 / -8 / -1 / -11，清除全部伤害标记并记一条“处理伤害”');
+  check(applied.map(t => t.hp).join('/') === '2/-8/-1/-11' && applied.every(t => t.mark === null && t.queue === 0)
+    && hist.label === '处理伤害' && hist.undo === histBeforeApply.undo + 1 && (await toastText()).includes('已处理 4 枚棋子：生命值扣除 43 点')
+    && (await toastText()).includes('逐条明细见“处理明细”') && !(await toastText()).includes('队列结算'),
+    '“处理伤害”从当前生命值分别扣除 8 / 13 / 2 / 20 得 2 / -8 / -1 / -11，清除全部首条并记一条“处理伤害”；没有队列时提示不带“队列结算”段，但会指向“处理明细”');
   check(applied.every(t => t.hit === hitBeforeClear[t.name]) && applied[0].mp === 4 && applied[0].sp === 3 && applied[0].status === '原有状态'
     && JSON.stringify(applied[0].res) === JSON.stringify([4, 0, 2, 5, -3, 0, 0, 0, 0]),
     '处理伤害只改当前生命值与伤害标记：MP / SP、抗性、状态及 HIT! / MISS 全部保留');
@@ -766,7 +831,8 @@ let browser = null;
   await page.click('#btn-redo');
   await frames();
   check((await ev(() => __tmw.scene().tokens.map(t => t.data.hpCurrent))).join('/') === '2/-8/-1/-11'
-    && Object.values(await marks()).every(v => v === null), '重做“处理伤害”再次应用同一批扣血并清除标记');
+    && Object.values(await marks()).every(v => v === null) && Object.values(await queueLens()).every(n => n === 0),
+    '重做“处理伤害”再次应用同一批扣血并清除标记');
   const histAfterApply = await historyInfo();
   await clearToasts();
   await page.locator('#btn-apply-damage').click();
@@ -792,10 +858,15 @@ let browser = null;
     const ignBefore = await withoutMarks();
     const ignPlain = { '高抗': 0, '低抗': 7, '无抗': 10, '弱抗': 13, '远处': null };
 
+    // 每一组参数都从“没有首条”的状态重新判定：先判一次、核对结果，再撤销这次判定，避免第二次点击变成入队。
+    const undoJudge = async () => { await page.click('#btn-undo'); await frames(); };
+
     await prepareDamage(10, 'fire', '', 3, false, 5);
     await clearToasts(); await clickMap(ignCenter.mx, ignCenter.my);
-    check(JSON.stringify(await marks()) === JSON.stringify(ignPlain) && (await ev(() => __tmw.state.ui.damageIgnoreValue)) === 5,
-      '未勾选“忽视抗性”时即使数值框填了 5 也不生效：10 点火焰按原抗性 10 / 3 / 0 / −3 得 0 / 7 / 10 / 13，范围外远处仍为空');
+    check(JSON.stringify(await marks()) === JSON.stringify(ignPlain) && (await ev(() => __tmw.state.ui.damageIgnoreValue)) === 5
+      && Object.values(await queueLens()).every(n => n === 0),
+      '未勾选“忽视抗性”时即使数值框填了 5 也不生效：10 点火焰按原抗性 10 / 3 / 0 / −3 得 0 / 7 / 10 / 13，范围外远处仍为空，也没有入队');
+    await undoJudge();
 
     await prepareDamage(10, 'fire', '', 3, true, 4);
     await clearToasts(); await clickMap(ignCenter.mx, ignCenter.my);
@@ -804,18 +875,22 @@ let browser = null;
       '勾选并填 4 后：火焰 10→6 得 4；3 被降到 0 不再继续降成 −1，得 10；原本无抗性仍是 0 得 10；弱点 −3 保持原样得 13');
     check(await withoutMarks() === ignBefore,
       '忽视抗性只改变本次判定的待处理值：棋子的本体抗性、生命值和 HP / MP / 其它数据都不被改写');
+    await undoJudge();
 
     await prepareDamage(10, 'fire', '', 3, true, 20);
     await clickMap(ignCenter.mx, ignCenter.my);
     check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 10, '低抗': 10, '无抗': 10, '弱抗': 13, '远处': null }),
       '忽视值 20 大于高抗的 10 时抗性只降到 0（伤害 10 而不是 20），大于无抗性的 0 时也不会变成负抗性');
+    await undoJudge();
 
     await prepareDamage(10, 'fire', '', 3, true, null);
     await clickMap(ignCenter.mx, ignCenter.my);
     const ignEmpty = await marks();
+    await undoJudge();
     await prepareDamage(10, 'fire', '', 3, true, 0);
     await clickMap(ignCenter.mx, ignCenter.my);
     const ignZero = await marks();
+    await undoJudge();
     check(JSON.stringify(ignEmpty) === JSON.stringify(ignPlain) && JSON.stringify(ignZero) === JSON.stringify(ignPlain),
       '勾选但数值留空或填 0 时等同不忽视，伤害结果与未勾选时一致');
 
@@ -827,13 +902,14 @@ let browser = null;
     await clearToasts(); await clickMap(ignCenter.mx, ignCenter.my);
     const ignDecToast = await toastText();
     check(ignNegToast.includes('忽视抗性值必须填写非负整数') && ignDecToast.includes('忽视抗性值必须填写非负整数')
-      && JSON.stringify(await marks()) === JSON.stringify(ignPlain) && JSON.stringify(await historyInfo()) === JSON.stringify(ignHistBeforeInvalid),
-      '勾选后填负数 −1 或小数 2.5 都被拒绝并提示“忽视抗性值必须填写非负整数”，不覆盖旧标记、不新增历史');
+      && Object.values(await marks()).every(v => v === null) && Object.values(await queueLens()).every(n => n === 0)
+      && JSON.stringify(await historyInfo()) === JSON.stringify(ignHistBeforeInvalid),
+      '勾选后填负数 −1 或小数 2.5 都被拒绝并提示“忽视抗性值必须填写非负整数”，不写首条也不入队、不新增历史');
     const ignApiInvalid = await ev(() => {
       const A = __tmw, g = A.scene().grid, sq = A.Tools.hitSquare(A.scene(), 3, g.offsetX + 4.5 * g.size, g.offsetY + 3.5 * g.size);
       return [-1, 0.5, NaN, Infinity, '3'].map(v => { const r = A.actions.judgeDamage(10, ['fire'], sq, v); return r.ok + ':' + r.reason; });
     });
-    check(ignApiInvalid.every(s => s === 'false:invalid-ignore') && JSON.stringify(await marks()) === JSON.stringify(ignPlain),
+    check(ignApiInvalid.every(s => s === 'false:invalid-ignore') && Object.values(await marks()).every(v => v === null),
       '动作层同样只接受非负安全整数：负数、小数、NaN、Infinity 与字符串都返回 invalid-ignore，不改任何标记');
     const ignHelper = await ev(() => {
       const f = __tmw.Schema.resistanceAfterIgnore;
@@ -843,22 +919,26 @@ let browser = null;
       '忽视抗性的纯计算规则：正抗性减到 0 为止，无抗性与负抗性不变成负数；未填忽视值（0 / null）时原样返回原有符号（含弱点）');
     const ignRoundTrip = await ev(() => {
       const r = __tmw.actions.judgeDamage(10, ['fire'], __tmw.Tools.hitSquare(__tmw.scene(), 3, 0, 0), undefined);
-      return r.ignoreResistance;
+      return { ignore: r.ignoreResistance, total: r.total, changed: r.changed };
     });
-    check(ignRoundTrip === 0, '省略第 4 个参数调用旧接口时忽视抗性按 0 处理，已有调用方式保持兼容');
+    check(ignRoundTrip.ignore === 0 && ignRoundTrip.total === 0 && ignRoundTrip.changed === false,
+      '省略第 4 个参数调用旧接口时忽视抗性按 0 处理；打在空白处不命中任何棋子、不写历史，已有调用方式保持兼容');
 
     await prepareDamage(10, 'fire', 'cold', 3, false, 0);
     await clickMap(ignCenter.mx, ignCenter.my);
     check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 7, '低抗': 7, '无抗': 10, '弱抗': 13, '远处': null }),
       '双属性未忽视时仍取较小的有符号有效抗性：高抗 min(10,3)=3 → 7，低抗 min(3,8)=3 → 7，弱抗 min(−3,5)=−3 → 13');
+    await undoJudge();
     await prepareDamage(10, 'fire', 'cold', 3, true, 2);
     await clickMap(ignCenter.mx, ignCenter.my);
     check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 9, '低抗': 9, '无抗': 10, '弱抗': 13, '远处': null }),
       '双属性各自先减忽视值再取较小值：火焰 10−2=8 与寒冷 3−2=1 取 1 → 9；另一枚 3−2=1 与 8−2=6 取 1 → 9，都不是相加或平均');
+    await undoJudge();
     await prepareDamage(10, 'fire', 'cold', 3, true, 4);
     await clickMap(ignCenter.mx, ignCenter.my);
     check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 10, '低抗': 10, '无抗': 10, '弱抗': 13, '远处': null }),
       '双属性的两种抗性都被忽视到 0 时待处理值为原伤害 10；弱点仍不被放大，保持 13');
+    await undoJudge();
 
     const poolIgnId = (await addTokens([{ name: '池抗', col: 5, row: 4, hpCurrent: 30, hpMax: 30, resFire: 2 }]))[0];
     await ev(id => {
@@ -878,16 +958,19 @@ let browser = null;
       '多个来源的有效抗性先聚合（本体 2＋护盾 4＋装甲 3＝9）再减忽视 4 得 5 → 10 点火焰挂起 5；棋子抗性、护盾 / 装甲余额与附带抗性原样保留');
     check(JSON.stringify(await marks()) === JSON.stringify({ '高抗': 4, '低抗': 10, '无抗': 10, '弱抗': 13, '远处': null, '池抗': 5 }),
       '新增的池抗棋子与范围内其他棋子一起按各自的最终抗性计算，范围外远处仍不参与');
+    await undoJudge();
     await prepareDamage(10, 'fire', '', 3, true, 20);
     await clickMap(ignCenter.mx, ignCenter.my);
     check((await marks())['池抗'] === 10, '忽视 20 超过聚合后的有效抗性 9 时，池抗棋子的抗性也只降到 0，挂起原伤害 10');
+    await undoJudge();
 
     await prepareDamage(10, 'fire', '', 3, true, 4);
     await clickMap(ignCenter.mx, ignCenter.my);
     const ignFrozenMarks = await marks();
     await prepareDamage(10, 'fire', '', 3, false, 0);   // 判定后改工具参数：只改临时参数，不点击，不重算旧标记
-    check(JSON.stringify(await marks()) === JSON.stringify(ignFrozenMarks) && ignFrozenMarks['高抗'] === 4 && ignFrozenMarks['池抗'] === 5,
-      '忽视抗性在点击判定时计入并冻结：之后取消勾选或改数值不会追溯重算已有伤害标记');
+    check(JSON.stringify(await marks()) === JSON.stringify(ignFrozenMarks) && ignFrozenMarks['高抗'] === 4 && ignFrozenMarks['池抗'] === 5
+      && Object.values(await queueLens()).every(n => n === 0),
+      '忽视抗性在点击判定时计入并冻结：之后取消勾选或改数值不会追溯重算已有首条，也不会产生队列条目');
     await page.locator('#btn-apply-damage').click();
     await frames();
     const ignProcessed = await ev(() => __tmw.scene().tokens.map(t => ({ name: t.base.name, hp: t.data.hpCurrent, mark: t.data.damageMark, shield: t.data.shieldCurrent, armor: t.data.armorCurrent })));
@@ -933,6 +1016,11 @@ let browser = null;
     '伤害范围同样按占格交集：未隐藏的锁定棋子参与，2×2 大型棋子只重叠一部分也参与；隐藏和已死亡不参与');
   check((await ev(ids => ids.map(id => __tmw.findToken(id).data.hpCurrent), scopeIds)).join('/') === '10/10/10/-10/10',
     '范围内被标记的普通、锁定、大型棋子并未被立即扣血');
+  // 撤销这次判定，让范围内棋子回到“没有首条”，第二次判定才会重新写首条而不是入队。
+  await page.click('#btn-undo');
+  await frames();
+  check(Object.values(await marks()).every(v => v === null) && Object.values(await queueLens()).every(n => n === 0),
+    '撤销第一次判定后首条全部清空（准备给五枚棋子重新挂首条，而不是入队）');
   // 先标上再隐藏 / 死亡，验证清除与处理不会遗留“看不见的欠账”。
   await ev(ids => {
     const A = __tmw;
@@ -970,6 +1058,11 @@ let browser = null;
   await prepareDamage(10, 'fire', '', 1);
   await clickMap(g.offsetX + 4.5 * g.size, g.offsetY + 4.5 * g.size);
   check((await marks())['普通'] === 10, '准备持久化：普通棋子带上 -10 伤害标记');
+  await prepareDamage(4, 'cold', '', 1);
+  await clickMap(g.offsetX + 4.5 * g.size, g.offsetY + 4.5 * g.size);
+  check(JSON.stringify((await queues())['普通']) === JSON.stringify([{ value: 4, types: ['cold'], ignore: 0 }])
+    && (await marks())['普通'] === 10,
+    '准备持久化：普通棋子再判一次，首条仍是 -10，队列里多一条 { 寒冷 4 }');
   const scene1 = await ev(() => __tmw.scene().id);
   const scene2Id = await ev(() => { const A = __tmw; A.actions.addScene(); A.actions.updateGrid({ size: 64, offsetX: 13, offsetY: 7, visible: false }); return A.scene().id; });
   const scene2Token = await ev(() => { const A = __tmw, t = A.actions.addToken({ name: '二场棋子', x: 224, y: 224 }); return t.id; });
@@ -998,10 +1091,12 @@ let browser = null;
     const A = __tmw, before = A.scene().tokens.length;
     A.actions.duplicateToken(id);
     const copy = A.scene().tokens[before], orig = A.findToken(id);
-    return { mark: copy.data.damageMark, origMark: orig.data.damageMark, res: [copy.data.resPhysical, copy.data.resFire], origRes: [orig.data.resPhysical, orig.data.resFire], id: copy.id, origId: orig.id };
+    return { mark: copy.data.damageMark, queue: A.Schema.damageQueueOf(copy).length, origMark: orig.data.damageMark, origQueue: A.Schema.damageQueueOf(orig).length,
+      res: [copy.data.resPhysical, copy.data.resFire], origRes: [orig.data.resPhysical, orig.data.resFire], id: copy.id, origId: orig.id };
   }, scopeIds[0]);
-  check(dup.mark === 10 && dup.origMark === 10 && dup.id !== dup.origId && JSON.stringify(dup.res) === JSON.stringify(dup.origRes),
-    '创建副本携带独立的伤害标记和抗性快照');
+  check(dup.mark === null && dup.queue === 0 && dup.origMark === 10 && dup.origQueue === 1 && dup.id !== dup.origId
+    && JSON.stringify(dup.res) === JSON.stringify(dup.origRes),
+    '创建副本不带待结算的首条与队列：副本首条为空、队列为空，原棋子仍是 -10 且队列保留 1 条，抗性快照独立');
   await ev(({ copy, orig }) => __tmw.actions.updateToken(copy, 'data', { damageMark: 33 }, '测试副本独立'), { copy: dup.id, orig: dup.origId });
   check((await ev(({ copy, orig }) => [__tmw.findToken(copy).data.damageMark, __tmw.findToken(orig).data.damageMark], { copy: dup.id, orig: dup.origId })).join('/') === '33/10',
     '修改副本的伤害标记不会影响原棋子的 10');
@@ -1009,7 +1104,8 @@ let browser = null;
   await frames();
   const beforeReload = await ev(() => ({
     marks: __tmw.scene().tokens.map(t => [t.base.name, t.data.damageMark]), res: __tmw.scene().tokens.map(t => __tmw.Schema.RESISTANCE_TYPES.map(k => t.data[k.field])),
-    hits: __tmw.scene().tokens.map(t => t.data.hitMark)
+    hits: __tmw.scene().tokens.map(t => t.data.hitMark),
+    queues: __tmw.scene().tokens.map(t => [t.base.name, __tmw.Schema.damageQueueOf(t).map(e => ({ value: e.value, types: e.types.slice(), ignore: e.ignore }))])
   }));
   await ev(() => __tmw.flushSave());
   await page.reload();
@@ -1019,20 +1115,473 @@ let browser = null;
   const afterReload = await ev(() => ({
     marks: __tmw.scene().tokens.map(t => [t.base.name, t.data.damageMark]), res: __tmw.scene().tokens.map(t => __tmw.Schema.RESISTANCE_TYPES.map(k => t.data[k.field])),
     hits: __tmw.scene().tokens.map(t => t.data.hitMark),
+    queues: __tmw.scene().tokens.map(t => [t.base.name, __tmw.Schema.damageQueueOf(t).map(e => ({ value: e.value, types: e.types.slice(), ignore: e.ignore }))]),
     params: [__tmw.state.ui.damageValue, __tmw.state.ui.damageType, __tmw.state.ui.damageType2, __tmw.state.ui.damageRange, document.getElementById('damage-value').value]
   }));
   check(JSON.stringify(afterReload.marks) === JSON.stringify(beforeReload.marks) && JSON.stringify(afterReload.res) === JSON.stringify(beforeReload.res)
-    && JSON.stringify(afterReload.hits) === JSON.stringify(beforeReload.hits),
-    '自动保存并刷新后，伤害标记、抗性、命中标记全部保留');
+    && JSON.stringify(afterReload.hits) === JSON.stringify(beforeReload.hits) && JSON.stringify(afterReload.queues) === JSON.stringify(beforeReload.queues),
+    '自动保存并刷新后，首条、伤害队列、抗性、命中标记全部保留');
   check(JSON.stringify(afterReload.params) === JSON.stringify([null, '', '', 1, '']),
     '刷新后伤害判定的伤害值、类型、范围与输入控件恢复默认，标记仍在棋子上');
   const round = await ev(() => {
     const A = __tmw, S = A.Schema, q = S.normalize(S.deserialize(JSON.parse(JSON.stringify(S.serialize(A.project())))));
-    return q.scenes.find(s => s.id === q.activeSceneId).tokens.map(t => [t.data.damageMark, t.data.hitMark, S.RESISTANCE_TYPES.map(k => t.data[k.field])]);
+    return q.scenes.find(s => s.id === q.activeSceneId).tokens.map(t => [t.data.damageMark, t.data.hitMark,
+      S.damageQueueOf(t).map(e => ({ value: e.value, types: e.types.slice(), ignore: e.ignore })), S.RESISTANCE_TYPES.map(k => t.data[k.field])]);
   });
-  const expectedRound = beforeReload.marks.map((m, i) => [m[1], beforeReload.hits[i], beforeReload.res[i]]);
+  const expectedRound = beforeReload.marks.map((m, i) => [m[1], beforeReload.hits[i], beforeReload.queues[i][1], beforeReload.res[i]]);
   check(JSON.stringify(round) === JSON.stringify(expectedRound),
-    '工程序列化 → 反序列化 → 归一化（导出 / 导入同路径）完整保留伤害标记、命中标记和九项抗性');
+    '工程序列化 → 反序列化 → 归一化（导出 / 导入同路径）完整保留首条、伤害队列、命中标记和九项抗性');
+
+  // ---------------------------------------------------------------
+  step('伤害队列：已有首条再次判定只入队、徽标 -N &M / ZERO &M、队列已满整次拒绝');
+  await newProject();
+  const qIds = await addTokens([
+    { name: '队甲', col: 4, row: 3, hpCurrent: 30, hpMax: 30, resFire: 4 },
+    { name: '队乙', col: 3, row: 3, hpCurrent: 30, hpMax: 30, resFire: 10 },
+    { name: '队丙', col: 5, row: 3, hpCurrent: 30, hpMax: 30 },
+    { name: '队外', col: 9, row: 8, hpCurrent: 30, hpMax: 30 },
+    { name: '队长', col: 12, row: 3, hpCurrent: 30, hpMax: 30 }
+  ]);
+  const qG = await ev(() => Object.assign({}, __tmw.scene().grid));
+  const qCell = (col, row) => ({ mx: qG.offsetX + (col + 0.5) * qG.size, my: qG.offsetY + (row + 0.5) * qG.size });
+  const qCenter = qCell(4, 3), qFar = qCell(9, 8), qLong = qCell(12, 3), qBlank = qCell(7, 6);
+
+  await prepareDamage(10, 'fire', '', 3);
+  await clearToasts();
+  await clickMap(qCenter.mx, qCenter.my);
+  check(JSON.stringify(await marks()) === JSON.stringify({ '队甲': 6, '队乙': 0, '队丙': 10, '队外': null, '队长': null })
+    && Object.values(await queueLens()).every(n => n === 0)
+    && (await toastText()).includes('伤害判定：新增首条 3 枚，2 枚共 16 点待处理伤害，1 枚 ZERO（抗性后无伤害）'),
+    '第一段伤害写首条：火焰抗性 4 → 6、抗性 10 完全抵消 → ZERO、无抗性 → 10；队列仍为空，范围外的队外 / 队长不参与');
+
+  await prepareDamage(5, 'cold', '', 3);
+  await clearToasts();
+  await clickMap(qCenter.mx, qCenter.my);
+  check(JSON.stringify(await marks()) === JSON.stringify({ '队甲': 6, '队乙': 0, '队丙': 10, '队外': null, '队长': null })
+    && JSON.stringify(await queues()) === JSON.stringify({
+      '队甲': [{ value: 5, types: ['cold'], ignore: 0 }],
+      '队乙': [{ value: 5, types: ['cold'], ignore: 0 }],
+      '队丙': [{ value: 5, types: ['cold'], ignore: 0 }],
+      '队外': [], '队长': [] })
+    && (await toastText()).includes('伤害判定：入队 3 枚（原始伤害合计 15，处理时才算抗性）'),
+    '已有首条（含净值为 0 的 ZERO）再次判定不再覆盖：首条原样保留，各入队一条 { 原始值 5、寒冷、忽视 0 }');
+
+  await prepareDamage(7, 'fire', 'cold', 3, true, 3);
+  await clearToasts();
+  await clickMap(qCenter.mx, qCenter.my);
+  check(JSON.stringify((await queues())['队甲']) === JSON.stringify([{ value: 5, types: ['cold'], ignore: 0 }, { value: 7, types: ['fire', 'cold'], ignore: 3 }])
+    && (await toastText()).includes('入队 3 枚（原始伤害合计 21，处理时才算抗性）；本次忽视抗性 3'),
+    '队尾追加按判定顺序排列：第二条记录原始值 7、双类型火焰＋寒冷 与本次忽视抗性 3（抗性留到处理时才算）');
+
+  const qBadge = await ev(() => {
+    const A = __tmw, R = A.Render;
+    window.__markTexts.length = 0; R.draw();
+    return { texts: window.__markTexts.filter(x => x.canvas === 'map-canvas').map(x => x.text).sort(),
+      api: [R.damageMarkText(6, 0), R.damageMarkText(6, 2), R.damageMarkText(0, 0), R.damageMarkText(0, 2), R.damageMarkText(10, 10)].join('|'),
+      min: R.DAMAGE_MARK_FONT_MIN, max: A.Schema.DAMAGE_QUEUE_MAX };
+  });
+  check(qBadge.api === '-6|-6 &2|ZERO|ZERO &2|-10 &10' && qBadge.min === 6 && qBadge.max === 10,
+    '徽标文本规则：无队列时是 -N / ZERO，有队列时追加条数（-6 &2、ZERO &2、-10 &10）；队列上限 10 条，字号下限 6');
+  check(JSON.stringify(qBadge.texts) === JSON.stringify(['-10 &2', '-6 &2', 'ZERO &2']),
+    '主画布实测三枚带队列的棋子分别显示 -6 &2、ZERO &2、-10 &2；没有首条的队外 / 队长不画徽标');
+
+  // 文本很长时按棋子宽度缩小字号，但不低于下限。
+  await prepareDamage(999999, 'fire', '', 1);
+  await clickMap(qLong.mx, qLong.my);
+  await prepareDamage(999999, 'fire', '', 1);
+  await clickMap(qLong.mx, qLong.my);
+  const fit = await ev(id => {
+    const A = __tmw, R = A.Render, ctx = R.ctx, t = A.findToken(id), s = R.cam.scale;
+    const r = A.tokenRadius(A.scene(), t), maxW = Math.max(12, r * s * 1.84), base = Math.min(22, Math.max(8.5, r * s * 0.36));
+    window.__markTexts.length = 0; R.draw();
+    const want = R.damageMarkText(t.data.damageMark, A.Schema.damageQueueOf(t).length);
+    const item = window.__markTexts.filter(x => x.canvas === 'map-canvas').find(x => x.text === want);
+    const fs = parseFloat(item.font.match(/([\d.]+)px/)[1]) * s;
+    ctx.save(); ctx.font = item.font.replace(/[\d.]+px/, fs + 'px');
+    const width = ctx.measureText(item.text).width + 2 * Math.max(2.6, fs * 0.30);
+    ctx.restore();
+    return { text: want, fs: fs, base: base, maxW: maxW, width: width, min: R.DAMAGE_MARK_FONT_MIN };
+  }, qIds[4]);
+  check(fit.text === '-999999 &1' && fit.fs < fit.base - 0.01 && fit.fs >= fit.min - 0.01 && (fit.width <= fit.maxW + 0.5 || fit.fs <= fit.min + 0.01),
+    '徽标文本变长（-999999 &1）时按棋子宽度自适应缩小字号（' + fit.base.toFixed(1) + 'px → ' + fit.fs.toFixed(1) + 'px，不低于 ' + fit.min + 'px），尽量不溢出棋子');
+
+  // 把队甲的队列填满到上限 10 条（只点它自己所在的 1 格）。
+  await prepareDamage(1, 'fire', '', 1);
+  for (let i = 0; i < 8; i++) await clickMap(qCenter.mx, qCenter.my);
+  check(JSON.stringify(await queueLens()) === JSON.stringify({ '队甲': 10, '队乙': 2, '队丙': 2, '队外': 0, '队长': 1 })
+    && JSON.stringify((await queues())['队甲'][9]) === JSON.stringify({ value: 1, types: ['fire'], ignore: 0 }),
+    '队甲连续入队到上限 10 条（只算队列、不含首条），同一次点击里的队乙 / 队丙仍是 2 条');
+
+  const beforeFull = JSON.stringify({ m: await marks(), q: await queues() });
+  const histBeforeFull = await historyInfo();
+  await prepareDamage(9, 'fire', '', 3);
+  await clearToasts();
+  await clickMap(qCenter.mx, qCenter.my);
+  const fullToast = await toastText();
+  check(fullToast.includes('有 1 枚棋子的伤害队列已满（上限 10 条），请先处理伤害；本次没有写入任何伤害')
+    && JSON.stringify({ m: await marks(), q: await queues() }) === beforeFull && JSON.stringify(await historyInfo()) === JSON.stringify(histBeforeFull),
+    '范围内只要有一枚棋子队列已满，整次点击被拒绝：提示“有 1 枚棋子的伤害队列已满（上限 10 条）…”，队乙 / 队丙也没有被写入，不写历史');
+  const apiFull = await ev(() => {
+    const A = __tmw, g = A.scene().grid, sq = A.Tools.hitSquare(A.scene(), 3, g.offsetX + 4.5 * g.size, g.offsetY + 3.5 * g.size);
+    const r = A.actions.judgeDamage(9, ['fire'], sq, 0);
+    return { ok: r.ok, reason: r.reason, total: r.total, queueFull: r.queueFull, types: r.types, ignoreResistance: r.ignoreResistance,
+      filtered: r.filtered, changed: r.changed, marked: r.marked, queued: r.queued };
+  });
+  check(apiFull.ok === false && apiFull.reason === 'queue-full' && apiFull.total === 3 && apiFull.queueFull === 1
+    && JSON.stringify(apiFull.types) === JSON.stringify(['fire']) && apiFull.ignoreResistance === 0 && apiFull.filtered === 0
+    && apiFull.changed === false && apiFull.marked === 0 && apiFull.queued === 0,
+    '动作层同样返回 { ok:false, reason:"queue-full", total:3, queueFull:1, types, ignoreResistance, filtered }，且 changed 为 false');
+
+  await prepareDamage(1, 'fire', '', 1);
+  await clearToasts();
+  await clickMap(qBlank.mx, qBlank.my);
+  check((await toastText()).includes('伤害范围内没有可判定的棋子') && JSON.stringify({ m: await marks(), q: await queues() }) === beforeFull,
+    '已满的棋子不在范围内时不阻塞点击；范围内没有棋子仍是“伤害范围内没有可判定的棋子”');
+
+  await prepareDamage(4, 'cold', '', 1);
+  await clearToasts();
+  await clickMap(qFar.mx, qFar.my);
+  check((await marks())['队外'] === 4 && (await queueLens())['队甲'] === 10
+    && (await toastText()).includes('伤害判定：新增首条 1 枚，1 枚共 4 点待处理伤害'),
+    '远处单独判 4 点寒冷：队外拿到首条 4，范围外已满的队甲不受影响');
+
+  // ---------------------------------------------------------------
+  step('伤害队列结算：先扣首条、再按当时抗性逐条结算，池耗尽立即清空附带抗性');
+  await newProject();
+  const sIds = await addTokens([
+    { name: '结甲', col: 4, row: 3, hpCurrent: 20, hpMax: 20, resFire: 5, resCold: 2, resPhysical: -3 },
+    { name: '结乙', col: 6, row: 3, hpCurrent: 3, hpMax: 10, deathThreshold: 1 },
+    { name: '结丙', col: 8, row: 3, hpCurrent: 10, hpMax: 10, resFire: 1, resCold: 4 }
+  ]);
+  const sG = await ev(() => Object.assign({}, __tmw.scene().grid));
+  const sCell = (col, row) => ({ mx: sG.offsetX + (col + 0.5) * sG.size, my: sG.offsetY + (row + 0.5) * sG.size });
+  await ev(id => {
+    const A = __tmw, s = A.Schema.defaultPoolResistances();
+    s.fire = 4;
+    A.actions.updateToken(id, 'data', { shieldCurrent: 6, shieldResistances: s }, '测试准备');
+  }, sIds[0]);
+
+  // 结甲：首条按“本体 5 + 护盾附带 4 = 9”冻结为 1；随后把本体火焰抗性改成 0，验证首条冻结、队列项重算。
+  await prepareDamage(10, 'fire', '', 1);
+  await clickMap(sCell(4, 3).mx, sCell(4, 3).my);
+  check((await marks())['结甲'] === 1, '测试准备：结甲首条按本体 5 + 护盾附带 4 = 9 冻结为 1');
+  await ev(id => __tmw.actions.setTokenField(id, 'resFire', 0), sIds[0]);
+  await prepareDamage(10, 'fire', '', 1);                      await clickMap(sCell(4, 3).mx, sCell(4, 3).my);
+  await prepareDamage(5, 'fire', 'cold', 1, true, 3);         await clickMap(sCell(4, 3).mx, sCell(4, 3).my);
+  await prepareDamage(0, 'physical', '', 1);                   await clickMap(sCell(4, 3).mx, sCell(4, 3).my);
+  await prepareDamage(100, 'cold', '', 1);                     await clickMap(sCell(4, 3).mx, sCell(4, 3).my);
+  // 结乙：首条 2，队列 0 / 2 / 2 / 2（第一条净值为 0，中途死亡后剩余条目照常结算）。
+  await prepareDamage(2, 'physical', '', 1);                   await clickMap(sCell(6, 3).mx, sCell(6, 3).my);
+  await prepareDamage(0, 'physical', '', 1);                   await clickMap(sCell(6, 3).mx, sCell(6, 3).my);
+  await prepareDamage(2, 'physical', '', 1);                   await clickMap(sCell(6, 3).mx, sCell(6, 3).my);
+  await prepareDamage(2, 'physical', '', 1);                   await clickMap(sCell(6, 3).mx, sCell(6, 3).my);
+  await prepareDamage(2, 'physical', '', 1);                   await clickMap(sCell(6, 3).mx, sCell(6, 3).my);
+  // 结丙：首条 10 寒冷（抗性 4）→ 6；队列两条双类型，分别验证取较小有效抗性与忽视抗性。
+  await prepareDamage(10, 'cold', '', 1);                      await clickMap(sCell(8, 3).mx, sCell(8, 3).my);
+  await prepareDamage(10, 'fire', 'cold', 1);                  await clickMap(sCell(8, 3).mx, sCell(8, 3).my);
+  await prepareDamage(10, 'fire', 'cold', 1, true, 1);         await clickMap(sCell(8, 3).mx, sCell(8, 3).my);
+  check(JSON.stringify(await queueLens()) === JSON.stringify({ '结甲': 4, '结乙': 4, '结丙': 2 }) && (await marks())['结甲'] === 1,
+    '测试准备：三枚棋子各带首条与队列（结甲 4 条、结乙 4 条、结丙 2 条），结甲首条仍是冻结的 1');
+
+  const hpBeforeSettle = await ev(() => __tmw.scene().tokens.map(t => t.data.hpCurrent));
+  await clearToasts();
+  await page.locator('#btn-apply-damage').click();
+  await frames();
+  const settle = await ev(() => {
+    const A = __tmw, r = A.UI.lastDamageReport;
+    return { result: r.result, sceneName: r.sceneName, toast: document.getElementById('toast-root').innerText,
+      after: A.scene().tokens.map(t => ({ name: t.base.name, hp: t.data.hpCurrent, shield: t.data.shieldCurrent, armor: t.data.armorCurrent,
+        shieldFire: t.data.shieldResistances.fire, mark: t.data.damageMark, queue: A.Schema.damageQueueOf(t).length, dead: A.isDead(t) })) };
+  });
+  const rowsOf = d => d.rows.map(r => ({ kind: r.kind, index: r.index, types: r.types, value: r.value, ignore: r.ignore, resist: r.resist,
+    net: r.net, shield: r.shield, armor: r.armor, hp: r.hp, depleted: r.depleted }));
+  const detailOf = name => rowsOf(settle.result.details.find(d => d.name === name));
+  check(settle.result.processed === 3 && settle.result.totalDamage === 146 && settle.result.hpDamage === 140
+    && settle.result.shieldAbsorbed === 6 && settle.result.armorAbsorbed === 0 && settle.result.queued === 10
+    && settle.result.depletedPools.length === 1 && settle.result.depletedPools[0].name === '结甲' && settle.result.depletedPools[0].pool === 'shield',
+    '处理 3 枚棋子：总伤害 146（首条净值 + 各队列项净值）、生命值扣除 140、护盾吸收 6、队列结算 10 条，护盾耗尽 1 个');
+  check(JSON.stringify(detailOf('结甲')) === JSON.stringify([
+    { kind: 'head', index: 0, types: [], value: null, ignore: 0, resist: null, net: 1, shield: 1, armor: 0, hp: 0, depleted: [] },
+    { kind: 'queue', index: 1, types: ['fire'], value: 10, ignore: 0, resist: 4, net: 6, shield: 5, armor: 0, hp: 1, depleted: ['shield'] },
+    { kind: 'queue', index: 2, types: ['fire', 'cold'], value: 5, ignore: 3, resist: 0, net: 5, shield: 0, armor: 0, hp: 5, depleted: [] },
+    { kind: 'queue', index: 3, types: ['physical'], value: 0, ignore: 0, resist: -3, net: 3, shield: 0, armor: 0, hp: 3, depleted: [] },
+    { kind: 'queue', index: 4, types: ['cold'], value: 100, ignore: 0, resist: 2, net: 98, shield: 0, armor: 0, hp: 98, depleted: [] }]),
+    '结甲逐条结算：首条冻结 1（抗性已不重算）先扣护盾；队列 1 读到本体 0 + 护盾 4 = 4 扣 6 并把护盾打到 0（附带抗性清空）；队列 2 读到新抗性并应用忽视 3 得 5；队列 3 原始值 0 因弱点 −3 变成 3；队列 4 寒冷抗性 2 得 98');
+  check(JSON.stringify(detailOf('结乙')) === JSON.stringify([
+    { kind: 'head', index: 0, types: [], value: null, ignore: 0, resist: null, net: 2, shield: 0, armor: 0, hp: 2, depleted: [] },
+    { kind: 'queue', index: 1, types: ['physical'], value: 0, ignore: 0, resist: 0, net: 0, shield: 0, armor: 0, hp: 0, depleted: [] },
+    { kind: 'queue', index: 2, types: ['physical'], value: 2, ignore: 0, resist: 0, net: 2, shield: 0, armor: 0, hp: 2, depleted: [] },
+    { kind: 'queue', index: 3, types: ['physical'], value: 2, ignore: 0, resist: 0, net: 2, shield: 0, armor: 0, hp: 2, depleted: [] },
+    { kind: 'queue', index: 4, types: ['physical'], value: 2, ignore: 0, resist: 0, net: 2, shield: 0, armor: 0, hp: 2, depleted: [] }]),
+    '结乙逐条结算：净值为 0 的条目不碰任何层；中途越过死阈死亡后剩余条目照常结算（生命值继续变负）');
+  check(JSON.stringify(detailOf('结丙')) === JSON.stringify([
+    { kind: 'head', index: 0, types: [], value: null, ignore: 0, resist: null, net: 6, shield: 0, armor: 0, hp: 6, depleted: [] },
+    { kind: 'queue', index: 1, types: ['fire', 'cold'], value: 10, ignore: 0, resist: 1, net: 9, shield: 0, armor: 0, hp: 9, depleted: [] },
+    { kind: 'queue', index: 2, types: ['fire', 'cold'], value: 10, ignore: 1, resist: 0, net: 10, shield: 0, armor: 0, hp: 10, depleted: [] }]),
+    '结丙逐条结算：双类型在结算时取较小有效抗性 min(火焰 1, 寒冷 4)=1 得 9；各自先减忽视 1 再取较小值得 0，得原伤害 10');
+  const afterBy = {}; settle.after.forEach(t => { afterBy[t.name] = t; });
+  check(afterBy['结甲'].hp === -87 && afterBy['结甲'].shield === 0 && afterBy['结甲'].shieldFire === 0
+    && afterBy['结乙'].hp === -5 && afterBy['结乙'].dead === true && afterBy['结丙'].hp === -15
+    && settle.after.every(t => t.mark === null && t.queue === 0) && JSON.stringify(hpBeforeSettle) === JSON.stringify([20, 3, 10]),
+    '结算后：结甲生命值 -87、护盾 0 且附带抗性被清空；结乙 -5 已死亡；结丙 -15；三枚棋子的首条与队列都被清空');
+  check(settle.toast.includes('已处理 3 枚棋子：护盾吸收 6 点，生命值扣除 140 点，并清除伤害标记（可撤销）；队列结算 10 条；护盾耗尽 1 个，附带抗性已清除；逐条明细见“处理明细”'),
+    '处理提示在旧文案后追加“队列结算 10 条”“护盾耗尽 1 个，附带抗性已清除”和“逐条明细见“处理明细””');
+
+  // ---------------------------------------------------------------
+  step('伤害队列的清除、撤销 / 重做、克隆清空与序列化归一化');
+  await newProject();
+  const cIds = await addTokens([
+    { name: '清甲', col: 4, row: 3, hpCurrent: 20, hpMax: 20, resFire: 2 },
+    { name: '清乙', col: 5, row: 3, hpCurrent: 20, hpMax: 20, resFire: 10 },
+    { name: '清丙', col: 9, row: 8, hpCurrent: 20, hpMax: 20 }
+  ]);
+  const cG = await ev(() => Object.assign({}, __tmw.scene().grid));
+  const cCell = (col, row) => ({ mx: cG.offsetX + (col + 0.5) * cG.size, my: cG.offsetY + (row + 0.5) * cG.size });
+  await prepareDamage(10, 'fire', '', 3);
+  await clickMap(cCell(4, 3).mx, cCell(4, 3).my);
+  await prepareDamage(4, 'cold', '', 3);
+  await clickMap(cCell(4, 3).mx, cCell(4, 3).my);
+  await prepareDamage(6, 'physical', '', 1);
+  await clickMap(cCell(9, 8).mx, cCell(9, 8).my);
+  const cBefore = JSON.stringify({ m: await marks(), q: await queues() });
+  check(cBefore === JSON.stringify({ m: { '清甲': 8, '清乙': 0, '清丙': 6 },
+    q: { '清甲': [{ value: 4, types: ['cold'], ignore: 0 }], '清乙': [{ value: 4, types: ['cold'], ignore: 0 }], '清丙': [] } }),
+    '测试准备：清甲 -8 + 队列 1 条、清乙 ZERO + 队列 1 条、清丙 -6');
+  const clearApi = await ev(() => __tmw.actions.clearDamageMarks());
+  check(clearApi.ok === true && clearApi.cleared === 3 && clearApi.clearedQueue === 2 && clearApi.changed === true
+    && Object.values(await marks()).every(v => v === null) && Object.values(await queueLens()).every(n => n === 0),
+    '清除伤害标记同时清空首条与队列：返回 { cleared:3, clearedQueue:2 }，三枚棋子的首条与队列都为空');
+  await page.click('#btn-undo');
+  await frames();
+  check(JSON.stringify({ m: await marks(), q: await queues() }) === cBefore, '撤销清除后首条与队列一起恢复');
+  await page.click('#btn-redo');
+  await frames();
+  check(Object.values(await marks()).every(v => v === null) && Object.values(await queueLens()).every(n => n === 0), '重做清除后首条与队列再次全部为空');
+  await page.click('#btn-undo');
+  await frames();
+  await clearToasts();
+  await page.locator('#btn-clear-damage-marks').click();
+  await frames();
+  check((await toastText()).includes('已清除当前场景 3 枚棋子的伤害标记（含队列 2 条），生命值、护盾与装甲均未改动（可撤销）'),
+    '界面提示带队列段：“已清除当前场景 3 枚棋子的伤害标记（含队列 2 条），生命值、护盾与装甲均未改动（可撤销）”');
+  await page.click('#btn-undo');
+  await frames();
+
+  // 克隆清空：创建副本 / 多选创建副本 / 复制粘贴 / 复制场景都不带首条与队列；剪切后第一次粘贴保留。
+  const tokenState = id => ev(id => {
+    const A = __tmw, t = A.findToken(id);
+    return t ? { name: t.base.name, mark: t.data.damageMark, queue: A.Schema.damageQueueOf(t).map(e => ({ value: e.value, types: e.types.slice(), ignore: e.ignore })) } : null;
+  }, id);
+  const lastTokenId = () => ev(() => { const s = __tmw.scene(); return s.tokens[s.tokens.length - 1].id; });
+  await page.locator('#bottom-body tr[data-id="' + cIds[0] + '"] td.idx').click();
+  await page.locator('#right button:text-is("创建副本")').click();
+  await frames();
+  const dupCopy = await tokenState(await lastTokenId());
+  check(dupCopy && dupCopy.name === '清甲 副本' && dupCopy.mark === null && dupCopy.queue.length === 0
+    && JSON.stringify(await tokenState(cIds[0])) === JSON.stringify({ name: '清甲', mark: 8, queue: [{ value: 4, types: ['cold'], ignore: 0 }] }),
+    '“创建副本”得到的副本不带首条与队列，原棋子的 -8 与队列 1 条原样保留');
+
+  await tool('select');
+  await clickMap(cCell(4, 3).mx, cCell(4, 3).my);
+  await page.keyboard.down('Shift');
+  await clickMap(cCell(5, 3).mx, cCell(5, 3).my);
+  await page.keyboard.up('Shift');
+  await frames();
+  const multiSelected = await ev(() => __tmw.state.selected.map(x => x.type + ':' + x.id));
+  const multiBefore = await ev(() => __tmw.scene().tokens.length);
+  await page.locator('#right button:text-is("创建副本")').click();
+  await frames();
+  const multiCopies = await ev(n => __tmw.scene().tokens.slice(n).map(t => ({ name: t.base.name, mark: t.data.damageMark, queue: __tmw.Schema.damageQueueOf(t).length })), multiBefore);
+  check(multiSelected.length === 2 && multiCopies.length === 2 && multiCopies.every(c => c.mark === null && c.queue === 0)
+    && JSON.stringify(await tokenState(cIds[0])) === JSON.stringify({ name: '清甲', mark: 8, queue: [{ value: 4, types: ['cold'], ignore: 0 }] })
+    && JSON.stringify(await tokenState(cIds[1])) === JSON.stringify({ name: '清乙', mark: 0, queue: [{ value: 4, types: ['cold'], ignore: 0 }] }),
+    '多选后“创建副本”（Actions.createCopies）生成的两枚副本同样不带首条与队列，被选中的原棋子不受影响');
+
+  await clickMap(cCell(9, 8).mx, cCell(9, 8).my);
+  await frames();
+  await page.locator('#right button:text-is("复制")').click();
+  await frames();
+  const beforePaste = await ev(() => __tmw.scene().tokens.length);
+  await page.keyboard.press('Control+v');
+  await frames();
+  const pastedCopy = await ev(n => { const t = __tmw.scene().tokens[n]; return { name: t.base.name, mark: t.data.damageMark, queue: __tmw.Schema.damageQueueOf(t).length }; }, beforePaste);
+  check(pastedCopy && pastedCopy.name === '清丙' && pastedCopy.mark === null && pastedCopy.queue === 0
+    && (await tokenState(cIds[2])).mark === 6,
+    '剪贴板“复制”后粘贴得到的新棋子不带首条与队列，原棋子仍保留 -6');
+
+  await clickMap(cCell(4, 3).mx, cCell(4, 3).my);
+  await frames();
+  await page.locator('#right button:text-is("剪切")').click();
+  await frames();
+  const afterCut = await ev(id => __tmw.findToken(id) === null, cIds[0]);
+  await page.keyboard.press('Control+v');
+  await frames();
+  const pastedCut = await ev(() => {
+    const A = __tmw, t = A.scene().tokens.filter(x => x.base.name === '清甲');
+    return t.map(x => ({ id: x.id, x: x.base.x, y: x.base.y, mark: x.data.damageMark, queue: A.Schema.damageQueueOf(x).map(e => ({ value: e.value, types: e.types.slice(), ignore: e.ignore })) }));
+  });
+  check(afterCut && pastedCut.length === 1 && pastedCut[0].id !== cIds[0] && pastedCut[0].mark === 8
+    && pastedCut[0].x === cG.offsetX + 4.5 * cG.size && pastedCut[0].y === cG.offsetY + 3.5 * cG.size
+    && JSON.stringify(pastedCut[0].queue) === JSON.stringify([{ value: 4, types: ['cold'], ignore: 0 }]),
+    '“剪切”后的第一次粘贴视为移动同一枚棋子：回到原坐标的新棋子保留首条 -8 与队列 1 条（复制粘贴才会清空）');
+
+  const sceneDup = await ev(() => {
+    const A = __tmw, before = A.project().scenes.length;
+    A.actions.duplicateScene(A.scene().id);
+    return { added: A.project().scenes.length - before, tokens: A.scene().tokens.map(t => ({ name: t.base.name, mark: t.data.damageMark, queue: A.Schema.damageQueueOf(t).length })) };
+  });
+  check(sceneDup.added === 1 && sceneDup.tokens.length > 0 && sceneDup.tokens.every(t => t.mark === null && t.queue === 0),
+    '“复制场景”得到的副本里，所有棋子都不带首条与队列');
+
+  // 序列化与归一化规则：非法项丢弃、超长截断到最早的 10 条、孤儿队列保留。
+  const norm = await ev(() => {
+    const A = __tmw, S = A.Schema;
+    const raw = JSON.parse(JSON.stringify(S.serialize(A.project())));
+    const tokens = raw.scenes.find(s => s.id === raw.activeSceneId).tokens;
+    tokens[0].data.damageMark = 5;
+    tokens[0].data.damageQueue = [
+      { value: 3, types: ['fire'], ignore: 0 },
+      { value: -1, types: ['fire'], ignore: 0 },
+      { value: 2.5, types: ['fire'], ignore: 0 },
+      { value: 4, types: [], ignore: 0 },
+      { value: 4, types: ['fire', 'fire'], ignore: 0 },
+      { value: 4, types: ['fire', 'bogus'], ignore: 0 },
+      { value: 4, types: ['fire', 'cold', 'acid'], ignore: 0 },
+      { value: 4, types: ['fire'], ignore: -2 },
+      { value: 4, types: ['fire'], ignore: 1.5 },
+      null,
+      { value: 6, types: ['cold'], ignore: 2 },
+      { value: 7, types: ['acid'] }
+    ];
+    tokens[1].data.damageMark = 1;
+    tokens[1].data.damageQueue = [];
+    for (let i = 1; i <= 13; i++) tokens[1].data.damageQueue.push({ value: i, types: ['fire'], ignore: 0 });
+    tokens[2].data.damageMark = null;
+    tokens[2].data.damageQueue = [{ value: 9, types: ['poison'], ignore: 0 }];
+    const out = S.normalize(raw).scenes.find(s => s.id === raw.activeSceneId).tokens;
+    return {
+      filtered: S.damageQueueOf(out[0]).map(e => e.value + ':' + e.types.join('+') + ':' + e.ignore),
+      kept: S.damageQueueOf(out[1]).map(e => e.value),
+      orphan: { mark: out[2].data.damageMark, queue: S.damageQueueOf(out[2]).map(e => e.value + ':' + e.types.join('+')) },
+      entry: [S.normalizeDamageQueueEntry(null), S.normalizeDamageQueueEntry({ value: 1, types: ['fire'], ignore: 0 })].map(x => x === null ? 'null' : JSON.stringify(x)),
+      nonArray: S.normalizeDamageQueue('不是数组').length,
+      max: S.DAMAGE_QUEUE_MAX
+    };
+  });
+  check(JSON.stringify(norm.filtered) === JSON.stringify(['3:fire:0', '4:fire:0', '6:cold:2', '7:acid:0']) && norm.nonArray === 0
+    && norm.entry[0] === 'null' && norm.entry[1] === '{"value":1,"types":["fire"],"ignore":0}',
+    '归一化丢弃非法队列项：负值 / 小数 / 无类型 / 重复类型 / 三种类型 / 负或小数忽视值 / 非对象整条丢弃；非法类型 id 被过滤后仍合法的保留，缺失的忽视值补 0');
+  check(JSON.stringify(norm.kept) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) && norm.max === 10,
+    '队列超过上限时只保留最早的 10 条（第 11～13 条被截断）');
+  check(norm.orphan.mark === null && JSON.stringify(norm.orphan.queue) === JSON.stringify(['9:poison']),
+    '有队列但没有首条的数据会被保留（结算时照常处理）');
+
+  // ---------------------------------------------------------------
+  step('“处理明细”弹窗：上次处理的逐条明细、当前待处理只读列表与撤销后清空');
+  await newProject();
+  const dIds = await addTokens([
+    { name: '明甲', col: 4, row: 3, hpCurrent: 20, hpMax: 20, resFire: 5 },
+    { name: '明乙', col: 6, row: 3, hpCurrent: 20, hpMax: 20 },
+    { name: '明丙', col: 9, row: 8, hpCurrent: 20, hpMax: 20 }
+  ]);
+  const dG = await ev(() => Object.assign({}, __tmw.scene().grid));
+  const dCell = (col, row) => ({ mx: dG.offsetX + (col + 0.5) * dG.size, my: dG.offsetY + (row + 0.5) * dG.size });
+  await prepareDamage(10, 'fire', '', 1);
+  await clickMap(dCell(4, 3).mx, dCell(4, 3).my);
+  await prepareDamage(10, 'fire', '', 1, true, 3);
+  await clickMap(dCell(4, 3).mx, dCell(4, 3).my);
+  await prepareDamage(5, 'physical', '', 1);
+  await clickMap(dCell(9, 8).mx, dCell(9, 8).my);
+  await ev(id => __tmw.actions.updateToken(id, 'data', { damageQueue: [{ value: 6, types: ['cold'], ignore: 0 }] }, '测试准备'), dIds[1]);
+  const readDetail = () => ev(() => {
+    const root = document.getElementById('modal-root');
+    return {
+      title: (root.querySelector('.modal-head span') || {}).textContent || '',
+      foot: Array.from(root.querySelectorAll('.modal-foot button')).map(b => b.textContent),
+      sections: Array.from(root.querySelectorAll('.damage-detail-section')).map(s => ({
+        title: (s.querySelector('.damage-detail-title') || {}).textContent || '',
+        note: (s.querySelector('.damage-detail-note') || {}).textContent || '',
+        empty: (s.querySelector('.muted') || {}).textContent || '',
+        buttons: s.querySelectorAll('button').length,
+        tokens: Array.from(s.querySelectorAll('.damage-token')).map(t => ({
+          name: (t.querySelector('.damage-token-name') || {}).textContent || '',
+          heads: Array.from(t.querySelectorAll('table.damage-report thead th')).map(x => x.textContent),
+          rows: Array.from(t.querySelectorAll('table.damage-report tbody tr')).map(tr => Array.from(tr.querySelectorAll('td')).map(td => td.textContent)),
+          lines: Array.from(t.querySelectorAll('.damage-pending-lines > div')).map(x => x.textContent)
+        }))
+      }))
+    };
+  });
+  await page.locator('#btn-damage-detail').click();
+  await frames();
+  const detailBefore = await readDetail();
+  check(detailBefore.title === '处理明细' && JSON.stringify(detailBefore.foot) === JSON.stringify(['关闭'])
+    && detailBefore.sections.length === 2 && detailBefore.sections[0].title === '上次处理明细' && detailBefore.sections[1].title === '当前待处理（只读）',
+    '“处理明细”弹窗标题为“处理明细”，分“上次处理明细”和“当前待处理（只读）”两个小节，只有一个“关闭”按钮');
+  check(JSON.stringify(detailBefore.sections[1].tokens.map(t => [t.name, t.lines])) === JSON.stringify([
+      ['明甲', ['首条：-5（已计抗性，冻结）', '队列 1：火焰 10（忽视抗性 3）（处理时才算抗性）']],
+      ['明乙', ['队列 1：寒冷 6（处理时才算抗性）']],
+      ['明丙', ['首条：-5（已计抗性，冻结）']] ])
+    && detailBefore.sections[1].buttons === 0,
+    '“当前待处理（只读）”逐枚列出首条与各队列项（没有首条的孤儿队列只有队列行），不提供任何删除按钮');
+  await page.locator('#modal-root .modal-foot button:text-is("关闭")').click();
+  await frames();
+
+  await page.locator('#btn-apply-damage').click();
+  await frames();
+  const lastReport = await ev(() => { const r = __tmw.UI.lastDamageReport; return r ? { sceneName: r.sceneName, at: r.at, processed: r.result.processed, queued: r.result.queued, hp: r.result.hpDamage } : null; });
+  await page.locator('#btn-damage-detail').click();
+  await frames();
+  const detailAfter = await readDetail();
+  const lastSection = detailAfter.sections[0], pendingSection = detailAfter.sections[1];
+  const tokenRows = name => lastSection.tokens.find(t => t.name === name);
+  check(lastReport && lastReport.sceneName === '场景 1' && typeof lastReport.at === 'string' && lastReport.processed === 3 && lastReport.queued === 2 && lastReport.hp === 24
+    && lastSection.note.includes('处理 3 枚棋子') && lastSection.note.includes('队列结算 2 条'),
+    '通过界面处理后 UI.lastDamageReport 记下 { sceneName, at, result }，弹窗注明“处理 3 枚棋子…队列结算 2 条”');
+  check(JSON.stringify(tokenRows('明甲').heads) === JSON.stringify(['来源', '伤害', '有效抗性', '净值', '扣层', '备注'])
+    && JSON.stringify(tokenRows('明甲').rows) === JSON.stringify([
+      ['首条', '判定时已计抗性（冻结）', '—', '-5', '生命值 5', ''],
+      ['队列 1', '火焰 10（忽视抗性 3）', '2', '8', '生命值 8', ''] ])
+    && JSON.stringify(tokenRows('明乙').rows) === JSON.stringify([['队列 1', '寒冷 6', '0', '6', '生命值 6', '']])
+    && pendingSection.empty.includes('当前场景没有待处理的伤害'),
+    '上次明细按棋子列出表格（来源 / 伤害 / 有效抗性 / 净值 / 扣层 / 备注）：首条行写“判定时已计抗性（冻结）”、有效抗性为“—”，队列行形如“队列 1”“火焰 10（忽视抗性 3）”；处理后待处理列表为空');
+  await page.locator('#modal-root .modal-foot button:text-is("关闭")').click();
+  await frames();
+
+  await page.click('#btn-undo');
+  await frames();
+  const afterUndo = await ev(() => __tmw.UI.lastDamageReport === null);
+  await page.locator('#btn-damage-detail').click();
+  await frames();
+  const detailUndone = await readDetail();
+  check(afterUndo && detailUndone.sections[0].empty.includes('还没有处理记录')
+    && detailUndone.sections[1].tokens.length === 3,
+    '撤销“处理伤害”后上次明细被清空（弹窗回到“还没有处理记录”），当前待处理重新列出三枚棋子');
+  await page.locator('#modal-root .modal-foot button:text-is("关闭")').click();
+  await frames();
+  await page.click('#btn-redo');
+  await frames();
+  check(await ev(() => __tmw.UI.lastDamageReport === null), '重做“处理伤害”同样把上次明细清空');
+
+  // 再撤销一次恢复待处理伤害，重新处理一次生成新的明细，确认它不会随工程保存。
+  await page.click('#btn-undo');
+  await frames();
+  await page.locator('#btn-apply-damage').click();
+  await frames();
+  const reportBeforeReload = await ev(() => !!__tmw.UI.lastDamageReport);
+  await ev(() => __tmw.flushSave());
+  await page.reload();
+  await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
+  await frames();
+  await tool('damage');
+  await page.locator('#btn-damage-detail').click();
+  await frames();
+  const detailFresh = await readDetail();
+  check(reportBeforeReload && (await ev(() => __tmw.UI.lastDamageReport === null))
+    && detailFresh.sections[0].empty.includes('还没有处理记录') && detailFresh.sections[1].empty.includes('当前场景没有待处理的伤害'),
+    '处理明细只存在内存里：重新处理后 lastDamageReport 有值，自动保存并刷新后变为空（弹窗回到“还没有处理记录”），不随工程保存');
+  await page.locator('#modal-root .modal-foot button:text-is("关闭")').click();
+  await frames();
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

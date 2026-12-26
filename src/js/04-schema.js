@@ -88,6 +88,52 @@ Schema.resistanceAfterIgnore = function (resistance, ignoreResistance) {
   return Math.max(0, base - ignore);
 };
 
+// ---------- 伤害队列（v1.3.0） ----------
+// 首条伤害沿用 data.damageMark：点击判定时就按当时抗性算好净值并冻结，处理时不再应用抗性。
+// 之后的伤害不覆盖首条，而是把“原始伤害值 + 伤害类型 + 本次忽视抗性”追加进 data.damageQueue，
+// 抗性留到“处理伤害”时逐条重算：前一条结算后池余额与附带抗性可能已经变化。
+Schema.DAMAGE_QUEUE_MAX = 10;
+// 一条队列项归一化为 { value, types, ignore }；任一项非法则整条丢弃（返回 null）。
+Schema.normalizeDamageQueueEntry = function (v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  if (!Number.isSafeInteger(v.value) || v.value < 0) return null;
+  const types = Array.isArray(v.types) ? v.types.filter(function (id) { return typeof id === 'string' && !!Schema.RESISTANCE_TYPE_MAP[id]; }) : [];
+  if (types.length < 1 || types.length > 2 || new Set(types).size !== types.length) return null;
+  const ignore = v.ignore === undefined || v.ignore === null ? 0 : v.ignore;
+  if (!Number.isSafeInteger(ignore) || ignore < 0) return null;
+  return { value: v.value, types: types, ignore: ignore };
+};
+// 队列归一化：丢弃非法项；超过上限时只保留最早的 DAMAGE_QUEUE_MAX 条（数组顺序就是结算顺序）。
+Schema.normalizeDamageQueue = function (v) {
+  if (!Array.isArray(v)) return [];
+  const out = [];
+  v.forEach(function (item) {
+    if (out.length >= Schema.DAMAGE_QUEUE_MAX) return;
+    const entry = Schema.normalizeDamageQueueEntry(item);
+    if (entry) out.push(entry);
+  });
+  return out;
+};
+Schema.damageQueueOf = function (token) {
+  const queue = token && token.data ? token.data.damageQueue : null;
+  return Array.isArray(queue) ? queue : [];
+};
+// 一次伤害的有效抗性：每种类型先取“本体 + 有效池附带”的总和并应用本次忽视抗性，再取较小者（对受击者更不利）。
+// 判定写首条与结算队列项共用这一条公式，只是读取抗性的时机不同。
+Schema.damageResistance = function (token, damageTypes, ignoreResistance) {
+  const ignore = U.isNum(ignoreResistance) && ignoreResistance > 0 ? ignoreResistance : 0;
+  let resist = Infinity;
+  (Array.isArray(damageTypes) ? damageTypes : []).forEach(function (id) {
+    const value = Schema.resistanceAfterIgnore(Schema.effectiveResistance(token, id), ignore);
+    if (value < resist) resist = value;
+  });
+  return Number.isFinite(resist) ? resist : 0;
+};
+// 抗性之后的待处理总伤害：最低为 0；负抗性（弱点）会把净值抬到高于原始伤害。
+Schema.netDamage = function (token, damageValue, damageTypes, ignoreResistance) {
+  return Math.max(0, damageValue - Schema.damageResistance(token, damageTypes, ignoreResistance));
+};
+
 // 棋子字段注册表：字段有稳定 ID，界面名称只是显示用。
 // 后续规则模块可以在这里登记新字段，表格和右侧面板会自动出现对应控件。
 Schema.FIELDS = [
@@ -680,7 +726,7 @@ Schema.newToken = function (o) {
     data: { initiative: null, initiativeOrder: null, hpCurrent: null, hpMax: null, shieldCurrent: 0, armorCurrent: 0, mpCurrent: null, mpMax: null, spCurrent: null, spMax: null,
       evasion: null, resPhysical: 0, resMagic: 0, resFire: 0, resCold: 0, resLightning: 0, resRadiant: 0, resNecrotic: 0, resAcid: 0, resPoison: 0,
       shieldResistances: Schema.defaultPoolResistances(), armorResistances: Schema.defaultPoolResistances(),
-      deathThreshold: null, status: '', hitMark: null, damageMark: null, faction: factionId },
+      deathThreshold: null, status: '', hitMark: null, damageMark: null, damageQueue: [], faction: factionId },
     display: { label: true, hpBar: true },
     cardId: null, cardBoundAt: null,
     ext: {}
@@ -862,8 +908,10 @@ Schema.normalize = function (p) {
       });
       // 标记只有有效状态；未知值按未标记处理。伤害标记是抗性之后尚待处理的总伤害，0 显示为 ZERO。
       // 挂起后它已冻结：修改抗性、护盾或装甲余额都不会重算它，处理时才按余额依次抵扣。
+      // 伤害队列只存原始值（v1.3.0）：抗性到“处理伤害”时才逐条重算；旧工程没有这个字段，补空队列。
       if (t.data.hitMark !== 'hit' && t.data.hitMark !== 'miss') t.data.hitMark = null;
       if (!Number.isSafeInteger(t.data.damageMark) || t.data.damageMark < 0) t.data.damageMark = null;
+      t.data.damageQueue = Schema.normalizeDamageQueue(t.data.damageQueue);
       t.display = Object.assign({ label: true, hpBar: true }, t.display || {});
       // 角色卡改为工程级卡库引用：没有 / 指向不存在的卡都按未绑定处理，并移除 v1 的内嵌副本
       t.cardId = (typeof t.cardId === 'string' && p.cards[t.cardId]) ? t.cardId : null;

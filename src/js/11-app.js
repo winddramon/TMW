@@ -372,6 +372,7 @@ App.ensureValid = function () {
 App.undo = function () {
   const e = History.undo(App.project());
   if (!e) return;
+  if (e.label === '处理伤害') UI.lastDamageReport = null;   // 上次处理的明细已与当前数据不符
   Shapes.invalidateAll();
   Render.invalidateFog();
   App.ensureValid();
@@ -381,6 +382,7 @@ App.undo = function () {
 App.redo = function () {
   const e = History.redo(App.project());
   if (!e) return;
+  if (e.label === '处理伤害') UI.lastDamageReport = null;
   Shapes.invalidateAll();
   Render.invalidateFog();
   App.ensureValid();

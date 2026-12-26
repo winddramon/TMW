@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 条件验收执行器：按 git 改动（或显式 --files）选择要跑的套件。
 //
-//   node tests/run-selective.mjs --all                 全量 1254 项（八个默认套件）
+//   node tests/run-selective.mjs --all                 全量 1307 项（八个默认套件）
 //   node tests/run-selective.mjs --changed             按工作区相对 HEAD 的改动选择套件
 //   node tests/run-selective.mjs --changed --base HEAD~1   按相对某个提交的改动选择
 //   node tests/run-selective.mjs --changed --render    同时生成可选视觉快照（tests/tmp/visual/）
@@ -27,10 +27,10 @@ const SUITES = {
   distance: { file: 'tests/distance.js', label: '测距指标与距离图（53 项）' },
   'token-text': { file: 'tests/token-text.js', label: '棋子内移文字 / 血条 / 阈值 / 截图 / 透明度（57 项）' },
   hit: { file: 'tests/hit.js', label: '命中判定 / HIT! · MISS / 回避 / 角色卡最终数值 / 阵营过滤器（101 项）' },
-  damage: { file: 'tests/damage.js', label: '伤害判定 / -N · ZERO / 九项抗性与全抗读取 / 忽视抗性 / 右侧三列抗性 / 阵营过滤器（131 项）' },
-  pools: { file: 'tests/pools.js', label: '护盾 / 装甲余额、附带抗性、聚合减伤、冻结与清除（114 项）' },
+  damage: { file: 'tests/damage.js', label: '伤害判定 / -N · ZERO / 九项抗性与全抗读取 / 忽视抗性 / 右侧三列抗性 / 阵营过滤器 / 伤害队列与处理明细（177 项）' },
+  pools: { file: 'tests/pools.js', label: '护盾 / 装甲余额、附带抗性、聚合减伤、首条冻结与队列逐条结算（121 项）' },
   faction: { file: 'tests/faction.js', label: '阵营 / 阵营设置 / 命中 · 伤害目标过滤器（72 项）' },
-  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1254 项）' },
+  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1307 项）' },
 };
 const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit', 'damage', 'pools', 'faction'];
 const ALL = ORDER.slice();
@@ -80,7 +80,7 @@ function usage() {
   return [
     '用法：node tests/run-selective.mjs <--all | --changed> [选项]',
     '',
-    '  --all                 运行八个默认套件（1254 项）',
+    '  --all                 运行八个默认套件（1307 项）',
     '  --changed             按 git 改动选择套件；默认比较工作区与 HEAD（含未跟踪文件）',
     '  --base <ref>          与 --changed 搭配，比较工作区相对 <ref> 的改动',
     '  --files <a,b,...>     不查 git，直接按给定改动文件列表选择（隐含 --changed）',

@@ -117,7 +117,7 @@ Actions.duplicateScene = function (id) {
   copy.id = U.uid('sc');
   copy.name = p.scenes[i].name + ' 副本';
   // 副本中的棋子与形状使用新的独立 ID
-  copy.tokens.forEach(function (t) { t.id = U.uid('tk'); });
+  copy.tokens.forEach(function (t) { t.id = U.uid('tk'); stripPendingDamage(t); });
   copy.shapes.forEach(function (s) { s.id = U.uid('sh'); });
   History.tx('复制场景').insert(['scenes'], i + 1, copy).commit();
   App.switchScene(copy.id);
@@ -581,13 +581,14 @@ Actions.duplicateToken = function (id) {
   const scene = App.scene(), i = scene.tokens.findIndex(function (x) { return x.id === id; });
   if (i < 0) return;
   const copy = U.clone(scene.tokens[i]);   // 深拷贝：复制品是独立记录
+  stripPendingDamage(copy);   // 副本不带待结算的首条与队列
   copy.id = U.uid('tk');
   copy.base.name = copy.base.name + ' 副本';
   const g = scene.grid;
   if (copy.base.snap !== 'off') {
     const q = Grid.snapPoint(g, copy.base.x + g.size, copy.base.y + g.size, copy.base.snap, copy.base.sizeCells * g.size / 2);
     copy.base.x = q.x; copy.base.y = q.y;
-  } else { copy.base.x += g / 2; copy.base.y += g / 2; }
+  } else { copy.base.x += g.size / 2; copy.base.y += g.size / 2; }
   copy.base.z = maxZ(scene.tokens, function (x) { return x.base.z; }) + 1;
   History.tx('创建副本').insert(['scene:' + scene.id, 'tokens'], scene.tokens.length, copy).commit();
   App.select('token', copy.id);
@@ -941,111 +942,185 @@ Actions.clearHitMarks = function () {
 };
 
 // ---------- 伤害判定 ----------
-// 判定时就把抗性算进标记：以收到的非负整数伤害值为基础，单一伤害类型减去有效抗性，
-// 双类型先分别算有效抗性总值，再取较小的那个（对受击者是更不利的结果）；结果最低为 0。
-// 有效抗性 = 本体 + 所有余额为正的护盾 / 装甲的附带抗性，按有符号整数相加。
+// 一次伤害分两种存放方式，两者都与 hitMark 完全独立：
+//   首条（token.data.damageMark）：点击判定时按当时抗性算好净值并冻结，处理时不再应用抗性。
+//   队列（token.data.damageQueue）：已有首条的棋子再次被判时，只把“原始伤害值 + 类型 + 本次忽视抗性”追加到队尾，
+//     抗性留到“处理伤害”时逐条重算——前一条结算后池余额与附带抗性可能已经变化。
+// 两者共用 Schema.netDamage 这一条公式，只是读取抗性的时机不同。
 // 可选的第 4 个参数“忽视抗性”只在这条公式后把每种类型的正抗性减去该非负整数（下限 0，负抗性原样保留）。
-// 标记保存的是抗性之后、进入护盾 → 装甲 → 生命值之前尚待处理的总伤害（damageMark），
-// 与 hitMark 完全独立；判定只写标记，不扣任何池或生命值。标记一旦写下，后续改抗性 / 余额都不重算。
 // 可选的第 5 个参数是阵营目标过滤器 { factionId, invert }，规则与命中判定相同。
+
+// 判定参数校验：返回错误原因或 null。整次点击要么全部写入，要么什么都不写。
+function damageParamError(damageValue, damageTypes, ignoreResistance) {
+  if (!Number.isSafeInteger(damageValue) || damageValue < 0) return 'invalid-damage';
+  const types = damageTypesOf(damageTypes);
+  if (types.length < 1 || types.length > 2 || types.some(function (id) { return !Schema.RESISTANCE_TYPE_MAP[id]; })) return 'invalid-type';
+  if (new Set(types).size !== types.length) return 'duplicate-type';
+  // 忽视抗性可省略（按 0）；只接受非负安全整数，负数 / 小数 / 非数字一律拒绝，不写任何标记。
+  const ignore = damageIgnoreOf(ignoreResistance);
+  if (!Number.isSafeInteger(ignore) || ignore < 0) return 'invalid-ignore';
+  return null;
+}
+function damageTypesOf(damageTypes) {
+  return Array.isArray(damageTypes) ? damageTypes.filter(function (v) { return v !== null && v !== undefined && v !== ''; }) : [];
+}
+function damageIgnoreOf(ignoreResistance) {
+  return ignoreResistance === undefined || ignoreResistance === null ? 0 : ignoreResistance;
+}
+// 是否已有首条（净值为 0 的 ZERO 首条也算）。
+function hasDamageHead(t) {
+  return Number.isSafeInteger(t.data.damageMark) && t.data.damageMark >= 0;
+}
+// 把一次伤害的净值依次交给护盾、装甲、生命值；池在本次结算中从正数扣到 0 时清除全部附带抗性。
+// 写入立即生效（History.tx.set 直接改工程数据），所以后一条队列项读到的是前一条结算后的余额与抗性。
+// 当前生命值为空时按 0 起扣，允许扣成负数；净值为 0 时不碰任何一层。
+function applyDamageAmount(tx, t, prefix, amount) {
+  const out = { shield: 0, armor: 0, hp: 0, depleted: [] };
+  if (!(amount > 0)) return out;
+  let remain = amount;
+  Schema.POOL_TYPES.forEach(function (pool) {
+    if (remain <= 0) return;
+    const raw = t.data[pool.field];
+    const before = Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
+    if (before <= 0) return;
+    const take = Math.min(before, remain);
+    const after = before - take;
+    tx.set(prefix.concat([pool.field]), after);
+    out[pool.id] += take;
+    remain -= take;
+    if (after === 0) {
+      tx.set(prefix.concat([pool.resField]), Schema.defaultPoolResistances());
+      out.depleted.push(pool.id);
+    }
+  });
+  if (remain > 0) {
+    const before = U.isNum(t.data.hpCurrent) ? t.data.hpCurrent : 0;
+    tx.set(prefix.concat(['hpCurrent']), before - remain);
+    out.hp = remain;
+  }
+  return out;
+}
+
 Actions.judgeDamage = function (damageValue, damageTypes, square, ignoreResistance, filter) {
   const scene = App.scene();
-  const fail = function (reason) {
-    return { ok: false, reason: reason, total: 0, marked: 0, damaged: 0, zero: 0, totalDamage: 0, types: [], ignoreResistance: 0, filtered: 0, changed: false };
+  const fail = function (reason, extra) {
+    return Object.assign({ ok: false, reason: reason, total: 0, marked: 0, head: 0, queued: 0, damaged: 0, zero: 0, totalDamage: 0, queuedDamage: 0,
+      queueFull: 0, types: [], ignoreResistance: 0, filtered: 0, changed: false }, extra || {});
   };
   if (!scene || !square) return fail('no-scene');
-  if (!Number.isSafeInteger(damageValue) || damageValue < 0) return fail('invalid-damage');
-  const types = Array.isArray(damageTypes) ? damageTypes.filter(function (v) { return v !== null && v !== undefined && v !== ''; }) : [];
-  if (types.length < 1 || types.length > 2 || types.some(function (id) { return !Schema.RESISTANCE_TYPE_MAP[id]; })) return fail('invalid-type');
-  if (new Set(types).size !== types.length) return fail('duplicate-type');
-  // 忽视抗性可省略（按 0）；只接受非负安全整数，负数 / 小数 / 非数字一律拒绝，不写任何标记。
-  const ignore = ignoreResistance === undefined || ignoreResistance === null ? 0 : ignoreResistance;
-  if (!Number.isSafeInteger(ignore) || ignore < 0) return fail('invalid-ignore');
+  const paramError = damageParamError(damageValue, damageTypes, ignoreResistance);
+  if (paramError) return fail(paramError);
+  const types = damageTypesOf(damageTypes), ignore = damageIgnoreOf(ignoreResistance);
   const picked = factionFiltered(Tools.areaTargets(scene, square), filter);
   if (!picked.ok) return fail('invalid-faction');
   const targets = picked.targets;
+  // 队列已满的棋子：整次点击拒绝，不写任何标记、不写历史（与“参数非法就整次拒绝”一致）。
+  const full = targets.filter(function (t) { return hasDamageHead(t) && Schema.damageQueueOf(t).length >= Schema.DAMAGE_QUEUE_MAX; });
+  if (full.length) return fail('queue-full', { total: targets.length, queueFull: full.length, types: types.slice(), ignoreResistance: ignore, filtered: picked.filtered });
   const tx = History.tx('伤害判定');
-  let damaged = 0, zero = 0, totalDamage = 0;
+  let head = 0, queued = 0, damaged = 0, zero = 0, totalDamage = 0, queuedDamage = 0;
   targets.forEach(function (t) {
-    // Schema.effectiveResistance 已是整数：本体字段缺失按 0，只有余额为正的池才加入附带抗性。
-    // 带负数的池会增大待处理伤害；它是否被本次伤害耗尽，不影响本次已经冻结的结果。
-    // 每个伤害类型分别应用“忽视抗性”（只削减正抗性，下限 0）后再取较小值，因此忽视不会把弱点进一步放大。
-    let resist = Infinity;
-    types.forEach(function (id) {
-      const value = Schema.resistanceAfterIgnore(Schema.effectiveResistance(t, id), ignore);
-      if (value < resist) resist = value;
-    });
-    const net = Math.max(0, damageValue - resist);
-    if (net > 0) { damaged++; totalDamage += net; } else zero++;
-    if (t.data.damageMark !== net) tx.set(['scene:' + scene.id, 'token:' + t.id, 'data', 'damageMark'], net);
+    const prefix = ['scene:' + scene.id, 'token:' + t.id, 'data'];
+    if (!hasDamageHead(t)) {
+      // 无首条：按当前有效抗性算出净值并冻结（结果未变不写历史）。有效抗性是整数：本体 + 余额为正的池附带；
+      // 带负数的池会增大待处理伤害，它是否被本次伤害耗尽不影响这次冻结的结果。
+      const net = Schema.netDamage(t, damageValue, types, ignore);
+      if (net > 0) { damaged++; totalDamage += net; } else zero++;
+      if (t.data.damageMark !== net) tx.set(prefix.concat(['damageMark']), net);
+      head++;
+    } else {
+      // 已有首条：只把原始值、类型与本次忽视抗性追加到队尾，结算时才算抗性。
+      tx.set(prefix.concat(['damageQueue']), Schema.damageQueueOf(t).concat([{ value: damageValue, types: types.slice(), ignore: ignore }]));
+      queued++; queuedDamage += damageValue;
+    }
   });
   const changed = tx.commit();
   if (changed) App.changed();
-  return { ok: true, total: targets.length, marked: targets.length, damaged: damaged, zero: zero, totalDamage: totalDamage, types: types.slice(), ignoreResistance: ignore, filtered: picked.filtered, changed: changed };
+  return { ok: true, total: targets.length, marked: targets.length, head: head, queued: queued, damaged: damaged, zero: zero, totalDamage: totalDamage,
+    queuedDamage: queuedDamage, queueFull: 0, types: types.slice(), ignoreResistance: ignore, filtered: picked.filtered, changed: changed };
 };
-// 处理当前场景全部待处理伤害：对每枚棋子，把已经冻结的 D 依次交给护盾、装甲吸收，余数才扣生命值。
-// 这里只按当前余额抵扣，不再应用抗性；池在本次结算中首次归零时，其全部附带抗性在同一事务内清除。
-// 当前生命值为空时按 0 起扣，允许扣成负数，死阈 / 死亡沿用现有规则。零伤害标记只清除，不碰池和生命值。
-// 整批（余额、抗性清除、HP 与标记）是一条可撤销历史；抗性 / 余额在判定后被手动改过也不会重算 D。
+// 处理当前场景全部待处理伤害。每枚棋子先扣首条（冻结净值，不再应用抗性），再按队列顺序逐条结算：
+// 每一条都用“此刻”的有效抗性重算净值（上一条已经写入余额与附带抗性），再依次扣护盾、装甲、生命值。
+// 棋子中途死亡后剩余条目照常结算（HP 可以继续变负）；净值为 0 的条目只记录、不碰任何一层。
+// 整批（余额、抗性清除、HP、首条与队列）是一条可撤销历史；details 逐条记录结算过程，供“处理明细”显示。
 Actions.processDamage = function () {
   const scene = App.scene();
-  if (!scene) return { ok: false, reason: 'no-scene', processed: 0, totalDamage: 0, hpDamage: 0, shieldAbsorbed: 0, armorAbsorbed: 0, depletedPools: [], changed: false };
+  const base = { ok: false, reason: 'no-scene', processed: 0, totalDamage: 0, hpDamage: 0, shieldAbsorbed: 0, armorAbsorbed: 0, depletedPools: [], queued: 0, details: [], changed: false };
+  if (!scene) return base;
   const marked = scene.tokens.filter(function (t) {
-    return Number.isSafeInteger(t.data.damageMark) && t.data.damageMark >= 0;
+    return hasDamageHead(t) || Schema.damageQueueOf(t).length > 0;
   });
-  if (!marked.length) return { ok: true, processed: 0, totalDamage: 0, hpDamage: 0, shieldAbsorbed: 0, armorAbsorbed: 0, depletedPools: [], changed: false };
+  if (!marked.length) return Object.assign({}, base, { ok: true });
   const tx = History.tx('处理伤害');
-  let totalDamage = 0, hpDamage = 0;
-  const absorbed = { shield: 0, armor: 0 }, depletedPools = [];
+  let totalDamage = 0, hpDamage = 0, queued = 0;
+  const absorbed = { shield: 0, armor: 0 }, depletedPools = [], details = [];
   marked.forEach(function (t) {
-    const amount = t.data.damageMark;
-    if (amount > 0) {
-      totalDamage += amount;
-      let remain = amount;
-      const prefix = ['scene:' + scene.id, 'token:' + t.id, 'data'];
-      Schema.POOL_TYPES.forEach(function (pool) {
-        if (remain <= 0) return;
-        const raw = t.data[pool.field];
-        const before = Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
-        if (before <= 0) return;
-        const take = Math.min(before, remain);
-        const after = before - take;
-        tx.set(prefix.concat([pool.field]), after);
-        absorbed[pool.id] += take;
-        remain -= take;
-        if (after === 0) {
-          tx.set(prefix.concat([pool.resField]), Schema.defaultPoolResistances());
-          depletedPools.push({ id: t.id, name: t.base.name, pool: pool.id, label: pool.label });
-        }
+    const prefix = ['scene:' + scene.id, 'token:' + t.id, 'data'];
+    const rows = [];
+    const settle = function (row, amount) {
+      const r = applyDamageAmount(tx, t, prefix, amount);
+      absorbed.shield += r.shield; absorbed.armor += r.armor; hpDamage += r.hp;
+      r.depleted.forEach(function (id) {
+        depletedPools.push({ id: t.id, name: t.base.name, pool: id, label: Schema.POOL_TYPE_MAP[id].label });
       });
-      if (remain > 0) {
-        const before = U.isNum(t.data.hpCurrent) ? t.data.hpCurrent : 0;
-        tx.set(prefix.concat(['hpCurrent']), before - remain);
-        hpDamage += remain;
-      }
+      row.shield = r.shield; row.armor = r.armor; row.hp = r.hp; row.depleted = r.depleted;
+      rows.push(row);
+    };
+    if (hasDamageHead(t)) {
+      const amount = t.data.damageMark;
+      if (amount > 0) totalDamage += amount;
+      settle({ kind: 'head', index: 0, types: [], value: null, ignore: 0, resist: null, net: amount }, amount);
+      tx.set(prefix.concat(['damageMark']), null);
     }
-    tx.set(['scene:' + scene.id, 'token:' + t.id, 'data', 'damageMark'], null);
+    const queue = Schema.damageQueueOf(t);
+    queue.forEach(function (entry, i) {
+      const types = Array.isArray(entry && entry.types) ? entry.types.filter(function (id) { return !!Schema.RESISTANCE_TYPE_MAP[id]; }) : [];
+      const value = entry ? entry.value : null, ignore = entry ? entry.ignore : null;
+      // 非法项只会来自手改数据：跳过，不结算、不计数。
+      if (!Number.isSafeInteger(value) || value < 0 || !types.length || types.length > 2) return;
+      const ignoreValue = Number.isSafeInteger(ignore) && ignore >= 0 ? ignore : 0;
+      const resist = Schema.damageResistance(t, types, ignoreValue);
+      const net = Math.max(0, value - resist);
+      if (net > 0) totalDamage += net;
+      queued++;
+      settle({ kind: 'queue', index: i + 1, types: types.slice(), value: value, ignore: ignoreValue, resist: resist, net: net }, net);
+    });
+    if (queue.length) tx.set(prefix.concat(['damageQueue']), []);
+    details.push({ id: t.id, name: t.base.name, rows: rows });
   });
   const changed = tx.commit();
   if (changed) App.changed();
   return { ok: true, processed: marked.length, totalDamage: totalDamage, hpDamage: hpDamage,
-    shieldAbsorbed: absorbed.shield, armorAbsorbed: absorbed.armor, depletedPools: depletedPools, changed: changed };
+    shieldAbsorbed: absorbed.shield, armorAbsorbed: absorbed.armor, depletedPools: depletedPools, queued: queued, details: details, changed: changed };
 };
-// 手动清除：只清当前场景全部棋子的待处理伤害标记（含隐藏 / 死亡棋子上残留的标记），不扣生命值。
+// 手动清除：只清当前场景全部棋子的首条与队列（含隐藏 / 死亡棋子上残留的），不扣生命值。
 // 与命中标记的清除互不影响；整批一条可撤销历史。
 Actions.clearDamageMarks = function () {
   const scene = App.scene();
-  if (!scene) return { ok: false, reason: 'no-scene', cleared: 0, changed: false };
+  if (!scene) return { ok: false, reason: 'no-scene', cleared: 0, clearedQueue: 0, changed: false };
   const marked = scene.tokens.filter(function (t) {
-    return Number.isSafeInteger(t.data.damageMark) && t.data.damageMark >= 0;
+    return hasDamageHead(t) || Schema.damageQueueOf(t).length > 0;
   });
-  if (!marked.length) return { ok: true, cleared: 0, changed: false };
+  if (!marked.length) return { ok: true, cleared: 0, clearedQueue: 0, changed: false };
   const tx = History.tx('清除伤害标记');
-  marked.forEach(function (t) { tx.set(['scene:' + scene.id, 'token:' + t.id, 'data', 'damageMark'], null); });
+  let clearedQueue = 0;
+  marked.forEach(function (t) {
+    const prefix = ['scene:' + scene.id, 'token:' + t.id, 'data'];
+    tx.set(prefix.concat(['damageMark']), null);
+    const queue = Schema.damageQueueOf(t);
+    if (queue.length) { tx.set(prefix.concat(['damageQueue']), []); clearedQueue += queue.length; }
+  });
   const changed = tx.commit();
   if (changed) App.changed();
-  return { ok: true, cleared: marked.length, changed: changed };
+  return { ok: true, cleared: marked.length, clearedQueue: clearedQueue, changed: changed };
 };
+// 待结算的伤害（首条与队列）属于“这枚棋子此刻的现场状态”：创建副本、复制粘贴、复制场景都不带过去；
+// 剪切后的第一次粘贴视为移动同一枚棋子，保留。
+function stripPendingDamage(token) {
+  if (token && token.data) { token.data.damageMark = null; token.data.damageQueue = []; }
+  return token;
+}
+Actions.stripPendingDamage = stripPendingDamage;
 
 // ---------- 棋子数据表顺序 ----------
 // 表格顺序由 token.data.initiativeOrder 决定；该字段是内部状态，只由下面两个操作维护，不再显示为列。

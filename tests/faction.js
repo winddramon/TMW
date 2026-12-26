@@ -126,7 +126,7 @@ let browser = null;
       fields: S.FIELDS.map(f => f.id).join('|')
     };
   });
-  check(boot.version === '1.2.6' && boot.schemaVersion === 2, '应用版本 1.2.6；阵营是向后兼容的新增数据，工程数据版本仍为 2');
+  check(boot.version === '1.3.0' && boot.schemaVersion === 2, '应用版本 1.3.0；阵营是向后兼容的新增数据，工程数据版本仍为 2');
   check(boot.defaultId === 'fac_none' && boot.nameMax === 20
     && boot.builtins.join('|') === 'fac_none:无:square:#7f8c8d|fac_ally:盟友:circle:#3498db|fac_enemy:敌人:cut:#e74c3c|fac_third:第三方:cut:#f1c40f',
     '内置四个阵营：无（方形灰边）、盟友（圆形蓝边）、敌人（切角方形红边）、第三方（切角方形黄边）');
@@ -551,6 +551,12 @@ let browser = null;
   ]);
   const center2 = { mx: g2.offsetX + 4.5 * g2.size, my: g2.offsetY + 3.5 * g2.size };
   const dmgMarks = () => marks('damageMark');
+  // 1.3.0 起已有首条的棋子再次被判定时改为入队：队列项只存“原始值:类型:本次忽视抗性”，抗性到处理时才算。
+  const dmgQueues = () => ev(() => {
+    const out = {};
+    __tmw.scene().tokens.forEach(t => { out[t.base.name] = __tmw.Schema.damageQueueOf(t).map(e => e.value + ':' + e.types.join('+') + ':' + e.ignore); });
+    return out;
+  });
   const prepareDamage = async (value, type, range, faction, invert) => {
     if ((await ev(() => __tmw.Tools.currentId)) !== 'damage') await tool('damage');
     await page.locator('#damage-type').selectOption(type);
@@ -562,29 +568,32 @@ let browser = null;
   };
   await prepareDamage(10, 'fire', 5, 'fac_ally', false);
   await clearToasts();
-  const dmgDataBefore = await dataWithout(['damageMark']);
+  const dmgDataBefore = await dataWithout(['damageMark', 'damageQueue']);
   await clickMap(center2.mx, center2.my);
   let dm = await dmgMarks();
+  let dq = await dmgQueues();
   toast = await toastText();
-  check(dm['友'] === 10 && dm['敌'] === 7 && dm['无'] === null && dm['三'] === null,
-    '只对“盟友”生效：只有友被重新标记为 -10，敌保留原来的 -7，其余不变');
-  check(toast.includes('标记 1 枚') && toast.includes('已按阵营过滤 3 枚'), '提示说明只标记 1 枚、过滤 3 枚');
+  check(dm['友'] === 7 && dq['友'].join('|') === '10:fire:0' && dm['敌'] === 7 && dq['敌'].length === 0 && dm['无'] === null && dm['三'] === null,
+    '只对“盟友”生效：友已有首条 -7，10 点火焰改为入队（首条不变）；被过滤的敌、无、三既不写首条也不入队');
+  check(toast.includes('入队 1 枚') && toast.includes('已按阵营过滤 3 枚'), '提示说明入队 1 枚、过滤 3 枚');
 
   await prepareDamage(10, 'fire', 5, 'fac_ally', true);
   await clearToasts();
   await clickMap(center2.mx, center2.my);
   dm = await dmgMarks();
+  dq = await dmgQueues();
   toast = await toastText();
-  check(dm['友'] === 10 && dm['敌'] === 10 && dm['无'] === 10 && dm['三'] === 0,
-    '勾选“反转”后避开“盟友”：敌、无重新标记为 -10，三（火焰抗性 10）标记 ZERO，友保留 -10');
-  check(toast.includes('标记 3 枚') && toast.includes('1 枚 ZERO') && toast.includes('已按阵营过滤 1 枚'),
-    '提示汇总 3 枚、其中 1 枚 ZERO，并说明过滤 1 枚');
-  check(await dataWithout(['damageMark']) === dmgDataBefore, '判定只写 damageMark：阵营、外形、边缘色和其他数值都没变');
+  check(dm['友'] === 7 && dq['友'].join('|') === '10:fire:0' && dm['敌'] === 7 && dq['敌'].join('|') === '10:fire:0' && dm['无'] === 10 && dq['无'].length === 0 && dm['三'] === 0 && dq['三'].length === 0,
+    '勾选“反转”后避开“盟友”：无写首条 -10，三（火焰抗性 10）写 ZERO，敌已有首条改为入队；被过滤的友首条与队列都不变');
+  check(toast.includes('新增首条 2 枚') && toast.includes('1 枚 ZERO') && toast.includes('入队 1 枚') && toast.includes('已按阵营过滤 1 枚'),
+    '提示汇总新增首条 2 枚、其中 1 枚 ZERO、入队 1 枚，并说明过滤 1 枚');
+  check(await dataWithout(['damageMark', 'damageQueue']) === dmgDataBefore, '判定只写 damageMark 与 damageQueue：阵营、外形、边缘色和其他数值都没变');
 
   await page.click('#btn-apply-damage');
   await frames();
-  const hp = await ev(() => __tmw.scene().tokens.map(t => t.base.name + ':' + t.data.hpCurrent + ':' + t.data.damageMark).join('|'));
-  check(hp === '友:10:null|敌:10:null|无:10:null|三:20:null', '“处理伤害”照常处理场景里全部标记，不受当前过滤器影响');
+  const hp = await ev(() => __tmw.scene().tokens.map(t => t.base.name + ':' + t.data.hpCurrent + ':' + t.data.damageMark + ':' + __tmw.Schema.damageQueueOf(t).length).join('|'));
+  check(hp === '友:3:null:0|敌:3:null:0|无:10:null:0|三:20:null:0',
+    '“处理伤害”照常处理场景里全部棋子的首条与队列（先扣首条再逐条结算队列），不受当前过滤器影响');
 
   // ---------------------------------------------------------------
   step('副本、剪贴板、复制场景与导入导出');
