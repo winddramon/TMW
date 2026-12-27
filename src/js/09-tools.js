@@ -51,6 +51,27 @@ Tools.areaTargets = function (scene, square) {
   });
 };
 Tools.hitTargets = function (scene, square) { return Tools.areaTargets(scene, square); };
+// 按住 Ctrl（macOS 为 ⌘）左键拖动时，选择工具跳过对象命中，直接从任意位置框选。
+function selectToolForceMarquee(ev) {
+  if (!ev) return false;
+  const platform = navigator.platform || navigator.userAgent || '';
+  return /mac|iphone|ipad|ipod/i.test(platform) ? !!ev.metaKey : !!ev.ctrlKey;
+}
+// 一次普通点击的对象选择规则；返回是否移除已选对象，以及多选中单击是否需要收窄选区。
+function selectToolClickHit(hit, shift) {
+  const base = App.state.selected.slice();
+  if (shift) {
+    if (App.isSelected(hit.type, hit.id)) {
+      App.setSelection(base.filter(function (it) { return !(it.type === hit.type && it.id === hit.id); }), { source: 'canvas' });
+      return { removed: true, collapseOnClick: false };
+    }
+    App.setSelection(base.concat([hit]), { source: 'canvas' });
+    return { removed: false, collapseOnClick: false };
+  }
+  if (App.isSelected(hit.type, hit.id)) return { removed: false, collapseOnClick: base.length > 1 };
+  App.select(hit.type, hit.id, { source: 'canvas' });
+  return { removed: false, collapseOnClick: false };
+}
 Tools.set = function (id) {
   if (!Tools.defs[id] || id === Tools.currentId) return;
   const prev = Tools.defs[Tools.currentId];
@@ -67,39 +88,31 @@ Tools.set = function (id) {
 
 Tools.register({
   id: 'select', label: '选择', cursor: 'default',
-  hint: '点击选中棋子或形状，空白处拖动框选（可按住 Shift 追加），中键拖动平移；右侧勾选框选类型。',
+  hint: '点击选中棋子或形状；空白处拖动框选，按住 Ctrl（macOS 为 ⌘）可从任意位置拖动必定框选，加 Shift 追加；中键拖动平移。右侧勾选框选类型。',
   down: function (p, ev) {
     const hit = App.hitTest(p.mx, p.my);
-    if (hit) {
-      const base = App.state.selected.slice();
-      let collapseOnClick = false;
-      if (ev && ev.shiftKey) {
-        if (App.isSelected(hit.type, hit.id)) {
-          App.setSelection(base.filter(function (it) { return !(it.type === hit.type && it.id === hit.id); }), { source: 'canvas' });
-          Tools.state = {};
-          return;
-        }
-        App.setSelection(base.concat([hit]), { source: 'canvas' });
-      } else if (App.isSelected(hit.type, hit.id)) {
-        collapseOnClick = base.length > 1;
-      } else {
-        App.select(hit.type, hit.id, { source: 'canvas' });
+    const forceMarquee = selectToolForceMarquee(ev), shift = !!(ev && ev.shiftKey);
+    if (hit && !forceMarquee) {
+      const click = selectToolClickHit(hit, shift);
+      if (click.removed) {
+        Tools.state = {};
+        return;
       }
       const items = App.selectedItems().map(function (it) {
         return { type: it.type, id: it.id, before: U.clone(it.item) };
       });
       const blocked = items.some(function (it) { return App.itemLocked(it.type, it.before); }) ? '所选对象中有锁定的对象，整组不能移动' : null;
       Tools.state = { drag: { items: items, anchorType: hit.type, anchorId: hit.id, mx: p.mx, my: p.my, sx: p.sx, sy: p.sy,
-        moved: false, blocked: blocked, notified: false, collapseOnClick: collapseOnClick } };
+        moved: false, blocked: blocked, notified: false, collapseOnClick: click.collapseOnClick } };
     } else {
-      const add = !!(ev && ev.shiftKey);
       const prior = App.state.selected.slice();
-      if (!add) App.select(null, null, { source: 'canvas' });
+      if (!forceMarquee && !shift) App.select(null, null, { source: 'canvas' });
+      if (forceMarquee && !hit && !shift) App.select(null, null, { source: 'canvas' });
       Tools.state = { marquee: { sx: p.sx, sy: p.sy, mx: p.mx, my: p.my, curMx: p.mx, curMy: p.my, moved: false,
-        base: add ? prior : [], prior: prior } };
+        base: shift ? prior : [], prior: prior, clickHit: forceMarquee ? hit : null, initialShift: shift } };
     }
   },
-  move: function (p) {
+  move: function (p, ev) {
     const st = Tools.state, scene = App.scene();
     if (st.drag) {
       const d = st.drag;
@@ -143,7 +156,7 @@ Tools.register({
     } else {
       const hit = App.hitTest(p.mx, p.my);
       const hitItem = hit && (hit.type === 'token' ? App.findToken(hit.id) : App.findShape(hit.id));
-      Render.canvas.style.cursor = hit ? (hitItem && App.itemLocked(hit.type, hitItem) ? 'not-allowed' : 'move') : 'default';
+      Render.canvas.style.cursor = selectToolForceMarquee(ev) ? 'crosshair' : (hit ? (hitItem && App.itemLocked(hit.type, hitItem) ? 'not-allowed' : 'move') : 'default');
     }
   },
   up: function () {
@@ -156,6 +169,9 @@ Tools.register({
       const m = st.marquee;
       const hits = App.marqueeHits({ minX: Math.min(m.mx, m.curMx), maxX: Math.max(m.mx, m.curMx), minY: Math.min(m.my, m.curMy), maxY: Math.max(m.my, m.curMy) });
       App.setSelection((m.base || []).concat(hits), { source: 'canvas' });
+    } else if (st.marquee && st.marquee.clickHit) {
+      const m = st.marquee, clicked = selectToolClickHit(m.clickHit, !!m.initialShift);
+      if (clicked.collapseOnClick) App.select(m.clickHit.type, m.clickHit.id, { source: 'canvas' });
     }
   },
   cancel: function () {

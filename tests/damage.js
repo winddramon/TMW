@@ -161,7 +161,7 @@ let browser = null;
       ui: { resistOpen: A.state.ui.tableResistOpen, manaOpen: A.state.ui.tableManaOpen }
     };
   });
-  check(boot.version === '1.3.4' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
+  check(boot.version === '1.3.5' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
     && boot.tools[7].text === '伤害' && boot.damageDef.label === '伤害' && boot.damageDef.cursor === 'crosshair',
     '“伤害”是排在“命中”之后的独立工具，提供伤害判定，光标为 crosshair：' + boot.tools.map(t => t.text).join('、'));
   const topbarStable = await ev(() => {
@@ -1431,7 +1431,7 @@ let browser = null;
   await page.locator('#right button:text-is("创建副本")').click();
   await frames();
   const dupCopy = await tokenState(await lastTokenId());
-  check(dupCopy && dupCopy.name === '清甲 副本' && dupCopy.mark === null && dupCopy.queue.length === 0
+  check(dupCopy && dupCopy.name === '清甲 副本1' && dupCopy.mark === null && dupCopy.queue.length === 0
     && JSON.stringify(await tokenState(cIds[0])) === JSON.stringify({ name: '清甲', mark: 8, queue: [{ value: 4, types: ['cold'], ignore: 0 }] }),
     '“创建副本”得到的副本不带首条与队列，原棋子的 -8 与队列 1 条原样保留');
 

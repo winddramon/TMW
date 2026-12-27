@@ -47,6 +47,9 @@ Keys.normalize = function (spec) {
 Keys.comboOf = function (ev) {
   const k = ev.key;
   if (!k || KEY_IGNORE[k]) return null;
+  // Esc 始终按 Esc 处理：必定框选时用户通常还按着 Ctrl（macOS 为 ⌘），
+  // 不应因为修饰键仍在按住就忽略取消操作。
+  if (k === 'Escape') return 'Escape';
   const parts = [];
   if (ev.ctrlKey) parts.push('Ctrl');
   if (ev.altKey) parts.push('Alt');
@@ -118,7 +121,8 @@ Keys.display = function (combo) { return String(combo).split('+').map(function (
 // 鼠标操作不是键盘事件，不能登记成按键绑定；作为说明项并入 Keys.list()，
 // 让“快捷键”弹窗同样按“按键列 + 功能说明”两列列出。
 Keys.POINTER_HINTS = [
-  { id: 'mouse-middle-pan', group: '鼠标', keys: ['鼠标中键'], label: '按住拖动平移地图视角' }
+  { id: 'mouse-middle-pan', group: '鼠标', keys: ['鼠标中键'], label: '按住拖动平移地图视角' },
+  { id: 'mouse-force-marquee', group: '鼠标', keys: ['Ctrl+左键拖动'], label: '选择工具下从任意位置必定框选（macOS 用 ⌘）' }
 ];
 Keys.list = function () {
   const groups = [];

@@ -126,7 +126,7 @@ let browser = null;
       fields: S.FIELDS.map(f => f.id).join('|')
     };
   });
-  check(boot.version === '1.3.4' && boot.schemaVersion === 2, '应用版本 1.3.4；阵营是向后兼容的新增数据，工程数据版本仍为 2');
+  check(boot.version === '1.3.5' && boot.schemaVersion === 2, '应用版本 1.3.5；阵营是向后兼容的新增数据，工程数据版本仍为 2');
   check(boot.defaultId === 'fac_none' && boot.nameMax === 20
     && boot.builtins.join('|') === 'fac_none:无:square:#7f8c8d|fac_ally:盟友:circle:#3498db|fac_enemy:敌人:cut:#e74c3c|fac_third:第三方:cut:#f1c40f',
     '内置四个阵营：无（方形灰边）、盟友（圆形蓝边）、敌人（切角方形红边）、第三方（切角方形黄边）');
@@ -616,7 +616,7 @@ let browser = null;
     A.actions.createCopies();
     return A.scene().tokens.slice(before).map(t => t.base.name + ':' + t.data.faction).join('|');
   }, [aId, bId]);
-  check(copies === '甲 副本:fac_ally|乙 副本:fac_third', '整组“创建副本”各自保留阵营');
+  check(copies === '甲 副本2:fac_ally|乙 副本1:fac_third', '整组“创建副本”各自保留阵营和分别递增的编号');
   const pasted = await ev(ids => {
     const A = __tmw;
     A.setSelection(ids.map(id => ({ type: 'token', id: id })), { source: 'canvas' });
@@ -631,7 +631,7 @@ let browser = null;
     A.actions.duplicateScene(A.scene().id);
     return { added: A.project().scenes.length - before, tokens: A.scene().tokens.map(t => t.base.name + ':' + t.data.faction).join('|') };
   });
-  check(sceneCopy.added === 1 && sceneCopy.tokens === '甲:fac_ally|乙:fac_third|甲 副本:fac_enemy|甲 副本:fac_ally|乙 副本:fac_third|甲:fac_ally|乙:fac_third',
+  check(sceneCopy.added === 1 && sceneCopy.tokens === '甲:fac_ally|乙:fac_third|甲 副本1:fac_enemy|甲 副本2:fac_ally|乙 副本1:fac_third|甲:fac_ally|乙:fac_third',
     '复制场景保留每枚棋子的阵营');
 
   const extra = await ev(() => {
@@ -655,7 +655,7 @@ let browser = null;
     return { factions: A.Schema.factionList(A.project()).map(f => f.id + ':' + f.name + ':' + f.builtin).join('|'),
       tokens: A.scene().tokens.map(t => t.base.name + ':' + t.data.faction + ':' + t.base.shape + ':' + t.base.borderColor).join('|') };
   });
-  check(imported.factions === extra && imported.tokens === '甲:fac_ally:circle:#3498db|乙:fac_third:cut:#f1c40f|甲 副本:fac_enemy:cut:#e74c3c|甲 副本:fac_ally:circle:#3498db|乙 副本:fac_third:cut:#f1c40f|甲:fac_ally:circle:#3498db|乙:fac_third:cut:#f1c40f',
+  check(imported.factions === extra && imported.tokens === '甲:fac_ally:circle:#3498db|乙:fac_third:cut:#f1c40f|甲 副本1:fac_enemy:cut:#e74c3c|甲 副本2:fac_ally:circle:#3498db|乙 副本1:fac_third:cut:#f1c40f|甲:fac_ally:circle:#3498db|乙:fac_third:cut:#f1c40f',
     '导入后阵营表和每枚棋子的阵营、外形、边缘色完整保留');
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));

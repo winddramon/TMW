@@ -376,7 +376,7 @@ let browser = null;
   st = await state();
   check(st.tokens.length === 5, '创建副本后共 5 枚');
   const copy = st.tokens[4];
-  check(copy.id !== mage.id && copy.name === '法师 副本' && copy.data.initiative === 18, '复制品是独立记录');
+  check(copy.id !== mage.id && copy.name === '法师 副本1' && copy.data.initiative === 18, '复制品是独立记录');
   await field('#right', '名称').fill('法师 副本改');
   st = await state();
   check(st.tokens[2].name === '法师' && st.tokens[4].name === '法师 副本改', '修改复制品不影响原棋子');
@@ -390,7 +390,7 @@ let browser = null;
   check(st.selection && st.selection.type === 'shape' && st.selection.id === st.shapes[0].id, '选中方形');
   await btn('#right', '创建副本').click();
   st = await state();
-  check(st.shapes.length === 5 && st.shapes[4].name === '方形 副本', '创建形状副本');
+  check(st.shapes.length === 5 && st.shapes[4].name === '方形 副本1', '创建形状副本');
   await clickMap(st.shapes[4].x + 96, st.shapes[4].y + 96, { button: 'right' });
   await page.locator('.ctx-menu .ctx-item:text-is("删除形状")').click();
   st = await state();
@@ -1995,7 +1995,7 @@ let browser = null;
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.3.4' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(expectedVersion === '1.3.5' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));
@@ -2008,9 +2008,10 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.3.4') && historyText.includes('“先攻值”表头改为“先攻”') && historyText.includes('“状态/备注”')
+  check(historyText.includes('版本 1.3.5') && historyText.includes('编号命名') && historyText.includes('任意位置')
+    && historyText.includes('版本 1.3.4') && historyText.includes('“先攻值”表头改为“先攻”') && historyText.includes('“状态/备注”')
     && historyText.includes('版本 1.3.3') && historyText.includes('现在角色卡支持读取.docx文件') && historyText.includes('TXT / MD 读取保持不变'),
-    '更新履历包含 1.3.4 的数据表调整，以及 1.3.3 精简为一句的 DOCX 支持说明');
+    '更新履历包含 1.3.5 的副本编号与必定框选，以及 1.3.4、1.3.3 的简短摘要');
   const briefTerms = [
     ['1.3.2', '倍率'], ['1.3.1', '发起者'], ['1.3.0', '队列'], ['1.2.6', '透明度'], ['1.2.5', '阵营'],
     ['1.2.4', '鼠标中键'], ['1.2.3', '忽视抗性'], ['1.2.2', '护盾'], ['1.2.1', '子菜单'], ['1.2.0', '命中'],

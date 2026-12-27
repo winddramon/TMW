@@ -118,6 +118,9 @@ let browser = null;
   });
   check(defaults.token && defaults.area && !defaults.terrain && defaultBoxes.join() === 'true,true,false',
     '默认框选选项：棋子、形状勾选，地形不勾选');
+  const selectHintText = await page.locator('#tool-options .hint').innerText();
+  check(selectHintText.includes('按住 Ctrl') && selectHintText.includes('任意位置') && selectHintText.includes('Shift 追加'),
+    '选择工具提示写明按住 Ctrl 可从任意位置拖动必定框选，并可再加 Shift 追加');
   const cam0 = st.cam;
   await dragMap(100, 100, 360, 360);
   st = await info();
@@ -355,8 +358,10 @@ let browser = null;
   check(dup.tokens.length === 5 && dup.shapes.length === 3 && dupTokenIds.length === 2 && dupShapeIds.length === 1
     && dupTokenIds.every(id => !dup0.tokens.some(t => t.id === id)) && dupShapeIds.every(id => !dup0.shapes.some(x => x.id === id)),
     'Ctrl+D 立即为整组创建带新 ID 的副本，并只选中这批新对象');
-  check(dupTokenIds.every(id => id && findToken(dup, id).name.endsWith(' 副本')) && findShape(dup, dupShapeIds[0]).name.endsWith(' 副本'),
-    '“创建副本”仍给对象名称追加“ 副本”');
+  const dupTokenNames = dupTokenIds.map(id => findToken(dup, id).name);
+  check(dupTokenIds.every(id => !!id) && dupTokenNames.includes('甲 副本1') && dupTokenNames.includes('乙 副本1')
+    && findShape(dup, dupShapeIds[0]).name === '方形 副本1',
+    '整组“创建副本”按原名称分别从“ 副本1”开始编号，不共用流水号');
   const origT1 = findToken(dup, fixture.t1), origT2 = findToken(dup, fixture.t2), origArea = findShape(dup, fixture.area);
   const dT1 = findToken(dup, dupTokenIds[0]), dT2 = findToken(dup, dupTokenIds[1]), dArea = findShape(dup, dupShapeIds[0]);
   check(dT1.x - origT1.x === 64 && dT1.y - origT1.y === 64 && dT2.x - origT2.x === 64 && dT2.y - origT2.y === 64
@@ -624,25 +629,35 @@ let browser = null;
     const group = __tmw.Keys.list().find(g => g.group === '鼠标');
     return group ? { group: group.group, items: group.items, bindingIds: __tmw.Keys.bindings.map(b => b.id) } : null;
   });
-  check(mouseHint && mouseHint.items.length === 1 && mouseHint.items[0].id === 'mouse-middle-pan' && mouseHint.items[0].keys.join('/') === '鼠标中键'
-    && mouseHint.items[0].label === '按住拖动平移地图视角' && !mouseHint.bindingIds.includes('mouse-middle-pan'),
+  const mouseMid = mouseHint && mouseHint.items.find(i => i.id === 'mouse-middle-pan');
+  const mouseForce = mouseHint && mouseHint.items.find(i => i.id === 'mouse-force-marquee');
+  check(mouseHint && mouseHint.items.length === 2 && mouseMid && mouseMid.keys.join('/') === '鼠标中键'
+    && mouseMid.label === '按住拖动平移地图视角' && !mouseHint.bindingIds.includes('mouse-middle-pan'),
     '快捷键说明数据在“鼠标”分组列出鼠标中键：按住拖动平移地图视角；它不是键盘事件，不占用 Keys.bindings');
+  check(mouseForce && mouseForce.keys.join('/') === 'Ctrl+左键拖动'
+    && mouseForce.label === '选择工具下从任意位置必定框选（macOS 用 ⌘）' && !mouseHint.bindingIds.includes('mouse-force-marquee'),
+    '快捷键说明数据同时列出 Ctrl+左键拖动的必定框选手势，且不占用键盘快捷键登记');
   await page.click('#btn-keys');
   await page.locator('#modal-root .modal').waitFor();
   const helpText = (await page.locator('#modal-root .modal').innerText()).replace(/\s+/g, ' ');
   check(helpText.includes('Ctrl+Z') && helpText.includes('Ctrl+Y') && helpText.includes('Ctrl+C') && helpText.includes('Ctrl+V'), '顶栏“快捷键”弹窗实际显示这些组合键');
-  const mouseHelpRow = await ev(() => {
+  const mouseHelpRows = await ev(() => {
     const groups = Array.from(document.querySelectorAll('#modal-root .modal .keys-group'));
+    const out = [];
     for (const g of groups) {
       for (const tr of Array.from(g.querySelectorAll('.keys-table tr'))) {
         const keys = Array.from(tr.querySelectorAll('kbd')).map(k => k.textContent);
-        if (keys.includes('鼠标中键')) return { group: g.querySelector('.keys-group-title').textContent, keys, label: tr.lastElementChild.textContent };
+        if (keys.includes('鼠标中键') || keys.includes('Ctrl+左键拖动')) out.push({ group: g.querySelector('.keys-group-title').textContent, keys, label: tr.lastElementChild.textContent });
       }
     }
-    return null;
+    return out;
   });
+  const mouseHelpRow = mouseHelpRows.find(r => r.keys.includes('鼠标中键'));
+  const forceHelpRow = mouseHelpRows.find(r => r.keys.includes('Ctrl+左键拖动'));
   check(mouseHelpRow && mouseHelpRow.group === '鼠标' && mouseHelpRow.keys.length === 1 && mouseHelpRow.label === '按住拖动平移地图视角',
     '快捷键弹窗实际显示“鼠标中键 → 按住拖动平移地图视角”，与 Esc / Ctrl+Z 等同样是两列的快捷键表格式');
+  check(forceHelpRow && forceHelpRow.group === '鼠标' && forceHelpRow.label === '选择工具下从任意位置必定框选（macOS 用 ⌘）',
+    '快捷键弹窗实际显示“Ctrl+左键拖动 → 从任意位置必定框选”');
   await page.keyboard.press('Escape');
   check((await page.locator('#modal-root .modal').count()) === 0, 'Esc 可关闭快捷键说明弹窗');
   check((await info()).clip.has, '打开快捷键弹窗不破坏剪贴板');
@@ -948,6 +963,203 @@ let browser = null;
     return t ? [t.base.fillOpacity, t.base.borderOpacity] : null;
   }, imageOpacity.id);
   check(opacityRoundtrip && near(opacityRoundtrip[0], 0.4) && near(opacityRoundtrip[1], 0.6), '两个透明度随工程序列化往返保留');
+
+  console.log('\n副本编号：当前场景同名家族取最小空闲编号');
+  const namingFix = await ev(() => {
+    const A = __tmw, a = A.actions;
+    a.addScene();
+    const s = A.scene();
+    const t1 = a.addToken({ name: '甲', x: 160, y: 160 });
+    const t2 = a.addToken({ name: '甲', x: 288, y: 160 });
+    const sh = a.addShape('tpl_builtin_square', { size: 1 }, 128, 256, 0);
+    a.updateShape(sh.id, { name: '甲' }, '设置名称');
+    const tr = a.addTerrain({ name: '甲', x: 224, y: 256, cols: 1, rows: 1, texture: null, fill: '#2266aa' });
+    const legacy = a.addToken({ name: '法师 副本', x: 480, y: 160 });
+    const nested = a.addToken({ name: '旧甲 副本 副本', x: 480, y: 224 });
+    const manual = a.addToken({ name: '弓手 副本2', x: 480, y: 288 });
+    const prefix = a.addToken({ name: '副本队长', x: 480, y: 352 });
+    const guards = [
+      a.addToken({ name: '卫', x: 160, y: 352 }).id,
+      a.addToken({ name: '卫', x: 288, y: 352 }).id
+    ];
+    A.History.clear(); A.select(null, null, { source: 'canvas' }); A.changed();
+    return { sceneId: s.id, t1: t1.id, t2: t2.id, sh: sh.id, tr: tr.id, legacy: legacy.id, nested: nested.id,
+      manual: manual.id, prefix: prefix.id, guards: guards };
+  });
+  const duplicateObject = (type, id) => ev(({ type, id }) => {
+    const A = __tmw;
+    if (type === 'token') A.actions.duplicateToken(id);
+    else A.actions.duplicateShape(id);
+    const item = A.selectedItems()[0].item;
+    return { id: item.id, name: type === 'token' ? item.base.name : item.name };
+  }, { type: type, id: id });
+
+  const name1 = await duplicateObject('token', namingFix.t1);
+  const name2 = await duplicateObject('token', namingFix.t2);
+  const name3 = await duplicateObject('shape', namingFix.sh);
+  const name4 = await duplicateObject('shape', namingFix.tr);
+  check([name1.name, name2.name, name3.name, name4.name].join('|') === '甲 副本1|甲 副本2|甲 副本3|甲 副本4',
+    '当前场景的棋子、形状、地形共用同名家族的编号，从 1 起依次占用；同名的两个原对象不互相占号');
+  await ev(id => __tmw.actions.deleteToken(id), name2.id);
+  const name2Again = await duplicateObject('token', namingFix.t1);
+  check(name2Again.name === '甲 副本2', '删除编号 2 后再次创建副本，会补上最小空闲编号 2');
+  const name5 = await duplicateObject('shape', name4.id);
+  check(name5.name === '甲 副本5', '复制已经是“副本4”的对象不会叠加副本字样，而是得到该家族的下一个空闲编号');
+  const batchNames = await ev(({ t1, sh }) => {
+    const A = __tmw, s = A.scene(), tokensBefore = s.tokens.length, shapesBefore = s.shapes.length;
+    A.setSelection([{ type: 'token', id: t1 }, { type: 'shape', id: sh }], { source: 'canvas' });
+    A.actions.createCopies();
+    return { tokens: s.tokens.slice(tokensBefore).map(t => t.base.name), shapes: s.shapes.slice(shapesBefore).map(x => x.name) };
+  }, namingFix);
+  check(batchNames.tokens.join('|') === '甲 副本6' && batchNames.shapes.join('|') === '甲 副本7',
+    '多选同时创建副本会为跨类型的同名对象继续预留编号，不会生成同名副本');
+  const guardNames = await ev(ids => {
+    const A = __tmw, s = A.scene(), before = s.tokens.length;
+    A.setSelection(ids.map(id => ({ type: 'token', id: id })), { source: 'canvas' });
+    A.actions.createCopies();
+    return s.tokens.slice(before).map(t => t.base.name);
+  }, namingFix.guards);
+  check(guardNames.join('|') === '卫 副本1|卫 副本2', '同批复制两个同名原对象时依次得到“副本1”“副本2”');
+
+  const legacy1 = await duplicateObject('token', namingFix.legacy);
+  const legacy2 = await duplicateObject('token', namingFix.legacy);
+  const nestedCopy = await duplicateObject('token', namingFix.nested);
+  const manual1 = await duplicateObject('token', namingFix.manual);
+  const manual2 = await duplicateObject('token', namingFix.manual);
+  const prefixCopy = await duplicateObject('token', namingFix.prefix);
+  check(legacy1.name === '法师 副本1' && legacy2.name === '法师 副本2',
+    '旧版名称“法师 副本”不迁移；以后复制从“法师 副本1”“法师 副本2”继续');
+  check(nestedCopy.name === '旧甲 副本1', '已有多个旧版“副本”后缀的名称也能还原基础名，不再继续堆叠');
+  check(manual1.name === '弓手 副本1' && manual2.name === '弓手 副本3',
+    '人工起名“弓手 副本2”会被当作已占用编号；最小空闲为 1，补上两个编号后下一个是 3');
+  check(prefixCopy.name === '副本队长 副本1', '“副本”出现在名称中间时不会误当作后缀，仍以完整原名编号');
+  const keptNames = await ev(ids => {
+    const A = __tmw;
+    return { legacy: A.findToken(ids.legacy).base.name, nested: A.findToken(ids.nested).base.name,
+      manual: A.findToken(ids.manual).base.name, prefix: A.findToken(ids.prefix).base.name };
+  }, namingFix);
+  check(keptNames.legacy === '法师 副本' && keptNames.nested === '旧甲 副本 副本'
+    && keptNames.manual === '弓手 副本2' && keptNames.prefix === '副本队长',
+    '编号只看当前已有名称作推导，不重命名任何已有对象，也不写隐藏编号字段');
+  const otherSceneCopy = await ev(() => {
+    const A = __tmw, a = A.actions;
+    a.addScene();
+    const t = a.addToken({ name: '甲', x: 160, y: 160 });
+    a.duplicateToken(t.id);
+    return A.selectedItems()[0].item.base.name;
+  });
+  check(otherSceneCopy === '甲 副本1', '编号只在当前场景计算：另一个场景已有“甲 副本1…7”也不影响新场景从 1 开始');
+
+  console.log('\n按住 Ctrl 从任意位置必定框选');
+  const mqFix = await ev(() => {
+    const A = __tmw, a = A.actions;
+    a.addScene();
+    const s = A.scene();
+    const terrain = a.addTerrain({ name: '框选地形', x: 128, y: 64, cols: 5, rows: 4, texture: null, fill: '#2266aa' });
+    const ta = a.addToken({ name: '框选甲', x: 288, y: 160 });
+    const tb = a.addToken({ name: '框选乙', x: 288, y: 224 });
+    const tout = a.addToken({ name: '框选外', x: 448, y: 288 });
+    const area = a.addShape('tpl_builtin_square', { size: 1 }, 256, 256, 0);
+    A.state.ui.marqueeFilter = { token: true, area: true, terrain: false };
+    if (A.Tools.currentId !== 'select') A.Tools.set('select'); else A.UI.renderToolOptions(true);
+    A.History.clear(); A.select(null, null, { source: 'canvas' }); A.changed();
+    return { terrain: terrain.id, ta: ta.id, tb: tb.id, tout: tout.id, area: area.id };
+  });
+  await frames();
+  const mq0 = await info();
+  const mqHits = ['token:' + mqFix.ta, 'token:' + mqFix.tb, 'shape:' + mqFix.area];
+  const mqSelect = async (x0, y0, x1, y1, shift) => {
+    const p0 = await mapToPage(x0, y0), p1 = await mapToPage(x1, y1);
+    await page.keyboard.down('Control');
+    if (shift) await page.keyboard.down('Shift');
+    await page.mouse.move(p0.x, p0.y);
+    await page.mouse.down();
+    await page.mouse.move(p1.x, p1.y, { steps: 8 });
+    await page.mouse.up();
+    if (shift) await page.keyboard.up('Shift');
+    await page.keyboard.up('Control');
+    await frames();
+  };
+
+  const hover0 = await mapToPage(200, 100);
+  await page.keyboard.down('Control');
+  await page.mouse.move(hover0.x, hover0.y);
+  const forceCursor = await page.locator('#map-canvas').evaluate(el => el.style.cursor);
+  await page.keyboard.up('Control');
+  check(forceCursor === 'crosshair', '选择工具下按住 Ctrl 悬停时显示十字光标，提示拖动会进入框选');
+
+  // 从地形内部起手，拖到一半松开 Ctrl 仍继续框选；不移动地形或任何对象。
+  const midDrag = await mapToPage(400, 320), startDrag = await mapToPage(200, 100);
+  await page.keyboard.down('Control');
+  await page.mouse.move(startDrag.x, startDrag.y);
+  await page.mouse.down();
+  await page.mouse.move(startDrag.x + (midDrag.x - startDrag.x) * 0.45, startDrag.y + (midDrag.y - startDrag.y) * 0.45, { steps: 4 });
+  await page.keyboard.up('Control');
+  await page.mouse.move(midDrag.x, midDrag.y, { steps: 4 });
+  await page.mouse.up();
+  await frames();
+  const mq1 = await info();
+  check(sameSet(mq1.selected, mqHits) && !mq1.selected.includes('shape:' + mqFix.terrain)
+    && mq1.undo === mq0.undo && findShape(mq1, mqFix.terrain).x === findShape(mq0, mqFix.terrain).x
+    && findShape(mq1, mqFix.terrain).y === findShape(mq0, mqFix.terrain).y
+    && mq1.tokens.every((t, i) => t.x === mq0.tokens[i].x && t.y === mq0.tokens[i].y)
+    && mq1.cam.tx === mq0.cam.tx && mq1.cam.ty === mq0.cam.ty && mq1.cam.scale === mq0.cam.scale,
+    '从地形上按住 Ctrl 拖动只框选：完整框内的棋子和形状被选中，未勾选的地形不入选，所有对象不动、镜头不动、不记历史；中途松开 Ctrl 仍继续框选');
+
+  await clickMap(448, 288);
+  await frames();
+  check((await info()).selected.join() === 'token:' + mqFix.tout, '测试准备：先单选框外对象');
+  await mqSelect(200, 100, 400, 320, false);
+  check(sameSet((await info()).selected, mqHits), '不按 Shift 的 Ctrl 框选会替换原选区');
+  await clickMap(448, 288);
+  await frames();
+  await mqSelect(200, 100, 400, 320, true);
+  const mqShift = await info();
+  check(sameSet(mqShift.selected, mqHits.concat(['token:' + mqFix.tout])) && mqShift.undo === mq0.undo,
+    'Ctrl+Shift 拖动把框内的棋子和形状追加到原选区，保留框外的原选区');
+
+  // 按住 Ctrl 但未拖动仍是普通点击：多选时点已选对象会收窄为它。
+  await page.keyboard.down('Control');
+  await clickMap(288, 224);
+  await page.keyboard.up('Control');
+  await frames();
+  const mqClick = await info();
+  check(mqClick.selected.join() === 'token:' + mqFix.tb && mqClick.undo === mq0.undo
+    && findShape(mqClick, mqFix.terrain).x === findShape(mq0, mqFix.terrain).x,
+    '按住 Ctrl 但不拖动仍是普通点击：不会清空或框选，也不会拖动对象');
+  await clickMap(448, 288);
+  await frames();
+  const mqEsc0 = await info();
+  const escStart = await mapToPage(200, 100), escEnd = await mapToPage(400, 320);
+  await page.keyboard.down('Control');
+  await page.mouse.move(escStart.x, escStart.y);
+  await page.mouse.down();
+  await page.mouse.move(escEnd.x, escEnd.y, { steps: 6 });
+  await page.keyboard.press('Escape');
+  await page.keyboard.up('Control');
+  await page.mouse.up();
+  await frames();
+  const mqEsc1 = await info();
+  check(mqEsc1.selected.join() === mqEsc0.selected.join() && mqEsc1.undo === mqEsc0.undo
+    && mqEsc1.cam.tx === mqEsc0.cam.tx && mqEsc1.cam.ty === mqEsc0.cam.ty
+    && findShape(mqEsc1, mqFix.terrain).x === findShape(mqEsc0, mqFix.terrain).x,
+    'Ctrl 框选过程中按 Esc 取消，恢复操作前选区，不移动对象或镜头、不记历史');
+
+  // 普通起手后中途再按 Ctrl 不改变已开始的对象拖动。
+  const normalStart = await mapToPage(288, 160), normalEnd = await mapToPage(352, 224);
+  const beforeMidKey = await info();
+  await page.mouse.move(normalStart.x, normalStart.y);
+  await page.mouse.down();
+  await page.mouse.move((normalStart.x + normalEnd.x) / 2, (normalStart.y + normalEnd.y) / 2, { steps: 3 });
+  await page.keyboard.down('Control');
+  await page.mouse.move(normalEnd.x, normalEnd.y, { steps: 4 });
+  await page.keyboard.up('Control');
+  await page.mouse.up();
+  await frames();
+  const afterMidKey = await info();
+  check(findToken(afterMidKey, mqFix.ta).x !== findToken(beforeMidKey, mqFix.ta).x
+    && afterMidKey.undo === beforeMidKey.undo + 1 && afterMidKey.undoLabel === '移动棋子',
+    '正常按下对象后才按 Ctrl 不会把已开始的拖动切换成框选');
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

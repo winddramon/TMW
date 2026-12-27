@@ -109,17 +109,18 @@ Actions.createCopies = function (refs) {
   const tokens = items.filter(function (x) { return x.ref.type === 'token'; }).sort(function (a, b) { return a.item.base.z - b.item.base.z; });
   const shapes = items.filter(function (x) { return x.ref.type === 'shape'; }).sort(function (a, b) { return a.item.z - b.item.z; });
   const tokenCopies = [], shapeCopies = [];
+  const usedNames = sceneCopyNames(scene);
   let z = topZ(scene.tokens, function (t) { return t.base.z; });
   tokens.forEach(function (x) {
     const c = Actions.stripPendingDamage(U.clone(x.item));   // 副本不带待结算的首条与队列
-    c.id = U.uid('tk'); c.base.name += ' 副本';
+    c.id = U.uid('tk'); c.base.name = nextCopyName(c.base.name, usedNames);
     c.base.x += dx; c.base.y += dy; c.base.z = ++z;
     tokenCopies.push(c); newRefs.push({ type: 'token', id: c.id });
   });
   z = topZ(scene.shapes, function (s) { return s.z; });
   shapes.forEach(function (x) {
     const c = U.clone(x.item);
-    c.id = U.uid('sh'); c.name += ' 副本';
+    c.id = U.uid('sh'); c.name = nextCopyName(c.name, usedNames);
     c.x += dx; c.y += dy; c.z = ++z;
     shapeCopies.push(c); newRefs.push({ type: 'shape', id: c.id });
   });

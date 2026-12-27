@@ -7,6 +7,31 @@ function maxZ(list, getZ) {
   return m;
 }
 
+// 地图对象“创建副本”的编号名称：同一场景的棋子、形状、地形按基础名称共用编号，
+// 选最小的空闲正整数。只按名称末尾的副本标记归族，不写隐藏字段，也不改已有名称。
+function copyNameBase(name) {
+  let base = String(name == null ? '' : name).trimEnd();
+  for (;;) {
+    const m = base.match(/^(.*) 副本(?:\d+)?$/);
+    if (!m) return base;
+    base = m[1].trimEnd();
+  }
+}
+function sceneCopyNames(scene) {
+  const used = new Set();
+  scene.tokens.forEach(function (t) { used.add(String(t.base.name == null ? '' : t.base.name)); });
+  scene.shapes.forEach(function (s) { used.add(String(s.name == null ? '' : s.name)); });
+  return used;
+}
+function nextCopyName(sourceName, used) {
+  const base = copyNameBase(sourceName);
+  let n = 1;
+  while (used.has(base + ' 副本' + n)) n++;
+  const name = base + ' 副本' + n;
+  used.add(name);
+  return name;
+}
+
 // ---------- 工程 ----------
 Actions.renameProject = function (name) {
   const p = App.project();
@@ -300,8 +325,9 @@ Actions.duplicateShape = function (id) {
   const scene = App.scene(), i = scene.shapes.findIndex(function (x) { return x.id === id; });
   if (i < 0) return;
   const copy = U.clone(scene.shapes[i]), g = scene.grid;
+  const usedNames = sceneCopyNames(scene);
   copy.id = U.uid('sh');
-  copy.name = copy.name + ' 副本';
+  copy.name = nextCopyName(copy.name, usedNames);
   if (copy.snap !== 'off') { copy.x += g.size; copy.y += g.size; } else { copy.x += g.size / 4; copy.y += g.size / 4; }
   copy.z = maxZ(scene.shapes, function (s) { return s.z; }) + 1;
   History.tx('创建副本').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, copy).commit();
@@ -581,9 +607,10 @@ Actions.duplicateToken = function (id) {
   const scene = App.scene(), i = scene.tokens.findIndex(function (x) { return x.id === id; });
   if (i < 0) return;
   const copy = U.clone(scene.tokens[i]);   // 深拷贝：复制品是独立记录
+  const usedNames = sceneCopyNames(scene);
   stripPendingDamage(copy);   // 副本不带待结算的首条与队列
   copy.id = U.uid('tk');
-  copy.base.name = copy.base.name + ' 副本';
+  copy.base.name = nextCopyName(copy.base.name, usedNames);
   const g = scene.grid;
   if (copy.base.snap !== 'off') {
     const q = Grid.snapPoint(g, copy.base.x + g.size, copy.base.y + g.size, copy.base.snap, copy.base.sizeCells * g.size / 2);
