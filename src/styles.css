@@ -245,6 +245,8 @@ table.data tr.selected td { background: #26344f; }
 table.data tr:hover td { background: #202737; }
 table.data tr.selected:hover td { background: #2a3a59; }
 table.data td input { padding: 3px 5px; }
+/* 先攻到回避的数值通常不超过四位：输入框只占四位数字加内边距的宽度，剩余列宽留给状态 / 备注。 */
+table.data td input.table-four-digits { width: calc(4ch + 14px); max-width: 100%; }
 /* 数据表的数字列很窄：隐藏浏览器自带的上下小箭头，给数值留出空间（右侧面板的输入框不受影响） */
 table.data td input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 table.data td input[type="number"]::-webkit-inner-spin-button,

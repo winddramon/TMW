@@ -161,7 +161,7 @@ let browser = null;
       ui: { resistOpen: A.state.ui.tableResistOpen, manaOpen: A.state.ui.tableManaOpen }
     };
   });
-  check(boot.version === '1.3.3' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
+  check(boot.version === '1.3.4' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
     && boot.tools[7].text === '伤害' && boot.damageDef.label === '伤害' && boot.damageDef.cursor === 'crosshair',
     '“伤害”是排在“命中”之后的独立工具，提供伤害判定，光标为 crosshair：' + boot.tools.map(t => t.text).join('、'));
   const topbarStable = await ev(() => {
@@ -276,10 +276,46 @@ let browser = null;
     return { heads: Array.from(body.querySelectorAll('thead th')).map(t => t.textContent), resInputs: body.querySelectorAll('input[data-field^="res"]').length,
       btn: b && b.textContent, expanded: b && b.getAttribute('aria-expanded'), right: Array.from(document.querySelectorAll('#right .field-label')).map(x => x.textContent).filter(x => /抗性$/.test(x)) };
   });
-  check(folded.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作' && folded.resInputs === 0 && folded.btn.includes('展开抗性列') && folded.expanded === 'false',
+  check(folded.heads.join('|') === '#|名称|先攻|HP|MHP|盾|装|回避|状态/备注|排序|操作' && folded.resInputs === 0 && folded.btn.includes('展开抗性列') && folded.expanded === 'false',
     '默认折叠时不渲染九项本体抗性的表头和输入框，也不占列宽：护盾 / 装甲余额两列始终显示，共 11 列');
   check(folded.right.length === 9 && folded.right.join('、') === '物理抗性、法术抗性、火焰抗性、寒冷抗性、雷电抗性、光耀抗性、暗蚀抗性、酸抗性、毒抗性',
     '右侧面板仍列出九项抗性的完整名称输入框');
+  const compact = await ev(() => {
+    const A = __tmw, table = document.querySelector('#bottom-body table.data');
+    const ths = Array.from(table.querySelectorAll('thead th'));
+    const byField = id => ths.find(t => t.dataset.field === id);
+    const width = id => +byField(id).getBoundingClientRect().width.toFixed(2);
+    const numeric = ['initiative', 'hpCurrent', 'hpMax', 'shieldCurrent', 'armorCurrent', 'evasion'];
+    const inputs = Array.from(table.querySelectorAll('tbody tr:first-child input.table-four-digits'));
+    const sample = inputs[0], cs = getComputedStyle(sample);
+    const span = document.createElement('span');
+    span.style.cssText = 'position:absolute;visibility:hidden;font:' + cs.font + ';letter-spacing:' + cs.letterSpacing;
+    span.textContent = '0000';
+    document.body.appendChild(span);
+    const fourCh = +span.getBoundingClientRect().width.toFixed(2);
+    span.remove();
+    return {
+      numeric: numeric,
+      header: byField('initiative').textContent, headerTitle: byField('initiative').title,
+      rightLabel: Array.from(document.querySelectorAll('#right .field-label')).some(x => x.textContent === '先攻值'),
+      inputIds: inputs.map(i => i.dataset.field),
+      sizes: inputs.map(i => i.size), hasMaxlength: inputs.some(i => i.hasAttribute('maxlength')),
+      inputWidths: inputs.map(i => +i.getBoundingClientRect().width.toFixed(2)), fourCh: fourCh,
+      numericWidths: numeric.map(width), statusWidth: width('status'), nameWidth: width('name'),
+      declared: numeric.map(id => A.Schema.FIELD_MAP[id].tableWidth), statusDeclared: A.Schema.FIELD_MAP.status.tableWidth,
+      configured: A.UI.TABLE_FOUR_DIGIT_FIELDS.slice()
+    };
+  });
+  check(compact.header === '先攻' && compact.headerTitle === '先攻值' && compact.rightLabel,
+    '数据表把“先攻值”表头显示为“先攻”，悬浮仍可看到完整名称，右侧面板仍叫“先攻值”');
+  check(compact.configured.join('|') === 'initiative|hpCurrent|hpMax|shieldCurrent|armorCurrent|mpCurrent|mpMax|spCurrent|spMax|evasion'
+    && compact.inputIds.join('|') === compact.numeric.join('|') && compact.sizes.every(s => s === 4) && !compact.hasMaxlength
+    && compact.inputWidths.every(w => Math.abs(w - (compact.fourCh + 14)) <= 1),
+    '先攻到回避的十个数值字段按四位数字宽度显示（默认可见六个，size=4、不限制实际输入位数）：实测四位宽 ' + compact.fourCh + 'px，输入框 ' + compact.inputWidths.join(' / ') + 'px');
+  const savedDeclared = 32.3 - compact.declared.reduce((sum, w) => sum + parseFloat(w), 0);
+  check(compact.declared.every(w => w === '4.7%') && compact.statusDeclared === '14.5%' && Math.abs(savedDeclared - 4.1) < 1e-9
+    && compact.numericWidths.every(w => w < 54) && compact.statusWidth > compact.nameWidth + 25,
+    '数值列的列宽同步收窄（' + compact.numericWidths.join(' / ') + 'px），省下的 ' + savedDeclared.toFixed(1) + '% 全部给“状态/备注”列（' + compact.statusWidth + 'px，较宽于名称列）');
   const resGridLayout = await ev(() => {
     const grid = document.querySelector('#right .data-res-grid');
     if (!grid) return null;
@@ -315,7 +351,7 @@ let browser = null;
       bounds: Array.from(table.querySelectorAll('tbody tr:first-child input')).every(i => { const r = i.getBoundingClientRect(), td = i.closest('td').getBoundingClientRect(); return r.left >= td.left - 1 && r.right <= td.right + 1; }) };
   });
   check(unfolded.expanded === 'true' && unfolded.btn.includes('收起抗性列') && unfolded.state && !unfolded.mana
-    && unfolded.heads.map(x => x.text).join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|甲|法|火|冰|雷|光|暗|酸|毒|状态/备注|排序|操作' && unfolded.resInputs === unfolded.rows * 9,
+    && unfolded.heads.map(x => x.text).join('|') === '#|名称|先攻|HP|MHP|盾|装|回避|甲|法|火|冰|雷|光|暗|酸|毒|状态/备注|排序|操作' && unfolded.resInputs === unfolded.rows * 9,
     '展开抗性后，九项窄列按甲、法、火、冰、雷、光、暗、酸、毒插在回避后，每行 9 个可编辑本体抗性输入框');
   check(unfolded.heads.filter(h => h.field.startsWith('res')).every(h => h.title.endsWith('抗性')) && unfolded.heads.find(h => h.field === 'resFire').title === '火焰抗性',
     '表头缩写悬浮显示完整抗性名称');
@@ -347,7 +383,7 @@ let browser = null;
       scroll: body.scrollWidth, client: body.clientWidth, opsFit: Array.from(table.querySelectorAll('td.ops')).every(td => td.scrollWidth <= td.clientWidth + 1),
       bounds: Array.from(table.querySelectorAll('tbody tr:first-child input')).every(i => { const r = i.getBoundingClientRect(), td = i.closest('td').getBoundingClientRect(); return r.left >= td.left - 1 && r.right <= td.right + 1; }) };
   });
-  check(allCols.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|甲|法|火|冰|雷|光|暗|酸|毒|状态/备注|排序|操作' && allCols.heads.length === 24,
+  check(allCols.heads.join('|') === '#|名称|先攻|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|甲|法|火|冰|雷|光|暗|酸|毒|状态/备注|排序|操作' && allCols.heads.length === 24,
     '法力 / 精神四列与九项抗性可同时展开，共 24 列且各自保持原定顺序');
   check(allCols.scroll <= allCols.client + 1 && allCols.opsFit && allCols.bounds,
     '1440×900 下 22 列全部可见且无横向滚动，数字输入框和操作按钮不溢出');

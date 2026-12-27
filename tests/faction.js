@@ -126,7 +126,7 @@ let browser = null;
       fields: S.FIELDS.map(f => f.id).join('|')
     };
   });
-  check(boot.version === '1.3.3' && boot.schemaVersion === 2, '应用版本 1.3.3；阵营是向后兼容的新增数据，工程数据版本仍为 2');
+  check(boot.version === '1.3.4' && boot.schemaVersion === 2, '应用版本 1.3.4；阵营是向后兼容的新增数据，工程数据版本仍为 2');
   check(boot.defaultId === 'fac_none' && boot.nameMax === 20
     && boot.builtins.join('|') === 'fac_none:无:square:#7f8c8d|fac_ally:盟友:circle:#3498db|fac_enemy:敌人:cut:#e74c3c|fac_third:第三方:cut:#f1c40f',
     '内置四个阵营：无（方形灰边）、盟友（圆形蓝边）、敌人（切角方形红边）、第三方（切角方形黄边）');
@@ -155,7 +155,7 @@ let browser = null;
   }));
   check(panel.options === 'fac_none:无|fac_ally:盟友|fac_enemy:敌人|fac_third:第三方' && panel.value === 'fac_none' && panel.hint.includes('改阵营会重设外形和边缘颜色'),
     '右侧面板新增“阵营”下拉框，列出四个内置阵营，并说明改阵营会重设外形和边缘颜色');
-  check(panel.tableInputs === 0 && panel.heads === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作',
+  check(panel.tableInputs === 0 && panel.heads === '#|名称|先攻|HP|MHP|盾|装|回避|状态/备注|排序|操作',
     '阵营不显示在棋子数据表里，表头仍是 11 列');
 
   await page.setInputFiles('#file-token', path.join(ASSETS, 'token.png'));

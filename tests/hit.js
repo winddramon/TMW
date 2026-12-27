@@ -98,7 +98,7 @@ let browser = null;
       fresh: S.newToken({}), hitDef: { label: A.Tools.defs.hit.label, cursor: A.Tools.defs.hit.cursor }
     };
   });
-  check(boot.version === '1.3.3' && boot.button.includes('1.3.3') && boot.button.includes('更新履历'), '版本号更新为 1.3.3，顶栏版本按钮同步显示');
+  check(boot.version === '1.3.4' && boot.button.includes('1.3.4') && boot.button.includes('更新履历'), '版本号更新为 1.3.4，顶栏版本按钮同步显示');
   check(boot.tools.map(t => t.text).join('|') === '选择|移动|形状|地形|迷雾|指示|命中|伤害' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage' && boot.hitDef.label === '命中' && boot.hitDef.cursor === 'crosshair',
     '“命中”仍紧接在“指示”子菜单入口之后，“伤害”排在命中之后：' + boot.tools.map(t => t.text).join('、'));
   check(boot.fields.join('|') === 'name|initiative|hpCurrent|hpMax|shieldCurrent|armorCurrent|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status'
@@ -138,12 +138,12 @@ let browser = null;
     });
     return { heads: heads, cells: A.UI.tableFields().map(f => f.id), scroll: body.scrollWidth, client: body.clientWidth, bounds: bounds };
   });
-  check(tableLayout.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作' && tableLayout.cells.includes('evasion'),
+  check(tableLayout.heads.join('|') === '#|名称|先攻|HP|MHP|盾|装|回避|状态/备注|排序|操作' && tableLayout.cells.includes('evasion'),
     '默认折叠时回避列始终可见，护盾 / 装甲余额紧随 MHP：' + tableLayout.heads.join('、'));
   await page.locator('#btn-toggle-mana').click();
   await frames();
   const expandedHeads = await page.locator('#bottom-body thead th').allTextContents();
-  check(expandedHeads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|状态/备注|排序|操作',
+  check(expandedHeads.join('|') === '#|名称|先攻|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|状态/备注|排序|操作',
     '展开 MP / SP 四列后，回避仍排在 MSP 之后、状态/备注之前：' + expandedHeads.join('、'));
   const expandedLayout = await ev(() => {
     const body = document.getElementById('bottom-body'), ops = Array.from(body.querySelectorAll('td.ops'));

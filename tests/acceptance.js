@@ -265,7 +265,7 @@ let browser = null;
   check(st.tokens.length === 3, '添加了 3 枚纯色棋子');
   check((await page.locator('#bottom-body tbody tr').count()) === 3, '数据表同步出现 3 行');
   const tableHeads = await page.locator('#bottom-body thead th').allTextContents();
-  check(tableHeads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作', '数据表默认折叠 MP / MMP / SP / MSP 四列，其余列（HP / MHP 缩写、护盾 / 装甲余额、回避）与排序、操作列照常显示：' + tableHeads.join('、'));
+  check(tableHeads.join('|') === '#|名称|先攻|HP|MHP|盾|装|回避|状态/备注|排序|操作', '数据表默认折叠 MP / MMP / SP / MSP 四列，其余列（HP / MHP 缩写、护盾 / 装甲余额、回避）与排序、操作列照常显示：' + tableHeads.join('、'));
   check((await page.locator('#bottom-body thead th[data-field="mpCurrent"], #bottom-body thead th[data-field="mpMax"], #bottom-body thead th[data-field="spCurrent"], #bottom-body thead th[data-field="spMax"]').count()) === 0,
     '默认折叠时数据表不渲染 MP、MMP、SP、MSP 四列（需要时手动展开）');
   check((await ev(() => __tmw.Schema.FIELDS.some(f => f.id === 'initiativeOrder'))) === false, '“先攻顺序”不再登记为可编辑字段');
@@ -1902,7 +1902,7 @@ let browser = null;
   // ---------------------------------------------------------------
   step('附加', '清空先攻值、表头提示删除与排序/操作分列');
   const round3Heads = await page.locator('#bottom-body thead th').allTextContents();
-  check(round3Heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作', '默认折叠法力 / 精神四列时，数据表列含护盾 / 装甲余额，其余字段、回避、排序、操作保持原顺序：' + round3Heads.join('、'));
+  check(round3Heads.join('|') === '#|名称|先攻|HP|MHP|盾|装|回避|状态/备注|排序|操作', '默认折叠法力 / 精神四列时，数据表列含护盾 / 装甲余额，其余字段、回避、排序、操作保持原顺序：' + round3Heads.join('、'));
   const round3HeadText = await page.locator('#bottom-head').innerText();
   check(!round3HeadText.includes('点击行可在地图上选中棋子') && !round3HeadText.includes('手动调整'), '数据表第一行不再显示“点击可在地图上选择棋子……”等说明文案');
   const round3HeadButtons = await page.locator('#bottom-head button').allTextContents();
@@ -1995,7 +1995,7 @@ let browser = null;
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.3.3' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(expectedVersion === '1.3.4' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));
@@ -2008,18 +2008,23 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.3.3') && historyText.includes('DOCX') && historyText.includes('旧版 .doc') && historyText.includes('另存为 .docx')
-    && historyText.includes('版本 1.3.2') && historyText.includes('攻击倍率') && historyText.includes('防御倍率') && historyText.includes('抗性前') && historyText.includes('抗性后') && historyText.includes('向下取整') && historyText.includes('向上') && historyText.includes('两位小数')
-    && historyText.includes('版本 1.3.1') && historyText.includes('发起者') && historyText.includes('不指定') && historyText.includes('发起命中') && historyText.includes('发起伤害') && historyText.includes('多选右键') && historyText.includes('两行') && historyText.includes('目标阵营')
-    && historyText.includes('版本 1.3.0') && historyText.includes('队列') && historyText.includes('处理明细') && historyText.includes('两行') && historyText.includes('副本')
-    && historyText.includes('版本 1.2.6') && historyText.includes('批量锁定') && historyText.includes('填充透明度') && historyText.includes('边框透明度') && historyText.includes('版本 1.2.5') && historyText.includes('阵营') && historyText.includes('阵营设置') && historyText.includes('反转') && historyText.includes('版本 1.2.4') && historyText.includes('鼠标中键') && historyText.includes('平移地图视角') && historyText.includes('版本 1.2.3') && historyText.includes('忽视抗性') && historyText.includes('一行三个') && historyText.includes('版本 1.2.2') && historyText.includes('护盾') && historyText.includes('装甲') && historyText.includes('版本 1.2.1') && historyText.includes('子菜单') && historyText.includes('黑色描边') && historyText.includes('版本 1.2.0') && historyText.includes('命中') && historyText.includes('HIT! / MISS') && historyText.includes('回避') && historyText.includes('“伤害”工具') && historyText.includes('ZERO') && historyText.includes('“抗性”组') && historyText.includes('全抗') && historyText.includes('版本 1.1.4') && historyText.includes('共享卡库') && historyText.includes('角色卡库') && historyText.includes('版本 1.1.3') && historyText.includes('拖动') && historyText.includes('默认折叠') && historyText.includes('素材库弹窗') && historyText.includes('缩略图') && historyText.includes('立体') && historyText.includes('整场截图') && historyText.includes('最大 HP / MP / SP') && historyText.includes('只解析以属性标签开头的行')
-    && expectedChangelog.length < 3600 && expectedChangelog.indexOf('【本次') < 0,
-    '内置更新履历是精简的版本摘要（' + expectedChangelog.length + ' 字符），按版本列出主要功能和关键修复，包含 1.3.3 的 DOCX 角色卡读取与旧版 DOC 另存提示，1.3.2 的双阶段倍率、取整与临时参数，1.3.1 的发起者、右键发起命中 / 发起伤害与多选菜单边界、命中工具条两行，1.3.0 的伤害队列、处理明细与工具条两行、副本 / 粘贴不带待结算伤害，1.2.6 的批量锁定 / 解锁与棋子透明度，1.2.5 的阵营、阵营设置与目标过滤器，1.2.4 的快捷键窗格鼠标中键说明，1.2.3 的忽视抗性与右侧三列抗性，1.2.2 的护盾与装甲，1.2.1 的指示子菜单与去除棋子黑边，以及 1.2.0 的命中、伤害判定、抗性、回避与数值表达式说明');
+  check(historyText.includes('版本 1.3.4') && historyText.includes('“先攻值”表头改为“先攻”') && historyText.includes('“状态/备注”')
+    && historyText.includes('版本 1.3.3') && historyText.includes('现在角色卡支持读取.docx文件') && historyText.includes('TXT / MD 读取保持不变'),
+    '更新履历包含 1.3.4 的数据表调整，以及 1.3.3 精简为一句的 DOCX 支持说明');
+  const briefTerms = [
+    ['1.3.2', '倍率'], ['1.3.1', '发起者'], ['1.3.0', '队列'], ['1.2.6', '透明度'], ['1.2.5', '阵营'],
+    ['1.2.4', '鼠标中键'], ['1.2.3', '忽视抗性'], ['1.2.2', '护盾'], ['1.2.1', '子菜单'], ['1.2.0', '命中'],
+    ['1.1.4', '共享卡库'], ['1.1.3', '折叠'], ['1.1.2', '血条'], ['1.1.1', '距离图'], ['1.1（', '框选'], ['1.0', '撤销重做']
+  ];
+  check(briefTerms.every(function (x) { return historyText.includes('版本 ' + x[0]) && historyText.includes(x[1]); }),
+    '每条版本仍保留至少一个主题关键词：' + briefTerms.map(function (x) { return x[0] + ' ' + x[1]; }).join(' / '));
+  check(expectedChangelog.length < 1900 && !/(?:×0\.5|×10|最多 10 条|0%～100%|50%|75%|最多两位小数)/.test(historyText),
+    '更新履历精简为定性摘要（' + expectedChangelog.length + ' 字符），不再列出倍率、条数、百分比等细节数值');
   const history114 = historyText.slice(historyText.indexOf('版本 1.1.4'), historyText.indexOf('版本 1.1.3'));
   check(history114.length > 0 && history114.length < 260 && history114.includes('共享卡库') && history114.includes('角色卡库'), '1.1.4 的更新履历保持简略（' + history114.trim().length + ' 字符），只写共享卡库与角色卡库弹窗的要点');
   const history112 = historyText.slice(historyText.indexOf('版本 1.1.2'), historyText.indexOf('版本 1.1.1'));
   check(history112.length > 0 && history112.length < 300 && history112.includes('血条') && history112.includes('缩写') && !history112.includes('字母基线') && !history112.includes('R×16%'),
-    '1.1.2 的更新履历简化成一条摘要（' + history112.trim().length + ' 字符），只保留文字内移、血条和显隐阈值的要点');
+    '1.1.2 的更新履历简化成一条摘要（' + history112.trim().length + ' 字符），只保留文字、血条与缩写显隐的要点');
   await page.keyboard.press('Escape');
   await frames();
   check((await page.locator('#modal-root .modal').count()) === 0, 'Esc 关闭更新履历弹窗');
@@ -2052,7 +2057,7 @@ let browser = null;
       btn: b ? b.textContent : '', expanded: b ? b.getAttribute('aria-expanded') : '', rows: body.querySelectorAll('tbody tr[data-id]').length
     };
   });
-  check(manaFolded.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作' && manaFolded.manaLabels.every(x => x === 0) && manaFolded.inputs === 0,
+  check(manaFolded.heads.join('|') === '#|名称|先攻|HP|MHP|盾|装|回避|状态/备注|排序|操作' && manaFolded.manaLabels.every(x => x === 0) && manaFolded.inputs === 0,
     '数据表平时折叠 MP / MMP / SP / MSP 四列：默认显示其余 11 列（含护盾 / 装甲余额与始终可见的回避），四列的表头和输入框都不渲染，也不占列宽');
   check(manaFolded.btn.includes('展开 MP / SP 列') && manaFolded.expanded === 'false' && manaFolded.rows === 5,
     '数据表第一行提供“展开 MP / SP 列”按钮（aria-expanded=false），5 行棋子仍照常显示');
@@ -2062,10 +2067,10 @@ let browser = null;
     const b = document.getElementById('btn-toggle-mana'), body = document.getElementById('bottom-body');
     return { text: b.textContent, expanded: b.getAttribute('aria-expanded'), heads: Array.from(body.querySelectorAll('thead th')).map(t => t.textContent), rows: body.querySelectorAll('tbody tr[data-id]').length };
   });
-  check(manaToggleOpen.expanded === 'true' && manaToggleOpen.text.includes('收起 MP / SP 列') && manaToggleOpen.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|状态/备注|排序|操作' && manaToggleOpen.rows === 5,
+  check(manaToggleOpen.expanded === 'true' && manaToggleOpen.text.includes('收起 MP / SP 列') && manaToggleOpen.heads.join('|') === '#|名称|先攻|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|状态/备注|排序|操作' && manaToggleOpen.rows === 5,
     '点击“展开 MP / SP 列”后按原顺序显示 MP、MMP、SP、MSP 四列，按钮切换为“收起 MP / SP 列”：' + manaToggleOpen.heads.join('、'));
   const manaHeads = await page.locator('#bottom-body thead th').evaluateAll(ths => ths.map(t => ({ text: t.textContent, title: t.getAttribute('title') })));
-  check(manaHeads.map(h => h.text).join('|') === '#|名称|先攻值|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|状态/备注|排序|操作',
+  check(manaHeads.map(h => h.text).join('|') === '#|名称|先攻|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|状态/备注|排序|操作',
     '数据表在生命值后依次新增 MP、MMP、SP、MSP 四列，原有列的输入顺序不变：' + manaHeads.map(h => h.text).join('、'));
   check(manaHeads.find(h => h.text === 'HP').title === '当前生命值' && manaHeads.find(h => h.text === 'MHP').title === '最大生命值'
     && manaHeads.find(h => h.text === 'MP').title === '当前法力值' && manaHeads.find(h => h.text === 'MMP').title === '最大法力值'
@@ -2477,7 +2482,7 @@ let browser = null;
   await page.locator('#btn-toggle-mana').click();
   await frames();
   const foldClosed = await foldState();
-  check(foldClosed.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作' && foldClosed.manaLabels.every(x => !x) && foldClosed.manaInputs === 0 && foldClosed.btn.includes('展开 MP / SP 列') && foldClosed.expanded === 'false',
+  check(foldClosed.heads.join('|') === '#|名称|先攻|HP|MHP|盾|装|回避|状态/备注|排序|操作' && foldClosed.manaLabels.every(x => !x) && foldClosed.manaInputs === 0 && foldClosed.btn.includes('展开 MP / SP 列') && foldClosed.expanded === 'false',
     '再点一次按钮把 MP / MMP / SP / MSP 四列重新折叠：四列表头和输入框都从数据表移除，其余 11 列照常显示');
   check(JSON.stringify(foldClosed.data) === JSON.stringify(foldBefore.data) && foldClosed.history === foldBefore.history && foldClosed.selected === foldBefore.selected,
     '折叠只影响数据表显示，不改法力 / 精神值数据、选中行，也不新增撤销历史');
@@ -2485,7 +2490,7 @@ let browser = null;
   await frames();
   const foldOpen = await foldState();
   const foldManaInput = await row(scrollIds[0]).locator('input[data-field="mpCurrent"]').inputValue();
-  check(foldOpen.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|状态/备注|排序|操作' && foldOpen.manaInputs === foldOpen.rows * 4 && foldOpen.btn.includes('收起 MP / SP 列') && foldOpen.expanded === 'true'
+  check(foldOpen.heads.join('|') === '#|名称|先攻|HP|MHP|盾|装|MP|MMP|SP|MSP|回避|状态/备注|排序|操作' && foldOpen.manaInputs === foldOpen.rows * 4 && foldOpen.btn.includes('收起 MP / SP 列') && foldOpen.expanded === 'true'
     && foldManaInput === '2' && JSON.stringify(foldOpen.data) === JSON.stringify(foldBefore.data) && foldOpen.history === foldBefore.history,
     '重新展开后四列回到原位置、每行恢复四个输入框，折叠前已有的 MP 2 仍显示在输入框里（数据没有丢失）');
 

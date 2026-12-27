@@ -1806,6 +1806,9 @@ UI.TABLE_RESIST_WIDTHS = {
   name: '7.6%', initiative: '3.8%', hpCurrent: '3.8%', hpMax: '3.8%', shieldCurrent: '3.6%', armorCurrent: '3.6%',
   mpCurrent: '3.6%', mpMax: '3.6%', spCurrent: '3.6%', spMax: '3.6%', evasion: '3.8%', status: '6.2%'
 };
+// 先攻到回避的数值输入框按四位数字显示；抗性列与扩展字段不套用这个宽度。
+UI.TABLE_FOUR_DIGIT_FIELDS = ['initiative', 'hpCurrent', 'hpMax', 'shieldCurrent', 'armorCurrent',
+  'mpCurrent', 'mpMax', 'spCurrent', 'spMax', 'evasion'];
 // 数据表上沿的拖动条：支持鼠标 / 触控拖动、方向键微调（↑ ↓），双击或 Home 恢复默认高度
 UI.initTableResizer = function () {
   const res = $('bottom-resizer'), bottom = $('bottom');
@@ -1907,6 +1910,10 @@ function renderTableRow(t, i, selected) {
     const input = f.type === 'number'
       ? h('input', {type:'number', step: f.integer ? '1' : 'any', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label})
       : h('input', {type:'text', value: v === null || v === undefined ? '' : v, 'data-field': f.id, 'aria-label': f.label});
+    if (UI.TABLE_FOUR_DIGIT_FIELDS.indexOf(f.id) >= 0) {
+      input.setAttribute('size', '4');
+      input.classList.add('table-four-digits');
+    }
     if (f.poolId) {
       // 护盾 / 装甲余额只在提交时保存：输入中间的清空、删到 0 不会立刻清除抗性；提交为 0 时由动作层清除。
       input.setAttribute('min', '0');

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 条件验收执行器：按 git 改动（或显式 --files）选择要跑的套件。
 //
-//   node tests/run-selective.mjs --all                 全量 1401 项（十个默认套件）
+//   node tests/run-selective.mjs --all                 全量 1406 项（十个默认套件）
 //   node tests/run-selective.mjs --changed             按工作区相对 HEAD 的改动选择套件
 //   node tests/run-selective.mjs --changed --base HEAD~1   按相对某个提交的改动选择
 //   node tests/run-selective.mjs --changed --render    同时生成可选视觉快照（tests/tmp/visual/）
@@ -22,17 +22,17 @@ const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(TESTS_DIR);
 
 const SUITES = {
-  acceptance: { file: 'tests/acceptance.js', label: '验收主流程与附加验收（574 项）' },
+  acceptance: { file: 'tests/acceptance.js', label: '验收主流程与附加验收（576 项）' },
   selection: { file: 'tests/selection.js', label: '框选 / 多选 / 剪贴板 / 锁定 / 快捷键 / 截图裁剪（152 项）' },
   distance: { file: 'tests/distance.js', label: '测距指标与距离图（53 项）' },
   'token-text': { file: 'tests/token-text.js', label: '棋子内移文字 / 血条 / 阈值 / 截图 / 透明度（57 项）' },
   hit: { file: 'tests/hit.js', label: '命中判定 / HIT! · MISS / 回避 / 角色卡最终数值 / 阵营过滤器（101 项）' },
-  damage: { file: 'tests/damage.js', label: '伤害判定 / -N · ZERO / 九项抗性与全抗读取 / 忽视抗性 / 右侧三列抗性 / 阵营过滤器 / 伤害队列与处理明细 / 双阶段倍率（210 项）' },
+  damage: { file: 'tests/damage.js', label: '伤害判定 / -N · ZERO / 九项抗性与全抗读取 / 忽视抗性 / 右侧三列抗性 / 阵营过滤器 / 伤害队列与处理明细 / 双阶段倍率 / 数据表紧凑列宽（213 项）' },
   pools: { file: 'tests/pools.js', label: '护盾 / 装甲余额、附带抗性、聚合减伤、首条冻结与队列逐条结算（121 项）' },
   faction: { file: 'tests/faction.js', label: '阵营 / 阵营设置 / 命中 · 伤害目标过滤器（72 项）' },
   initiator: { file: 'tests/initiator.js', label: '命中 / 伤害发起者、右键发起与命中两行工具条（39 项）' },
   'card-docx': { file: 'tests/card-docx.js', label: '角色卡 DOCX 读取 / 旧版 DOC 另存提示 / 错误分支（22 项）' },
-  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1401 项）' },
+  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1406 项）' },
 };
 const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit', 'damage', 'pools', 'faction', 'initiator', 'card-docx'];
 const ALL = ORDER.slice();
@@ -84,7 +84,7 @@ function usage() {
   return [
     '用法：node tests/run-selective.mjs <--all | --changed> [选项]',
     '',
-    '  --all                 运行十个默认套件（1401 项）',
+    '  --all                 运行十个默认套件（1406 项）',
     '  --changed             按 git 改动选择套件；默认比较工作区与 HEAD（含未跟踪文件）',
     '  --base <ref>          与 --changed 搭配，比较工作区相对 <ref> 的改动',
     '  --files <a,b,...>     不查 git，直接按给定改动文件列表选择（隐含 --changed）',

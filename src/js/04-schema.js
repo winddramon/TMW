@@ -217,18 +217,18 @@ Schema.FIELDS = [
   // tableGroup: 'mana' 的四列在数据表里默认折叠，由第一行的“展开 MP / SP 列”按钮手动展开；
   // 字段本身、右侧面板、角色卡识别、工程存储与导出都不受影响。
   { id: 'name', label: '名称', type: 'text', group: 'base', width: 150, tableWidth: '11.2%' },
-  { id: 'initiative', label: '先攻值', type: 'number', group: 'data', width: 80, tableWidth: '5.5%' },
-  { id: 'hpCurrent', label: '当前生命值', short: 'HP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%' },
-  { id: 'hpMax', label: '最大生命值', short: 'MHP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%' },
+  { id: 'initiative', label: '先攻值', short: '先攻', type: 'number', group: 'data', width: 80, tableWidth: '4.7%' },
+  { id: 'hpCurrent', label: '当前生命值', short: 'HP', type: 'number', group: 'data', width: 88, tableWidth: '4.7%' },
+  { id: 'hpMax', label: '最大生命值', short: 'MHP', type: 'number', group: 'data', width: 88, tableWidth: '4.7%' },
   // 护盾 / 装甲默认始终可见：只显示当前余额，没有最大值。附带抗性在右侧面板的独立区域设置。
-  { id: 'shieldCurrent', label: '护盾值', short: '盾', type: 'number', group: 'data', width: 76, tableWidth: '5%', integer: true, defaultValue: 0, poolId: 'shield' },
-  { id: 'armorCurrent', label: '装甲值', short: '装', type: 'number', group: 'data', width: 76, tableWidth: '5%', integer: true, defaultValue: 0, poolId: 'armor' },
-  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', tableGroup: 'mana' },
-  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', tableGroup: 'mana' },
-  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', tableGroup: 'mana' },
-  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', tableGroup: 'mana' },
+  { id: 'shieldCurrent', label: '护盾值', short: '盾', type: 'number', group: 'data', width: 76, tableWidth: '4.7%', integer: true, defaultValue: 0, poolId: 'shield' },
+  { id: 'armorCurrent', label: '装甲值', short: '装', type: 'number', group: 'data', width: 76, tableWidth: '4.7%', integer: true, defaultValue: 0, poolId: 'armor' },
+  { id: 'mpCurrent', label: '当前法力值', short: 'MP', type: 'number', group: 'data', width: 88, tableWidth: '4.7%', tableGroup: 'mana' },
+  { id: 'mpMax', label: '最大法力值', short: 'MMP', type: 'number', group: 'data', width: 88, tableWidth: '4.7%', tableGroup: 'mana' },
+  { id: 'spCurrent', label: '当前精神值', short: 'SP', type: 'number', group: 'data', width: 88, tableWidth: '4.7%', tableGroup: 'mana' },
+  { id: 'spMax', label: '最大精神值', short: 'MSP', type: 'number', group: 'data', width: 88, tableWidth: '4.7%', tableGroup: 'mana' },
   // 回避是每枚棋子当前使用的值：绑定 / 重设角色卡时读取，之后可单独手动覆盖。integer 表示只保存整数。
-  { id: 'evasion', label: '回避', type: 'number', group: 'data', width: 88, tableWidth: '5.6%', integer: true },
+  { id: 'evasion', label: '回避', type: 'number', group: 'data', width: 88, tableWidth: '4.7%', integer: true },
   // 抗性组默认在数据表里折叠，由第一行“展开抗性列”按钮手动展开；右侧面板、存储和导出始终包含。
   // defaultValue: 0 表示空白 / 缺失都归一化为无修正，负整数按原值保存（弱点）。
   { id: 'resPhysical', label: '物理抗性', short: '甲', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
@@ -240,7 +240,7 @@ Schema.FIELDS = [
   { id: 'resNecrotic', label: '暗蚀抗性', short: '暗', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
   { id: 'resAcid', label: '酸抗性', short: '酸', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
   { id: 'resPoison', label: '毒抗性', short: '毒', type: 'number', group: 'data', width: 76, tableWidth: '3.4%', integer: true, tableGroup: 'resistance', defaultValue: 0 },
-  { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '10.4%' }
+  { id: 'status', label: '状态/备注', type: 'text', group: 'data', width: 180, tableWidth: '14.5%' }
 ];
 // 先攻顺序（token.data.initiativeOrder）是程序内部的排序结果：由“按先攻值排序”和上下移按钮维护，
 // 依赖它决定表格顺序，但不再作为可编辑字段出现在字段注册表、数据表列和右侧面板里。

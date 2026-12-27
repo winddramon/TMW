@@ -112,8 +112,8 @@ let browser = null;
       effective: S.effectiveResistances(b)
     };
   });
-  check(boot.version === '1.3.3' && boot.button.includes('1.3.3') && boot.schemaVersion === 2,
-    '应用版本更新为 1.3.3；工程数据版本仍为 2');
+  check(boot.version === '1.3.4' && boot.button.includes('1.3.4') && boot.schemaVersion === 2,
+    '应用版本更新为 1.3.4；工程数据版本仍为 2');
   check(JSON.stringify(boot.pools) === JSON.stringify([
     { id: 'shield', label: '护盾', field: 'shieldCurrent', resField: 'shieldResistances' },
     { id: 'armor', label: '装甲', field: 'armorCurrent', resField: 'armorResistances' }
@@ -564,7 +564,7 @@ let browser = null;
     rightText: document.getElementById('right').innerText,
     allResLabels: Array.from(document.querySelectorAll('#right label, #right th')).map(x => x.textContent).filter(t => /全抗/.test(t)).length
   }));
-  check(initialUI.heads.join('|') === '#|名称|先攻值|HP|MHP|盾|装|回避|状态/备注|排序|操作' && initialUI.shield === '0' && initialUI.armor === '0' && initialUI.shieldMin === '0' && initialUI.shieldStep === '1',
+  check(initialUI.heads.join('|') === '#|名称|先攻|HP|MHP|盾|装|回避|状态/备注|排序|操作' && initialUI.shield === '0' && initialUI.armor === '0' && initialUI.shieldMin === '0' && initialUI.shieldStep === '1',
     '默认数据表在 MHP 后显示“盾”“装”余额列，初值为 0，只接受非负整数步进，没有最大值或“/”分母');
   check(initialUI.poolRes === 0 && initialUI.balance.join('/') === '0/0' && initialUI.rightText.includes('护盾未获得或已耗尽，附带抗性为空') && initialUI.rightText.includes('装甲未获得或已耗尽，附带抗性为空') && initialUI.allResLabels === 0,
     '右侧有护盾值、装甲值入口；空池不显示旧的抗性输入，只说明重新设置；没有“全抗”标签或控件');
