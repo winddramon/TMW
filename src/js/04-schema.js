@@ -419,6 +419,56 @@ Schema.factionUseCount = function (p, factionId) {
   return Schema.factionUsage(p, factionId).reduce(function (n, u) { return n + u.count; }, 0);
 };
 
+// ---------- 回合 / 轮次追踪（战斗进度） ----------
+// 战斗进度存在场景级 scene.combat 里：随工程保存、导出、导入，但不进入撤销历史，也不改动任何棋子数据。
+// 轮（round）：第 1 轮、第 2 轮……所有参战棋子按先攻顺序各走完一次回合算一轮；
+// 突袭轮（surprise）：开战前给某个阵营额外加的一轮，不占用轮次编号，按添加先后排列，每个阵营最多一次；
+// 回合（turn）：某枚棋子的回合，分 turn-start / turn-process / turn-end 三个阶段；
+// 每一轮（突袭轮同样）以 round-start 提示开始、以 round-end 提示结束。
+// rounds 是每一轮的标记栈：最后一项是当前轮的 acted（本轮已经行动过的棋子 id）和
+// entered（本轮已经进入过回合的棋子 id），前面各项是前几轮的快照，只在用“上一位”跨轮回退时弹回，
+// 让回退后看到的标记和轮次保持一致。
+Schema.COMBAT_STEPS = ['round-start', 'turn-start', 'turn-process', 'turn-end', 'round-end'];
+Schema.COMBAT_TURN_STEPS = ['turn-start', 'turn-process', 'turn-end'];
+Schema.COMBAT_ROUND_MAX = 9999;   // 轮次编号上限
+Schema.COMBAT_LIST_MAX = 5000;    // acted / entered / surprise 列表的长度上限（防御异常数据）
+Schema.COMBAT_ROUNDS_MAX = 50;    // 标记栈最多保留多少轮（供“上一位”跨轮回退）
+Schema.newCombat = function () {
+  return { active: false, round: 0, surpriseIndex: -1, step: 'idle', tokenId: null,
+    rounds: [{ acted: [], entered: [] }], surprise: [] };
+};
+// 归一化战斗进度：结构损坏或未开始时回到初始值；突袭轮只保留工程阵营表里存在的阵营 id；
+// 进行中但轮次 / 阶段 / 突袭轮下标不自洽时修正为可继续的状态。
+Schema.normalizeCombat = function (raw, p) {
+  const out = Schema.newCombat();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const idList = function (v, keep) {
+    const seen = new Set(), list = [];
+    if (Array.isArray(v)) v.forEach(function (id) {
+      if (typeof id !== 'string' || !id || seen.has(id) || list.length >= Schema.COMBAT_LIST_MAX) return;
+      if (keep && !keep(id)) return;
+      seen.add(id); list.push(id);
+    });
+    return list;
+  };
+  out.surprise = idList(raw.surprise, function (id) { return !!Schema.factionOf(p, id); });
+  const rounds = [];
+  if (Array.isArray(raw.rounds)) raw.rounds.forEach(function (r) {
+    if (rounds.length >= Schema.COMBAT_ROUNDS_MAX) return;
+    rounds.push({ acted: idList(r && r.acted), entered: idList(r && r.entered) });
+  });
+  out.rounds = rounds.length ? rounds : [{ acted: [], entered: [] }];
+  out.active = raw.active === true;
+  if (!out.active) return out;   // 未开始：其余字段保持初始值
+  out.step = Schema.COMBAT_STEPS.indexOf(raw.step) >= 0 ? raw.step : 'round-start';
+  out.round = U.int(raw.round, 0, Schema.COMBAT_ROUND_MAX, 0);
+  const si = Number.isInteger(raw.surpriseIndex) ? raw.surpriseIndex : -1;
+  out.surpriseIndex = si >= 0 && si < out.surprise.length ? si : -1;
+  if (out.surpriseIndex < 0 && out.round < 1) out.round = 1;
+  if (Schema.COMBAT_TURN_STEPS.indexOf(out.step) >= 0 && typeof raw.tokenId === 'string' && raw.tokenId) out.tokenId = raw.tokenId;
+  return out;
+};
+
 // ---------- 角色卡 ----------
 // 角色卡是纯文本，统一存在工程级卡库 project.cards 里；棋子只保存 cardId 引用和各自的绑定时间，
 // 复制 / 粘贴 / 复制场景只复制引用，共享同一张卡（修改其一需要显式编辑共享卡或给该棋子更换新卡）。
@@ -790,6 +840,7 @@ Schema.newScene = function (name) {
   return {
     id: U.uid('sc'), name: name || '新场景', background: '#20242e', map: null,
     grid: Grid.create(), size: Schema.defaultSize(), shapes: [], tokens: [], fog: Fog.create(),
+    combat: Schema.newCombat(),
     view: { shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, ext: {}
   };
 };
@@ -997,6 +1048,7 @@ Schema.normalize = function (p, report) {
   });
   p.scenes.forEach(function (s) {
     s.ext = s.ext || {};
+    s.combat = Schema.normalizeCombat(s.combat, p);   // 战斗进度：旧工程没有这个字段，补成未开始
     s.view = Object.assign({ shapes: true, tokens: true, fog: true, labels: true, bars: true, terrain: true }, s.view || {});
     delete s.view.barNumberPos;   // 1.1.2 起血条数字固定在棋子内、血条上方，旧的“上方 / 下方”位置字段不再使用
     s.grid = Grid.normalize(s.grid);

@@ -589,7 +589,8 @@ let browser = null;
     const A = __tmw, q = A.Render.toScreen(mx, my), d = A.Render.dpr;
     return Array.from(A.Render.ctx.getImageData(Math.round(q.x * d), Math.round(q.y * d), 1, 1).data);
   }, [mx, my]);
-  const before = await ev(() => ({ hist: JSON.stringify({ u: __tmw.History.undoStack.length, r: __tmw.History.redoStack.length }), proj: JSON.stringify(__tmw.Schema.serialize(__tmw.project())) }));
+  // 自动保存只刷新 project.updatedAt，它不属于悬浮 / 改范围写入的内容，比较前去掉（与 distance / initiator 套件一致）
+  const before = await ev(() => ({ hist: JSON.stringify({ u: __tmw.History.undoStack.length, r: __tmw.History.redoStack.length }), proj: JSON.stringify(Object.assign(__tmw.Schema.serialize(__tmw.project()), { updatedAt: '' })) }));
   const prepPixel = await canvasPixel(pointer.mx, pointer.my), prepCursor = await ev(() => __tmw.Tools.state.cursor);
   const prepDbg = await ev(() => { const A = __tmw, c = A.Render.canvas, r = c.getBoundingClientRect(); return { rw: A.Render.width, rh: A.Render.height, cw: c.width, ch: c.height, rect: [r.x, r.y, r.width, r.height], bg: A.scene().background, grid: A.scene().grid, cam: A.Render.cam, tool: A.Tools.currentId, bottom: document.getElementById('bottom').getBoundingClientRect().height }; });
   check(prepPixel.join(',') === '0,0,0,255' && prepCursor === null,
@@ -605,7 +606,7 @@ let browser = null;
   const inside3 = await canvasPixel(prev3.q.x + 8, prev3.q.y + 8), outer3 = await canvasPixel(prev3.q.x + prev3.q.w - 4, prev3.q.y + prev3.q.h - 4);
   check(prev3.q.cells === 3 && prev3.q.w === 192 && inside3[0] > inside3[1] && outer3[0] > outer3[1],
     '范围改为 3 后悬浮预览立即更新为 3×3 格，范围色块覆盖三圈');
-  const afterPreview = await ev(() => ({ hist: JSON.stringify({ u: __tmw.History.undoStack.length, r: __tmw.History.redoStack.length }), proj: JSON.stringify(__tmw.Schema.serialize(__tmw.project())) }));
+  const afterPreview = await ev(() => ({ hist: JSON.stringify({ u: __tmw.History.undoStack.length, r: __tmw.History.redoStack.length }), proj: JSON.stringify(Object.assign(__tmw.Schema.serialize(__tmw.project()), { updatedAt: '' })) }));
   check(before.proj === afterPreview.proj && before.hist === afterPreview.hist, '悬浮、改变范围只更新临时预览，不修改工程也不进入历史');
   await page.mouse.move(20, 20);
   await frames();

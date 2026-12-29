@@ -374,7 +374,8 @@ let browser = null;
   const basePix = await canvasPixel(pointer1.mx, pointer1.my);
   check(basePix.join(',') === '0,0,0,255' && (await ev(() => __tmw.Tools.state.cursor)) === null, '测试准备：纯黑无网格底图，鼠标不在画布时没有范围预览');
   const histBeforePreview = await historyInfo();
-  const projBeforePreview = await ev(() => JSON.stringify(__tmw.Schema.serialize(__tmw.project())));
+  // 自动保存只刷新 project.updatedAt，它不属于悬浮 / 改范围写入的内容，比较前去掉（与 distance / initiator 套件一致）
+  const projBeforePreview = await ev(() => JSON.stringify(Object.assign(__tmw.Schema.serialize(__tmw.project()), { updatedAt: '' })));
   await moveMap(pointer1.mx, pointer1.my);
   const preview1 = await ev(() => {
     const A = __tmw, ui = A.state.ui, c = A.Tools.state.cursor, q = A.Tools.hitSquare(A.scene(), ui.hitRange, c.mx, c.my);
@@ -398,7 +399,7 @@ let browser = null;
     && p3[0] > p3[1] && oldCorner[0] > oldCorner[1],
     '把范围改为 3 后悬浮预览立即变为以同一格为中心的 3×3 格');
   const histAfterPreview = await historyInfo();
-  const projAfterPreview = await ev(() => JSON.stringify(__tmw.Schema.serialize(__tmw.project())));
+  const projAfterPreview = await ev(() => JSON.stringify(Object.assign(__tmw.Schema.serialize(__tmw.project()), { updatedAt: '' })));
   check(projBeforePreview === projAfterPreview && JSON.stringify(histBeforePreview) === JSON.stringify(histAfterPreview),
     '悬浮、改范围只更新临时预览，不写工程、不进入撤销历史');
   await page.mouse.move(20, 20);   // 移到顶栏，真正离开画布

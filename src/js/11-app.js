@@ -413,6 +413,8 @@ App.ensureValid = function () {
   }) : [];
   App.state.selected = valid;
   App.state.selection = valid.length ? valid[valid.length - 1] : null;
+  // 当前回合角色被删除等情况：把战斗进度顺延到本轮还没进入过的下一位（只修状态，界面随调用方刷新）
+  if (App.actions && App.actions.combatRepair) App.actions.combatRepair();
 };
 
 App.undo = function () {

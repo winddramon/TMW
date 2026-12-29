@@ -169,6 +169,7 @@ Actions.duplicateScene = function (id) {
   // 副本中的棋子与形状使用新的独立 ID
   copy.tokens.forEach(function (t) { t.id = U.uid('tk'); stripPendingDamage(t); });
   copy.shapes.forEach(function (s) { s.id = U.uid('sh'); });
+  copy.combat = Schema.newCombat();   // 副本是一场新的战斗：轮次、回合进度和行动标记不带过去
   History.tx('复制场景').insert(['scenes'], i + 1, copy).commit();
   App.switchScene(copy.id);
 };
@@ -760,6 +761,7 @@ Actions.setTokenFaction = function (id, factionId, flags) {
   if (t.base.borderColor !== faction.borderColor) tx.set(prefix.concat(['base', 'borderColor']), faction.borderColor);
   const changed = tx.commit();
   if (changed) App.changed(flags);
+  if (changed) Actions.combatRepair();   // 突袭轮里当前回合角色被改到别的阵营时，顺延到本轮还没进入过的同阵营棋子
   return { ok: true, changed: changed, faction: faction };
 };
 // 新增阵营：外观固定与“无”相同（方形、灰边）；名称不能为空、不能太长、不能重名。
@@ -1288,6 +1290,225 @@ Actions.clearInitiatives = function () {
   App.changed();
   if (!changed) { UI.toast('当前场景的棋子本来就没有先攻值'); return false; }
   UI.toast('已清空 ' + n + ' 枚棋子的先攻值（可撤销）', 'ok');
+  return true;
+};
+
+// ---------- 回合 / 轮次追踪 ----------
+// 战斗进度在 scene.combat（见 Schema.newCombat）：随场景保存、导出、导入，但不进入撤销历史，也不改任何棋子数据。
+// 顺序以数据表当前行顺序（Actions.sortedTokens）为准；明确死亡（App.isDead）的棋子自动跳过；
+// 突袭轮只有该阵营的棋子参战。选区与当前回合角色互不影响：这里从不调用 App.select。
+function combatOf(scene) {
+  if (!scene.combat) scene.combat = Schema.newCombat();
+  return scene.combat;
+}
+function combatMarks(c) { return c.rounds[c.rounds.length - 1]; }   // 当前轮的标记
+function combatFactionOf(c) { return c.surpriseIndex >= 0 ? c.surprise[c.surpriseIndex] : null; }
+// 本轮的完整顺序（含死亡棋子）；突袭轮只取该阵营
+Actions.combatOrder = function (scene, factionId) {
+  const p = App.project();
+  return Actions.sortedTokens(scene).filter(function (t) { return !factionId || Schema.tokenFactionId(p, t) === factionId; });
+};
+// 本轮参战棋子：顺序里排除明确死亡的棋子
+Actions.combatParticipants = function (scene, factionId) {
+  return Actions.combatOrder(scene, factionId).filter(function (t) { return !App.isDead(t); });
+};
+// 从 tokenId 之后（tokenId 为空时从最前面）起找第一枚参战棋子；skipped 是途中被跳过的死亡棋子
+function combatNextAfter(order, tokenId) {
+  const skipped = [];
+  for (let i = (tokenId ? order.findIndex(function (t) { return t.id === tokenId; }) : -1) + 1; i < order.length; i++) {
+    if (!App.isDead(order[i])) return { next: order[i], skipped: skipped };
+    skipped.push(order[i]);
+  }
+  return { next: null, skipped: skipped };
+}
+function combatEnter(c, token, step) {
+  c.tokenId = token.id; c.step = step;
+  const entered = combatMarks(c).entered;
+  if (entered.indexOf(token.id) < 0) entered.push(token.id);
+}
+// 把持久状态对齐到视图：视图可能已经把“消失的当前回合角色”顺延成别的棋子或轮结束
+function combatSync(c, v) {
+  c.step = v.step; c.tokenId = v.tokenId; c.round = v.round; c.surpriseIndex = v.surpriseIndex;
+  if (v.tokenId && combatMarks(c).entered.indexOf(v.tokenId) < 0) combatMarks(c).entered.push(v.tokenId);
+}
+function combatCommit() {
+  App.markDirty();   // 进度随场景自动保存
+  UI.renderTable();  // 控制条、行标记，以及当前回合行的滚动
+}
+function combatToastSkipped(skipped) {
+  if (!skipped.length) return;
+  UI.toast('已自动跳过 ' + skipped.length + ' 枚死亡棋子：' + skipped.map(function (t) { return t.base.name; }).join('、'));
+}
+// 当前进度的不改动视图：active / step / round / surpriseIndex / surprise / acted / entered / factionId /
+// token（当前回合角色）/ tokenId / reentered（本轮已行动过却又进入）/ shifted（当前回合角色已不在本轮，已顺延）
+Actions.combatView = function (scene) {
+  const c = combatOf(scene), marks = combatMarks(c);
+  const v = { active: c.active, step: c.step, round: c.round, surpriseIndex: c.surpriseIndex, surprise: c.surprise.slice(),
+    acted: marks.acted.slice(), entered: marks.entered.slice(), factionId: null, token: null, tokenId: c.tokenId, reentered: false, shifted: false };
+  if (!v.active) return v;
+  v.factionId = combatFactionOf(c);
+  if (Schema.COMBAT_TURN_STEPS.indexOf(v.step) >= 0) {
+    const order = Actions.combatOrder(scene, v.factionId);
+    let t = v.tokenId ? order.find(function (x) { return x.id === v.tokenId; }) : null;
+    if (!t) {
+      // 当前回合角色已不在本轮顺序里（被删除、改了阵营等）：顺延到本轮还没进入过的第一枚参战棋子，没有则视为轮结束
+      const entered = new Set(v.entered);
+      t = order.find(function (x) { return !App.isDead(x) && !entered.has(x.id); }) || null;
+      v.shifted = true;
+      v.step = t ? 'turn-start' : 'round-end';
+    }
+    v.token = t; v.tokenId = t ? t.id : null;
+    v.reentered = !!t && v.acted.indexOf(t.id) >= 0;
+  } else v.tokenId = null;
+  return v;
+};
+// 轮次显示名：常规轮是“第N轮”，突袭轮是“突袭轮·阵营名”
+Actions.combatRoundLabel = function (v) {
+  if (!v.active) return '未开始';
+  if (v.surpriseIndex >= 0) {
+    const f = Schema.factionOf(App.project(), v.factionId);
+    return '突袭轮·' + (f ? f.name : '未知阵营');
+  }
+  return '第' + v.round + '轮';
+};
+// 本轮还没有行动过的参战棋子（死亡棋子不参战，不计入）
+Actions.combatPending = function (scene, v) {
+  v = v || Actions.combatView(scene);
+  if (!v.active) return [];
+  const acted = new Set(v.acted);
+  return Actions.combatParticipants(scene, v.factionId).filter(function (t) { return !acted.has(t.id); });
+};
+// “下一阶段”：回合开始 → 回合过程 → 回合结束 →（完成回合，记本轮已行动）下一枚棋子的回合开始；
+// 轮开始提示 → 本轮第一位；轮结束提示 → 清空本轮标记并进入下一轮的轮开始提示。
+Actions.combatAdvance = function () {
+  const scene = App.scene();
+  if (!scene) return null;
+  const c = combatOf(scene), v = Actions.combatView(scene);
+  if (!v.active) return null;
+  combatSync(c, v);
+  const marks = combatMarks(c);
+  if (v.step === 'round-start' || v.step === 'turn-end') {
+    const done = v.step === 'turn-end' ? v.tokenId : null;
+    if (done && marks.acted.indexOf(done) < 0) marks.acted.push(done);
+    const r = combatNextAfter(Actions.combatOrder(scene, v.factionId), done);
+    if (r.next) combatEnter(c, r.next, 'turn-start'); else { c.step = 'round-end'; c.tokenId = null; }
+    combatToastSkipped(r.skipped);
+  } else if (v.step === 'turn-start') c.step = 'turn-process';
+  else if (v.step === 'turn-process') c.step = 'turn-end';
+  else if (v.step === 'round-end') {
+    c.rounds.push({ acted: [], entered: [] });   // 新一轮：标记清零，上一轮的标记留在栈里供“上一位”跨轮回退
+    if (c.rounds.length > Schema.COMBAT_ROUNDS_MAX) c.rounds.shift();
+    if (v.surpriseIndex >= 0) {
+      if (v.surpriseIndex + 1 < c.surprise.length) c.surpriseIndex = v.surpriseIndex + 1;
+      else { c.surpriseIndex = -1; c.round = 1; }
+    } else c.round = Math.min(Schema.COMBAT_ROUND_MAX, v.round + 1);
+    c.step = 'round-start'; c.tokenId = null;
+  }
+  combatCommit();
+  return Actions.combatView(scene);
+};
+// “跳过回合”：不完成当前回合，直接进入下一枚棋子的回合开始阶段；不记“本轮已行动”。
+Actions.combatSkip = function () {
+  const scene = App.scene();
+  if (!scene) return null;
+  const c = combatOf(scene), v = Actions.combatView(scene);
+  if (!v.active || Schema.COMBAT_TURN_STEPS.indexOf(v.step) < 0) return null;
+  combatSync(c, v);
+  const r = combatNextAfter(Actions.combatOrder(scene, v.factionId), v.tokenId);
+  if (r.next) combatEnter(c, r.next, 'turn-start'); else { c.step = 'round-end'; c.tokenId = null; }
+  combatToastSkipped(r.skipped);
+  combatCommit();
+  return Actions.combatView(scene);
+};
+function combatRoundDesc(c) {
+  return c.surpriseIndex >= 0 ? { surprise: true, index: c.surpriseIndex, round: c.round } : { surprise: false, index: -1, round: c.round };
+}
+function combatPrevRound(c, desc) {
+  if (desc.surprise) return desc.index > 0 ? { surprise: true, index: desc.index - 1, round: desc.round } : null;
+  if (desc.round > 1) return { surprise: false, index: -1, round: desc.round - 1 };
+  return c.surprise.length ? { surprise: true, index: c.surprise.length - 1, round: desc.round } : null;
+}
+// “上一位”：本轮里当前角色之前最近的参战棋子；本轮没有就跨回上一轮的最后一位。返回 { token, desc, cross } 或 null
+Actions.combatPrevious = function (scene) {
+  const c = combatOf(scene), v = Actions.combatView(scene);
+  if (!v.active) return null;
+  let desc = combatRoundDesc(c), order = Actions.combatOrder(scene, desc.surprise ? c.surprise[desc.index] : null);
+  // 回合阶段从当前角色往前找；轮结束提示回到本轮最后一位；轮开始提示没有“本轮的前一位”，直接跨回上一轮
+  let pos = v.tokenId ? order.findIndex(function (t) { return t.id === v.tokenId; }) : (v.step === 'round-start' ? 0 : order.length);
+  for (let cross = false; ; cross = true) {
+    for (let i = pos - 1; i >= 0; i--) if (!App.isDead(order[i])) return { token: order[i], desc: desc, cross: cross };
+    desc = combatPrevRound(c, desc);
+    if (!desc) return null;
+    order = Actions.combatOrder(scene, desc.surprise ? c.surprise[desc.index] : null);
+    pos = order.length;
+  }
+};
+// “上一位”：回到上一枚棋子的回合开始阶段；跨轮时弹回上一轮的标记快照。不写撤销历史。
+Actions.combatBack = function () {
+  const scene = App.scene();
+  if (!scene) return null;
+  const c = combatOf(scene), v = Actions.combatView(scene);
+  const prev = v.active ? Actions.combatPrevious(scene) : null;
+  if (!prev) return null;
+  combatSync(c, v);
+  if (prev.cross && c.rounds.length > 1) c.rounds.pop();
+  c.surpriseIndex = prev.desc.surprise ? prev.desc.index : -1;
+  c.round = prev.desc.round;
+  combatEnter(c, prev.token, 'turn-start');
+  combatCommit();
+  return Actions.combatView(scene);
+};
+// 当前回合角色已不在本轮顺序里（被删除、改了阵营等）时，把持久状态对齐到视图：顺延后的棋子或轮结束。
+// 只修状态、不改界面；调用方随后都会刷新界面（App.ensureValid 在删除 / 撤销 / 打开工程之后调用）。
+Actions.combatRepair = function () {
+  const scene = App.scene();
+  if (!scene) return false;
+  const c = combatOf(scene), v = Actions.combatView(scene);
+  if (!v.shifted) return false;
+  combatSync(c, v);
+  App.markDirty();
+  return true;
+};
+// 开始战斗：先进行已添加的突袭轮（按添加先后），再进入第1轮；没有可行动的棋子时拒绝开始。
+Actions.combatStart = function () {
+  const scene = App.scene();
+  if (!scene) return { ok: false, reason: 'no-scene' };
+  const c = combatOf(scene);
+  if (c.active) return { ok: false, reason: 'active' };
+  if (!Actions.combatParticipants(scene, null).length) return { ok: false, reason: 'no-tokens' };
+  c.active = true; c.step = 'round-start'; c.tokenId = null; c.rounds = [{ acted: [], entered: [] }];
+  if (c.surprise.length) { c.surpriseIndex = 0; c.round = 0; } else { c.surpriseIndex = -1; c.round = 1; }
+  combatCommit();
+  return { ok: true };
+};
+// 结束战斗：轮次、回合进度、行动标记和突袭轮全部回到未开始。
+Actions.combatEnd = function () {
+  const scene = App.scene();
+  if (!scene || !scene.combat || !scene.combat.active) return false;
+  scene.combat = Schema.newCombat();
+  combatCommit();
+  return true;
+};
+// 突袭轮只能在开战前增减：每个阵营最多一次，按添加先后进行；该阵营在当前场景要有可行动的棋子。
+Actions.combatAddSurprise = function (factionId) {
+  const scene = App.scene(), p = App.project();
+  if (!scene || !p) return { ok: false, reason: 'no-scene' };
+  const c = combatOf(scene), faction = Schema.factionOf(p, factionId);
+  if (c.active) return { ok: false, reason: 'active' };
+  if (!faction) return { ok: false, reason: 'invalid-faction' };
+  if (c.surprise.indexOf(faction.id) >= 0) return { ok: false, reason: 'duplicate', faction: faction };
+  if (!Actions.combatParticipants(scene, faction.id).length) return { ok: false, reason: 'no-tokens', faction: faction };
+  c.surprise.push(faction.id);
+  combatCommit();
+  return { ok: true, faction: faction };
+};
+Actions.combatRemoveSurprise = function (factionId) {
+  const scene = App.scene();
+  if (!scene) return false;
+  const c = combatOf(scene), i = c.surprise.indexOf(factionId);
+  if (c.active || i < 0) return false;
+  c.surprise.splice(i, 1);
+  combatCommit();
   return true;
 };
 

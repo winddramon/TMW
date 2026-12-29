@@ -1735,12 +1735,13 @@ UI.tableMaxHeight = function () {
   return Math.max(UI.TABLE_MIN_HEIGHT, Math.floor(stageH - UI.TABLE_MIN_CANVAS_HEIGHT));
 };
 UI.tableMinHeight = function () {
-  const bottom = $('bottom'), head = $('bottom-head');
+  const bottom = $('bottom'), head = $('bottom-head'), bar = $('turn-bar');
   let min = UI.TABLE_MIN_HEIGHT;
-  // 表头按钮在窄窗口会换行：无论如何都给表头和至少一行数据留出空间
+  // 表头按钮在窄窗口会换行：无论如何都给回合控制条、表头和至少一行数据留出空间
   if (head && head.offsetHeight) {
     const resizerH = bottom && bottom.classList.contains('expanded') ? 8 : 0;
-    min = Math.max(min, Math.ceil(head.offsetHeight + resizerH + 62));
+    const barH = bar ? bar.offsetHeight : 0;
+    min = Math.max(min, Math.ceil(barH + head.offsetHeight + resizerH + 62));
   }
   return min;
 };
@@ -1848,14 +1849,120 @@ UI.initTableResizer = function () {
     else UI.setTableHeight((App.state.ui.tableHeight || UI.TABLE_DEFAULT_HEIGHT) + (ev.key === 'ArrowUp' ? UI.TABLE_KEY_STEP : -UI.TABLE_KEY_STEP));
   });
 };
+// ---------- 回合 / 轮次控制条 ----------
+// 数据表顶端的一行：未开始时配置突袭轮并开始战斗；进行中显示当前轮次、回合角色、阶段与占位提示，并提供推进按钮。
+// 提示文字是固定占位符：不做判定、不掷骰、不改任何数值；轮首尾只提示“有这么一个阶段”，由 DM 自行判断后点“继续”。
+// 选区与当前回合角色互不影响：这里不调用 App.select，点行或点画布也不会改变回合。
+UI.TURN_PHASE_LABELS = { 'turn-start': '回合开始阶段', 'turn-process': '回合过程阶段', 'turn-end': '回合结束阶段' };
+UI.TURN_PHASE_PROMPT = '请进行本阶段判定';
+UI.TURN_ROUND_PROMPT = '请确认是否有专门判定';
+UI._turnRevealKey = null;   // 上一次滚动到的回合角色（场景 + 轮次 + 棋子），用于只在回合角色变化时滚动
+UI.turnTokenInfo = function (t) {
+  const d = t.data || {}, num = function (x) { return U.isNum(x) ? U.fmt(x) : '–'; };
+  const parts = ['HP ' + num(d.hpCurrent) + '/' + num(d.hpMax)];
+  const status = String(d.status || '').trim();
+  if (status) parts.push(status);
+  return parts.join(' · ');
+};
+// 轮结束提示里“本轮未行动”的文字：没有可行动的棋子 / 全都行动过 / 列出名字
+UI.turnPendingText = function (scene, v) {
+  if (!Actions.combatParticipants(scene, v.factionId).length) return '本轮没有可行动的棋子';
+  const pending = Actions.combatPending(scene, v);
+  if (!pending.length) return '本轮所有角色都已行动';
+  return '本轮未行动：' + pending.map(function (t) { return t.base.name; }).join('、');
+};
+UI.renderTurnBar = function (scene, v) {
+  const bar = $('turn-bar');
+  if (!bar) return;
+  v = v || (scene ? Actions.combatView(scene) : null);
+  if (!scene || !v) { bar.replaceChildren(); bar.setAttribute('data-step', 'idle'); bar.classList.remove('active'); return; }
+  bar.setAttribute('data-step', v.step);
+  bar.classList.toggle('active', v.active);
+  const p = App.project(), kids = [];
+  if (!v.active) {
+    const factions = Schema.factionList(p);
+    const cur = factions.some(function (f) { return f.id === UI._turnSurpriseFaction; }) ? UI._turnSurpriseFaction : (factions[0] ? factions[0].id : '');
+    const sel = h('select', {id:'turn-surprise-faction', 'aria-label':'突袭轮阵营', onchange: function (ev) { UI._turnSurpriseFaction = ev.target.value; }},
+      factions.map(function (f) { return h('option', {value: f.id, selected: f.id === cur}, f.name); }));
+    kids.push(h('span', {class:'turn-round'}, '回合追踪：未开始'));
+    kids.push(h('label', {class:'field turn-surprise'}, h('span', {class:'field-label'}, '突袭轮'), sel));
+    kids.push(btn('添加', function () { UI.combatAddSurprise(); }, {id:'btn-turn-surprise-add', cls:'small', disabled: !factions.length,
+      title:'给所选阵营加一次突袭轮：开战前可加，每个阵营最多一次，按添加先后进行'}));
+    kids.push(h('span', {class:'turn-chips'}, v.surprise.length ? v.surprise.map(function (fid) {
+      const f = Schema.factionOf(p, fid), name = f ? f.name : '未知阵营';
+      return h('span', {class:'turn-chip'}, '突袭轮·' + name,
+        h('button', {type:'button', title:'移除这次突袭轮', 'aria-label':'移除突袭轮·' + name, onclick: function () { UI.combatRemoveSurprise(fid); }}, '×'));
+    }) : h('span', {class:'muted'}, '未添加突袭轮')));
+    kids.push(h('span', {class:'turn-actions'},
+      btn('开始战斗', function () { UI.combatStart(); }, {id:'btn-turn-start', cls:'small primary', disabled: !Actions.combatParticipants(scene, null).length,
+        title:'按数据表当前顺序开始：先进行已添加的突袭轮，再进入第1轮'})));
+  } else {
+    const label = Actions.combatRoundLabel(v);
+    const turnStep = Schema.COMBAT_TURN_STEPS.indexOf(v.step) >= 0;
+    if (turnStep) {
+      const info = UI.turnTokenInfo(v.token);
+      kids.push(h('span', {class:'turn-round'}, label));
+      kids.push(h('span', {class:'turn-token', title: v.token.base.name + '：' + info}, v.token.base.name, h('small', null, info)));
+      kids.push(h('span', {class:'turn-phase'}, UI.TURN_PHASE_LABELS[v.step] + '：'));
+      kids.push(h('span', {class:'turn-prompt'}, UI.TURN_PHASE_PROMPT));
+      if (v.reentered) kids.push(h('span', {class:'turn-hint', role:'status'}, v.token.base.name + ' 本轮已行动过'));
+    } else {
+      kids.push(h('span', {class:'turn-round'}, label + (v.step === 'round-start' ? '开始' : '结束')));
+      kids.push(h('span', {class:'turn-prompt'}, UI.TURN_ROUND_PROMPT));
+      if (v.step === 'round-end') kids.push(h('span', {class:'turn-pending'}, UI.turnPendingText(scene, v)));
+    }
+    kids.push(h('span', {class:'turn-actions'},
+      btn(turnStep ? '下一阶段' : '继续', function () { UI.combatAdvance(); }, {id:'btn-turn-next', cls:'small primary',
+        title: turnStep ? '推进到下一阶段；在回合结束阶段点击表示完成本回合并进入下一位' : '继续'}),
+      turnStep ? btn('跳过回合', function () { UI.combatSkip(); }, {id:'btn-turn-skip', cls:'small', title:'不完成本回合，直接进入下一位（不会记为已行动）'}) : null,
+      btn('上一位', function () { UI.combatBack(); }, {id:'btn-turn-back', cls:'small', disabled: !Actions.combatPrevious(scene), title:'回到上一枚棋子的回合开始阶段'}),
+      btn('结束战斗', function () { UI.combatEnd(); }, {id:'btn-turn-end', cls:'small', title:'结束战斗并清零轮次、回合进度和行动标记'})));
+  }
+  bar.replaceChildren.apply(bar, kids);
+};
+UI.combatStart = function () {
+  const r = Actions.combatStart();
+  if (!r) return;
+  if (!r.ok) {
+    if (r.reason === 'no-tokens') UI.toast('当前场景没有可行动的棋子，无法开始战斗', 'warn');
+    else if (r.reason === 'active') UI.toast('战斗已经在进行中', 'info');
+    return;
+  }
+  UI.toast('战斗开始：' + Actions.combatRoundLabel(Actions.combatView(App.scene())), 'ok');
+};
+UI.combatAdvance = function () { Actions.combatAdvance(); };
+UI.combatSkip = function () { Actions.combatSkip(); };
+UI.combatBack = function () { if (!Actions.combatBack()) UI.toast('没有上一位可回退', 'info'); };
+UI.combatEnd = async function () {
+  const ok = await UI.confirm('确定结束战斗吗？\n当前的轮次、回合进度和本轮行动标记都会清零。', { title: '结束战斗', okLabel: '结束战斗', danger: true });
+  if (!ok) return;
+  if (Actions.combatEnd()) UI.toast('已结束战斗，轮次与行动标记已清零', 'ok');
+};
+UI.combatAddSurprise = function () {
+  const sel = $('turn-surprise-faction');
+  const r = Actions.combatAddSurprise(sel ? sel.value : '');
+  if (!r) return;
+  if (!r.ok) {
+    if (r.reason === 'invalid-faction') UI.toast('请先选择要加突袭轮的阵营', 'warn');
+    else if (r.reason === 'duplicate') UI.toast('“' + r.faction.name + '”已经有一轮突袭轮了', 'warn');
+    else if (r.reason === 'no-tokens') UI.toast('“' + r.faction.name + '”在当前场景没有可行动的棋子，未添加', 'warn');
+    else if (r.reason === 'active') UI.toast('战斗开始后不能再增减突袭轮', 'warn');
+    return;
+  }
+  UI.toast('已添加突袭轮·' + r.faction.name, 'ok');
+};
+UI.combatRemoveSurprise = function (factionId) { Actions.combatRemoveSurprise(factionId); };
+
 UI.renderTable = function () {
   const bottom = $('bottom'), head = $('bottom-head'), body = $('bottom-body');
   const scene = App.scene();
   const rows = scene ? Actions.sortedTokens(scene) : [];
+  const cv = scene ? Actions.combatView(scene) : null;   // 回合 / 轮次进度（只读视图）
   const expanded = App.state.ui.tableExpanded;
   const manaOpen = !!App.state.ui.tableManaOpen;
   const resistOpen = !!App.state.ui.tableResistOpen;
   bottom.classList.toggle('expanded', expanded);
+  UI.renderTurnBar(scene, cv);
   head.replaceChildren(
     btn(expanded ? '▼ 收起棋子数据表' : '▲ 展开棋子数据表', function () { App.state.ui.tableExpanded = !App.state.ui.tableExpanded; UI.renderTable(); Render.resize(); }, {cls:'small'}),
     h('span', {class:'muted'}, '当前场景 ' + rows.length + ' 枚棋子'),
@@ -1890,12 +1997,29 @@ UI.renderTable = function () {
     }),
     h('th', {class:'sort', style:{width:resistOpen ? '5.6%' : '7%'}}, '排序'),
     h('th', {style:{width:resistOpen ? '10.4%' : '12.2%'}}, '操作')));
-  const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, App.isSelected('token', t.id)); }));
+  const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, App.isSelected('token', t.id), cv); }));
   body.replaceChildren(h('table', {class:'data' + (resistOpen ? ' with-resist' : '')}, thead, tbody));
+  // 回合角色变化时把当前回合行滚动到可见：只在变化时滚，不打断正在编辑的行；选区不受影响
+  if (cv && cv.active && cv.tokenId) {
+    const key = scene.id + '|' + cv.round + '|' + cv.surpriseIndex + '|' + cv.tokenId;
+    if (key !== UI._turnRevealKey) {
+      UI._turnRevealKey = key;
+      const tr = Array.prototype.find.call(body.querySelectorAll('tr[data-id]'), function (el) { return el.getAttribute('data-id') === cv.tokenId; });
+      UI.revealTableRow(tr || null);
+    }
+  } else if (!cv || !cv.active) UI._turnRevealKey = null;
 };
 
-function renderTableRow(t, i, selected) {
-  const tr = h('tr', {'data-id': t.id, class: selected ? 'selected' : ''});
+// 行内行动标记：已死亡显示“—”；突袭轮里其他阵营的棋子不参战、不显示；其余按本轮是否行动过显示“已 / 未”
+function turnMarkOf(t, cv) {
+  if (App.isDead(t)) return { kind: 'dead', text: '—', title: '已死亡，本轮自动跳过' };
+  if (cv.factionId && Schema.tokenFactionId(App.project(), t) !== cv.factionId) return null;
+  return cv.acted.indexOf(t.id) >= 0 ? { kind: 'acted', text: '已', title: '本轮已行动' } : { kind: 'pending', text: '未', title: '本轮未行动' };
+}
+
+function renderTableRow(t, i, selected, cv) {
+  const current = !!(cv && cv.active && cv.tokenId === t.id);
+  const tr = h('tr', {'data-id': t.id, class: [selected ? 'selected' : '', current ? 'current-turn' : ''].filter(Boolean).join(' ')});
   tr.addEventListener('click', function (ev) {
     if (ev.target.closest && ev.target.closest('button')) return;
     App.select('token', t.id, {source:'table'});
@@ -1904,7 +2028,13 @@ function renderTableRow(t, i, selected) {
     const s = App.state.selection;
     if (!s || s.type !== 'token' || s.id !== t.id) App.select('token', t.id, {source:'table'});
   });
-  tr.appendChild(h('td', {class:'idx', title:'点击选中并在地图中定位'}, String(i + 1)));
+  // “#”格：行号 + 回合标记（战斗进行中才出现）。当前回合角色另加“▶”和整行左侧的强调色边，与选中高亮互不借用。
+  const box = h('span', {class:'idx-box'}, current ? h('span', {class:'turn-now', title:'当前回合角色'}, '▶') : null, h('span', {class:'idx-num'}, String(i + 1)));
+  if (cv && cv.active) {
+    const mark = turnMarkOf(t, cv);
+    if (mark) box.appendChild(h('span', {class:'turn-mark ' + mark.kind, title: mark.title}, mark.text));
+  }
+  tr.appendChild(h('td', {class:'idx', title:'点击选中并在地图中定位'}, box));
   UI.tableFields().forEach(function (f) {
     const v = Schema.getField(t, f.id);
     const input = f.type === 'number'

@@ -225,7 +225,7 @@ textarea { resize: vertical; min-height: 46px; }
 #canvas-wrap { position: relative; flex: 1; min-height: 0; background: #0d0f14; overflow: hidden; }
 #map-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
-#bottom { display: flex; flex-direction: column; flex: 0 0 auto; height: 34px; background: var(--panel); border-top: 1px solid var(--border); }
+#bottom { display: flex; flex-direction: column; flex: 0 0 auto; height: auto; background: var(--panel); border-top: 1px solid var(--border); }
 #bottom.expanded { height: 232px; }
 /* 数据表上沿的拖动条：只在展开时出现，拖动改变 #bottom 的内联高度（范围由 UI.clampTableHeight 限制）。 */
 .bottom-resizer { display: none; position: relative; flex: 0 0 8px; cursor: ns-resize; touch-action: none; background: var(--panel-2); }
@@ -236,6 +236,22 @@ textarea { resize: vertical; min-height: 46px; }
 .bottom-resizer:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 body.table-resizing, body.table-resizing * { cursor: ns-resize !important; }
 .bottom-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; min-height: 33px; flex-wrap: wrap; }
+/* 回合 / 轮次控制条：数据表顶端的一行；收起数据表时仍然显示（只隐藏表格主体）。 */
+.turn-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; min-height: 33px; flex-wrap: wrap; background: var(--panel-2); border-bottom: 1px solid var(--border); }
+.turn-bar .turn-round { font-weight: 700; color: #fff; white-space: nowrap; }
+.turn-bar .turn-token { font-weight: 600; color: var(--accent-2); white-space: nowrap; }
+.turn-bar .turn-token small { margin-left: 6px; font-weight: 400; color: var(--muted); }
+.turn-bar .turn-phase { white-space: nowrap; }
+.turn-bar .turn-prompt { color: var(--muted); }
+.turn-bar .turn-pending { color: var(--warn); }
+.turn-bar .turn-hint { padding: 1px 8px; border: 1px solid #6b5a2a; border-radius: 999px; color: var(--warn); font-size: 12px; white-space: nowrap; }
+.turn-bar .turn-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.turn-bar .turn-surprise { display: inline-flex; flex: 0 0 auto; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+.turn-bar .turn-surprise select { width: 120px; }
+.turn-bar .turn-chips { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.turn-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-3); font-size: 12px; white-space: nowrap; }
+.turn-chip button { border: 0; background: none; color: var(--muted); padding: 0 4px; line-height: 1; }
+.turn-chip button:hover { color: #fff; }
 .bottom-body { flex: 1; min-height: 0; overflow: auto; display: none; }
 #bottom.expanded .bottom-body { display: block; }
 table.data { width: 100%; min-width: 680px; border-collapse: collapse; table-layout: fixed; }
@@ -252,6 +268,16 @@ table.data td input[type="number"] { -moz-appearance: textfield; appearance: tex
 table.data td input[type="number"]::-webkit-inner-spin-button,
 table.data td input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 table.data td.idx { text-align: center; color: var(--muted); cursor: pointer; }
+/* 行内回合标记（战斗进行中才出现）：▶ 当前回合角色、已 / 未 本轮是否行动过、— 已死亡自动跳过 */
+.idx-box { display: inline-flex; align-items: center; justify-content: center; gap: 1px; font-size: 12px; white-space: nowrap; }
+.turn-now { color: var(--accent); font-size: 8px; line-height: 1; }
+.turn-mark { display: inline-block; min-width: 12px; padding: 0 1px; border: 1px solid transparent; border-radius: 3px; font-size: 10px; line-height: 13px; text-align: center; }
+.turn-mark.acted { background: #1f6f43; border-color: #2ea043; color: #d2f5df; }
+.turn-mark.pending { border-color: #4d586b; color: var(--muted); }
+.turn-mark.dead { color: #6b7686; }
+table.data.with-resist .turn-now { display: none; }
+table.data.with-resist .turn-mark { min-width: 10px; padding: 0; font-size: 9px; line-height: 12px; }
+table.data tr.current-turn td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 table.data th.sort, table.data td.sort { text-align: center; white-space: nowrap; }
 table.data td.ops { white-space: nowrap; text-align: right; }
 table.data td.ops .icon-btn + .icon-btn { margin-left: 2px; }

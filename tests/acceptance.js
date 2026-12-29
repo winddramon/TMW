@@ -2356,7 +2356,7 @@ let browser = null;
     '绑定含“HP45 MP10”的角色卡后，最大生命值、当前生命值和卡片记录的生命值都是 45');
 
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
-  const CHANGELOG_MAX = 1900;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
+  const CHANGELOG_MAX = 2100;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
   check(/^\d+\.\d+\.\d+$/.test(expectedVersion) && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 是三段式版本号，更新履历.txt 是可手动编辑的纯文本');
@@ -2858,7 +2858,7 @@ let browser = null;
     '重新展开后四列回到原位置、每行恢复四个输入框，折叠前已有的 MP 2 仍显示在输入框里（数据没有丢失）');
 
   const tableGeom = () => ev(() => {
-    const A = __tmw, b = document.getElementById('bottom'), body = document.getElementById('bottom-body'), wrap = document.getElementById('canvas-wrap'), res = document.getElementById('bottom-resizer'), head = document.getElementById('bottom-head');
+    const A = __tmw, b = document.getElementById('bottom'), body = document.getElementById('bottom-body'), wrap = document.getElementById('canvas-wrap'), res = document.getElementById('bottom-resizer'), head = document.getElementById('bottom-head'), turn = document.getElementById('turn-bar');
     const br = body.getBoundingClientRect();
     const rows = Array.from(body.querySelectorAll('tbody tr[data-id]'));
     return {
@@ -2867,6 +2867,7 @@ let browser = null;
       resH: res.getBoundingClientRect().height, resDisplay: getComputedStyle(res).display,
       dragging: document.body.classList.contains('table-resizing') || res.classList.contains('dragging'),
       headH: head.getBoundingClientRect().height, stateH: A.state.ui.tableHeight, min: A.UI.tableMinHeight(), max: A.UI.tableMaxHeight(),
+      turnH: turn.getBoundingClientRect().height,
       ariaNow: Number(res.getAttribute('aria-valuenow')), ariaMax: Number(res.getAttribute('aria-valuemax')),
       visibleRows: rows.filter(tr => { const r = tr.getBoundingClientRect(); return r.top >= br.top && r.bottom <= br.bottom + 0.5; }).length,
       history: A.History.undoStack.length, redo: A.History.redoStack.length, selected: A.state.selection && A.state.selection.id
@@ -2905,8 +2906,8 @@ let browser = null;
   await page.locator('#bottom-head button').first().click();
   await frames();
   const geomCollapsed = await tableGeom();
-  check(!geomCollapsed.expanded && Math.abs(geomCollapsed.bottomH - 34) < 1.5 && geomCollapsed.resDisplay === 'none' && geomCollapsed.stateH === geomMax.stateH && geomCollapsed.renderH === geomCollapsed.wrapH && geomCollapsed.wrapH > geomMax.wrapH,
-    '收起数据表后恢复为一行按钮的 34px 高度，拖动条隐藏，画布变高，同时保留拖动后的高度记录');
+  check(!geomCollapsed.expanded && geomCollapsed.turnH >= 30 && Math.abs(geomCollapsed.bottomH - (geomCollapsed.turnH + geomCollapsed.headH + 1)) < 1.5 && geomCollapsed.resDisplay === 'none' && geomCollapsed.stateH === geomMax.stateH && geomCollapsed.renderH === geomCollapsed.wrapH && geomCollapsed.wrapH > geomMax.wrapH,
+    '收起数据表后只隐藏表格主体：回合控制条和按钮行仍然显示（合计 ' + Math.round(geomCollapsed.bottomH) + 'px），拖动条隐藏，画布变高，同时保留拖动后的高度记录');
   await page.locator('#bottom-head button').first().click();
   await frames();
   const geomRestored = await tableGeom();

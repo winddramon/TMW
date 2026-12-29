@@ -382,13 +382,14 @@ let browser = null;
   await setFilter('terrain', true);
   await dragMap(100, 100, 360, 360);
   let cp0 = await info();
-  const projectBeforeCopy = await ev(() => JSON.stringify(__tmw.Schema.serialize(__tmw.project())));
+  // 自动保存只刷新 project.updatedAt，它不属于复制操作写入的内容，比较前去掉（与 distance / initiator 套件一致）
+  const projectBeforeCopy = await ev(() => JSON.stringify(Object.assign(__tmw.Schema.serialize(__tmw.project()), { updatedAt: '' })));
   await page.keyboard.press('Control+c');
   let cp = await info();
   check(cp.tokens.length === cp0.tokens.length && cp.shapes.length === cp0.shapes.length && cp.undo === cp0.undo && cp.redo === cp0.redo
     && sameSet(cp.selected, cp0.selected), 'Ctrl+C 只保存剪贴板快照，不改对象、不新增历史、不改变选区');
   check(cp.clip.has && cp.clip.count === 4 && cp.clip.pasteCount === 0 && !cp.clip.cutPending, '剪贴板包含棋子、形状、地形各对象，标记为普通复制');
-  check((await ev(() => JSON.stringify(__tmw.Schema.serialize(__tmw.project())))) === projectBeforeCopy, '复制不把剪贴板或临时选区写进工程序列化数据');
+  check((await ev(() => JSON.stringify(Object.assign(__tmw.Schema.serialize(__tmw.project()), { updatedAt: '' })))) === projectBeforeCopy, '复制不把剪贴板或临时选区写进工程序列化数据');
 
   const snapText = await ev(() => JSON.stringify(__tmw.Clipboard.data));
   await page.keyboard.press('Control+v');
