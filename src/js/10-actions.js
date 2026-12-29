@@ -42,16 +42,22 @@ Actions.renameProject = function (name) {
 };
 Actions.newProject = async function () {
   const p = Schema.newProject('未命名工程 ' + (App.state.index.length + 1));
-  await App.openProject(p);
+  const opened = await App.openProject(p);
+  if (!opened) return;
   UI.toast('已新建工程', 'ok');
 };
+let switchSeq = 0;   // 连续快速切换时只让最后一次请求真正打开工程
 Actions.switchProject = async function (id) {
   const cur = App.project();
   if (cur && cur.id === id) return;
+  const seq = ++switchSeq;
   let proj = null;
   try { proj = await App.loadProjectById(id); } catch (err) { UI.toast('无法打开该工程：' + err.message, 'error'); UI.renderLeft(); return; }
   if (!proj) { UI.toast('该工程的数据不存在或已损坏', 'error'); UI.renderLeft(); return; }
-  await App.openProject(proj, { skipSave: true });
+  if (seq !== switchSeq) return;   // 之后又有新的切换请求：这一次不再打开
+  // 目标工程刚从存储读出，不需要再写回去；但当前工程要先落盘（保存失败且有未落盘修改时会确认）
+  const opened = await App.openProject(proj, { saveLoaded: false });
+  if (!opened) UI.renderLeft();   // 用户取消：把左侧“当前工程”下拉框恢复为当前工程
 };
 Actions.deleteProject = async function () {
   const p = App.project();
@@ -59,7 +65,12 @@ Actions.deleteProject = async function () {
   const ok = await UI.confirm('确定删除工程“' + p.name + '”吗？\n删除后无法恢复，建议先使用“导出工程”备份。', { title: '删除工程', okLabel: '删除工程', danger: true });
   if (!ok) return;
   try { await Store.deleteProject(p.id); } catch (err) { UI.toast('删除失败：' + err.message, 'error'); return; }
-  App.state.index = App.state.index.filter(function (e) { return e.id !== p.id; });
+  clearTimeout(App.save.timer);   // 已删除的工程不再自动保存（否则待触发的定时器会把它重新写回存储）
+  App.save.timer = null;
+  // 多标签页：先读回存储里的索引再删掉这一条，别的标签页新建的工程不会被一起写掉
+  const storedIndex = await Store.getMeta('index', null);
+  const baseIndex = Array.isArray(storedIndex) ? storedIndex : App.state.index;
+  App.state.index = baseIndex.filter(function (e) { return e && e.id !== p.id; });
   try { await Store.setMeta('index', App.state.index); } catch (err) { console.warn(err); }
   let next = null;
   if (App.state.index.length) {
@@ -85,37 +96,51 @@ Actions.exportProject = function () {
 };
 // 导入始终作为“新工程”加入列表，任何情况下都不会覆盖或清空当前工程。
 Actions.importProject = async function (file) {
-  let text;
-  try { text = await file.text(); } catch (err) { UI.toast('导入失败：无法读取文件。当前工程未受影响。', 'error'); return; }
-  let data;
-  try { data = JSON.parse(text); } catch (err) { UI.toast('导入失败：文件不是有效的 JSON 格式。当前工程未受影响。', 'error'); return; }
-  if (!data || data.format !== Schema.FORMAT) { UI.toast('导入失败：这不是本应用导出的工程文件。当前工程未受影响。', 'error'); return; }
-  if (!U.isNum(data.version) || data.version < 1) { UI.toast('导入失败：文件缺少有效的数据版本号。当前工程未受影响。', 'error'); return; }
-  if (data.version > Schema.VERSION) { UI.toast('导入失败：文件的数据版本为 ' + data.version + '，高于当前应用支持的版本 ' + Schema.VERSION + '。当前工程未受影响。', 'error'); return; }
-  let project = data.project;
-  try { project = Schema.migrate(project); } catch (err) { UI.toast('导入失败：' + err.message + '。当前工程未受影响。', 'error'); return; }
-  const errs = Schema.validate(project);
-  if (errs.length) {
-    UI.modal({
-      title: '导入失败：工程数据异常',
-      content: h('div', null,
-        h('div', {class:'confirm-text'}, '文件中的数据不符合工程格式，未导入。当前工程未受影响。'),
-        h('ul', {class:'error-list'}, errs.slice(0, 8).map(function (m) { return h('li', null, m); })),
-        errs.length > 8 ? h('div', {class:'muted small-text'}, '……另有 ' + (errs.length - 8) + ' 处问题') : null),
-      actions: [{ label: '知道了', kind: 'primary' }]
-    });
+  let project = null, report = null;
+  // 读文件 → 解析 → 格式 / 版本检查 → 迁移 → 校验 → 解码 → 归一化 → 重复工程 ID 改名：整段统一兜底，
+  // 任何一步抛出异常都给出“导入失败”提示，当前工程不受影响。
+  try {
+    let text;
+    try { text = await file.text(); } catch (err) { UI.toast('导入失败：无法读取文件。当前工程未受影响。', 'error'); return; }
+    let data;
+    try { data = JSON.parse(text); } catch (err) { UI.toast('导入失败：文件不是有效的 JSON 格式。当前工程未受影响。', 'error'); return; }
+    if (!data || data.format !== Schema.FORMAT) { UI.toast('导入失败：这不是本应用导出的工程文件。当前工程未受影响。', 'error'); return; }
+    if (!U.isNum(data.version) || data.version < 1) { UI.toast('导入失败：文件缺少有效的数据版本号。当前工程未受影响。', 'error'); return; }
+    if (data.version > Schema.VERSION) { UI.toast('导入失败：文件的数据版本为 ' + data.version + '，高于当前应用支持的版本 ' + Schema.VERSION + '。当前工程未受影响。', 'error'); return; }
+    project = data.project;
+    try { project = Schema.migrate(project); } catch (err) { UI.toast('导入失败：' + err.message + '。当前工程未受影响。', 'error'); return; }
+    const errs = Schema.validate(project);
+    if (errs.length) {
+      UI.modal({
+        title: '导入失败：工程数据异常',
+        content: h('div', null,
+          h('div', {class:'confirm-text'}, '文件中的数据不符合工程格式，未导入。当前工程未受影响。'),
+          h('ul', {class:'error-list'}, errs.slice(0, 8).map(function (m) { return h('li', null, m); })),
+          errs.length > 8 ? h('div', {class:'muted small-text'}, '……另有 ' + (errs.length - 8) + ' 处问题') : null),
+        actions: [{ label: '知道了', kind: 'primary' }]
+      });
+      return;
+    }
+    // 校验通过后再还原迷雾位图；文件中的迷雾数据损坏时明确提示，不影响当前工程
+    try { project = Schema.deserialize(project); }
+    catch (err) { UI.toast('导入失败：文件中的迷雾数据已损坏。当前工程未受影响。', 'error'); return; }
+    report = { renamedIds: 0, droppedBindings: 0 };
+    Schema.normalize(project, report);
+    if (App.state.index.some(function (e) { return e.id === project.id; })) {
+      project.id = U.uid('proj');
+      project.name = project.name + '（导入）';
+    }
+  } catch (err) {
+    console.error('[import] 失败：', err);
+    UI.toast('导入失败：' + (err && err.message ? err.message : '文件内容异常') + '。当前工程未受影响。', 'error');
     return;
   }
-  // 校验通过后再还原迷雾位图；文件中的迷雾数据损坏时明确提示，不影响当前工程
-  try { project = Schema.deserialize(project); }
-  catch (err) { UI.toast('导入失败：文件中的迷雾数据已损坏。当前工程未受影响。', 'error'); return; }
-  Schema.normalize(project);
-  if (App.state.index.some(function (e) { return e.id === project.id; })) {
-    project.id = U.uid('proj');
-    project.name = project.name + '（导入）';
-  }
-  await App.openProject(project);
-  UI.toast('已导入工程“' + project.name + '”', 'ok');
+  const opened = await App.openProject(project);
+  if (!opened) { UI.toast('已取消导入', 'info'); return; }
+  let msg = '已导入工程“' + project.name + '”';
+  if (report.renamedIds) msg += '（已自动修正 ' + report.renamedIds + ' 个重复 ID）';
+  if (report.droppedBindings) msg += '（已忽略 ' + report.droppedBindings + ' 条无效视觉绑定）';
+  UI.toast(msg, 'ok');
 };
 
 // ---------- 场景 ----------

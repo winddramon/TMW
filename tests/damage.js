@@ -152,7 +152,7 @@ let browser = null;
   const boot = await ev(() => {
     const A = __tmw, S = A.Schema;
     return {
-      version: A.UI.appInfo().version,
+      version: A.UI.appInfo().version, button: document.getElementById('btn-version').innerText,
       tools: Array.from(document.querySelectorAll('#tool-buttons .tool-btn')).map(b => ({ id: b.getAttribute('data-tool') || b.getAttribute('data-menu'), text: b.innerText.trim() })),
       damageDef: { label: A.Tools.defs.damage.label, cursor: A.Tools.defs.damage.cursor },
       types: S.RESISTANCE_TYPES.map(t => ({ id: t.id, label: t.label, short: t.short, field: t.field })),
@@ -161,7 +161,7 @@ let browser = null;
       ui: { resistOpen: A.state.ui.tableResistOpen, manaOpen: A.state.ui.tableManaOpen }
     };
   });
-  check(boot.version === '1.3.5' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
+  check(/^\d+\.\d+\.\d+$/.test(boot.version) && boot.button.includes(boot.version) && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage'
     && boot.tools[7].text === '伤害' && boot.damageDef.label === '伤害' && boot.damageDef.cursor === 'crosshair',
     '“伤害”是排在“命中”之后的独立工具，提供伤害判定，光标为 crosshair：' + boot.tools.map(t => t.text).join('、'));
   const topbarStable = await ev(() => {

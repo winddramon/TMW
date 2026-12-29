@@ -357,7 +357,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.3.5 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.3.6 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -396,7 +396,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".docx,.doc,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.3.5","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.3.6","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.3.6（2026-12-29）\n--------------------------------\n\n· 修复切换工程丢失未保存修改与几何缓存串用，加固工程导入校验。\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -851,6 +851,19 @@ const Schema = App.Schema = {};
 
 Schema.FORMAT = 'tabletop-map-workbench';
 Schema.VERSION = 2;   // v2：角色卡从棋子内嵌改为工程级 cards 卡库 + 棋子 cardId 引用
+
+// 导入 / 恢复时的资源上限：超出即在 Schema.validate 里拒绝（导入和恢复都会报明确原因）。
+// 集中放在这里便于调整；测试里可以临时改小再恢复。只约束文件里带来的数据，
+// 界面上改地图尺寸 / 网格 / 迷雾格尺寸时的运行时尺寸仍不设上限（见交接文档“已知限制”）。
+Schema.LIMITS = {
+  fogCells: 64000000,             // 迷雾 cols × rows 上限（8192 × 8192）；base64 迷雾数据按换算后的字节数同限
+  assetChars: 110 * 1024 * 1024,  // 素材 dataUrl 字符数上限（对应 80 MB 图片上限）
+  templateCells: 1600,            // 自定义模板占格数上限（40 × 40）
+  templateDim: 40,                // 自定义模板 cols / rows 上限
+  cardChars: 1024 * 1024,         // 角色卡原文字符数上限（1 MB）
+  imageDim: 32767,                // 地图与素材的 w / h 上限
+  sceneCells: 100000              // 场景 size.cols / size.rows 上限
+};
 
 // 九种伤害类型与抗性字段：顺序就是数据表抗性组、右侧面板和伤害类型选项的顺序。
 // short 用于窄表头，id 用于伤害判定时取对应抗性，field 是棋子 data 上的稳定字段名。
@@ -1674,9 +1687,11 @@ Schema.newTerrain = function (o) {
 };
 
 // 校验导入或恢复的工程数据；返回问题列表，空数组表示通过。
+// 超出 Schema.LIMITS 的资源（迷雾、素材、模板、角色卡、地图尺寸）在导入和恢复时都会被拒绝。
 Schema.validate = function (p) {
   const errs = [];
   const bad = function (m) { errs.push(m); };
+  const L = Schema.LIMITS;
   if (!p || typeof p !== 'object' || Array.isArray(p)) return ['文件内容不是有效的工程对象'];
   if (typeof p.id !== 'string' || !p.id) bad('缺少工程 ID');
   if (typeof p.name !== 'string') bad('缺少工程名称');
@@ -1684,24 +1699,36 @@ Schema.validate = function (p) {
   if (!p.assets || typeof p.assets !== 'object' || Array.isArray(p.assets)) bad('素材表（assets）格式不正确');
   else Object.keys(p.assets).forEach(function (k) {
     const a = p.assets[k];
-    if (!a || typeof a.dataUrl !== 'string' || a.dataUrl.indexOf('data:image/') !== 0 || !U.isNum(a.w) || !U.isNum(a.h)) bad('素材 ' + k + ' 缺少图片数据或尺寸');
+    if (!a || typeof a.dataUrl !== 'string' || a.dataUrl.indexOf('data:image/') !== 0 || !U.isNum(a.w) || !U.isNum(a.h)) { bad('素材 ' + k + ' 缺少图片数据或尺寸'); return; }
+    if (a.dataUrl.length > L.assetChars) bad('素材 ' + k + ' 的图片数据超过上限（' + L.assetChars + ' 字符）');
+    if (a.w < 0 || a.w > L.imageDim || a.h < 0 || a.h > L.imageDim) bad('素材 ' + k + ' 的尺寸超出上限（' + L.imageDim + ' 像素）');
   });
   if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) bad('角色卡库（cards）格式不正确');
   else Object.keys(p.cards).forEach(function (k) {
     const c = p.cards[k];
     if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) bad('角色卡库第 ' + (k || '?') + ' 项缺少原文');
+    else if (c.text.length > L.cardChars) bad('角色卡库第 ' + (k || '?') + ' 项的原文超过上限（' + L.cardChars + ' 字符）');
   });
   if (!Array.isArray(p.shapeLibrary)) bad('形状库（shapeLibrary）格式不正确');
   else p.shapeLibrary.forEach(function (t, i) {
-    if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || !Array.isArray(t.cells) || t.cells.length % 2 !== 0 || !U.isNum(t.cols) || !U.isNum(t.rows)) bad('形状库第 ' + (i + 1) + ' 项格式不正确');
+    if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || !Array.isArray(t.cells) || t.cells.length % 2 !== 0 || !U.isNum(t.cols) || !U.isNum(t.rows)) { bad('形状库第 ' + (i + 1) + ' 项格式不正确'); return; }
+    if (t.cells.length / 2 > L.templateCells || t.cols > L.templateDim || t.rows > L.templateDim) {
+      bad('形状库第 ' + (i + 1) + ' 项超出上限（最多 ' + L.templateDim + '×' + L.templateDim + '、' + L.templateCells + ' 格）');
+    }
   });
   if (!Array.isArray(p.scenes)) bad('场景列表（scenes）格式不正确');
+  else if (!p.scenes.length) bad('工程至少需要一个场景');
   else p.scenes.forEach(function (s, i) {
     const at = '场景 ' + (i + 1);
     if (!s || typeof s.id !== 'string' || typeof s.name !== 'string') { bad(at + ' 缺少 ID 或名称'); return; }
     if (!s.grid || !Grid.TYPES[s.grid.type] || !Grid.TYPES[s.grid.type].valid(s.grid)) bad(at + ' 的网格设置无效');
     if (s.map !== null && s.map !== undefined) {
       if (typeof s.map !== 'object' || !p.assets || !p.assets[s.map.assetId]) bad(at + ' 引用了不存在的地图图片');
+      else if (s.map.w > L.imageDim || s.map.h > L.imageDim) bad(at + ' 的地图尺寸超出上限（' + L.imageDim + ' 像素）');
+    }
+    if (s.size !== null && s.size !== undefined) {
+      if (typeof s.size !== 'object' || !U.isNum(s.size.cols) || !U.isNum(s.size.rows)) bad(at + ' 的地图尺寸无效');
+      else if (s.size.cols > L.sceneCells || s.size.rows > L.sceneCells) bad(at + ' 的地图尺寸超出上限（' + L.sceneCells + ' 格）');
     }
     if (!Array.isArray(s.shapes) || !Array.isArray(s.tokens)) { bad(at + ' 的形状或棋子列表格式不正确'); return; }
     s.shapes.forEach(function (sh) {
@@ -1716,6 +1743,14 @@ Schema.validate = function (p) {
       else if (t.cardId !== null && t.cardId !== undefined && (typeof t.cardId !== 'string' || !p.cards || !Object.prototype.hasOwnProperty.call(p.cards, t.cardId))) bad(at + ' 中有棋子引用了不存在的角色卡');
     });
     if (!s.fog || typeof s.fog !== 'object') bad(at + ' 的迷雾数据格式不正确');
+    else {
+      const f = s.fog;
+      if (!U.isNum(f.cols) || !U.isNum(f.rows)) bad(at + ' 的迷雾尺寸无效');
+      else if (f.cols * f.rows > L.fogCells) bad(at + ' 的迷雾尺寸过大（' + f.cols + '×' + f.rows + '，上限 ' + L.fogCells + ' 格）');
+      // 迷雾位图：文件里是 base64 字符串（按 3/4 换算成字节数），恢复路径上可能已经是 Uint8Array
+      if (typeof f.cells === 'string' && Math.floor(f.cells.length * 3 / 4) > L.fogCells) bad(at + ' 的迷雾数据过大（上限 ' + L.fogCells + ' 格）');
+      else if (f.cells instanceof Uint8Array && f.cells.length > L.fogCells) bad(at + ' 的迷雾数据过大（上限 ' + L.fogCells + ' 格）');
+    }
   });
   return errs;
 };
@@ -1763,10 +1798,41 @@ Schema.migrate = function (p) {
 };
 
 // 补齐可选字段的默认值（只在结构校验通过后调用）。
-Schema.normalize = function (p) {
+// report 可选，形如 { renamedIds: 0, droppedBindings: 0 }：记录自动修复的数量（导入时用于提示），不传时照常修复。
+Schema.normalize = function (p, report) {
   if (U.isNum(p.version) && p.version < Schema.VERSION) Schema.migrate(p);   // 防御：直接 normalize 旧数据时也先升级
   p.ext = p.ext || {};
-  if (!Array.isArray(p.visualBindings) || !p.visualBindings.length) p.visualBindings = Schema.defaultBindings();
+  // 重复 ID 自动修复：场景、棋子、形状、模板共用一个集合，重复者换新 ID 并计数。
+  // 只改 ID、不改引用：activeSceneId 指向重复的场景 ID 时仍指向第一个（第一个保留原 ID）。
+  const seen = new Set();
+  const uniqueId = function (obj, prefix) {
+    if (!obj || typeof obj.id !== 'string') return;
+    if (seen.has(obj.id)) {
+      let id = U.uid(prefix);
+      while (seen.has(id)) id = U.uid(prefix);
+      obj.id = id;
+      if (report) report.renamedIds++;
+    }
+    seen.add(obj.id);
+  };
+  p.scenes.forEach(function (s) { uniqueId(s, 'sc'); });
+  p.scenes.forEach(function (s) {
+    s.tokens.forEach(function (t) { uniqueId(t, 'tk'); });
+    s.shapes.forEach(function (sh) { uniqueId(sh, 'sh'); });
+  });
+  p.shapeLibrary.forEach(function (t) { uniqueId(t, 'tpl'); });
+  // 视觉绑定：丢弃结构损坏的条目并计数；一条都不剩时回到默认绑定，避免每帧渲染报错。
+  const bindings = Array.isArray(p.visualBindings) ? p.visualBindings : [];
+  const kept = bindings.filter(function (b) {
+    if (!b || typeof b !== 'object' || typeof b.type !== 'string') return false;
+    if (b.type !== 'bar') return true;
+    if (typeof b.source !== 'string' || typeof b.max !== 'string' || typeof b.target !== 'string') return false;
+    if (b.colorStops === undefined) return true;   // 缺省：没有色阶，按默认颜色画
+    if (!Array.isArray(b.colorStops)) return false;
+    return b.colorStops.every(function (st) { return !!st && typeof st === 'object' && U.isNum(st.min) && typeof st.color === 'string'; });
+  });
+  if (report) report.droppedBindings += bindings.length - kept.length;
+  p.visualBindings = kept.length ? kept : Schema.defaultBindings();
   Schema.normalizeFactions(p);   // 阵营表：旧工程没有这张表时补上四个内置阵营
   if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) p.cards = {};
   Object.keys(p.cards).forEach(function (k) {
@@ -3820,7 +3886,7 @@ Render.insideLayout = function (scene, t, r, s, px) {
   }
   // ---- 血条：格子下缘内侧，与格子等宽会首尾相接，所以左右和底部都按 R 的比例内缩 ----
   let bar = null;
-  const bind = (App.project().visualBindings || []).find(function (b) { return b.type === 'bar'; });
+  const bind = (App.project().visualBindings || []).find(function (b) { return !!b && b.type === 'bar'; });
   if (bind && scene.view.bars && t.display[bind.target] !== false) {
     const max = t.data[bind.max];
     if (U.isNum(max) && max > 0) {
@@ -3954,7 +4020,7 @@ function drawTokenBody(scene, t) {
 }
 
 function barColor(bind, ratio) {
-  const stops = (bind.colorStops || []).slice().sort(function (a, b) { return b.min - a.min; });
+  const stops = (Array.isArray(bind.colorStops) ? bind.colorStops : []).slice().sort(function (a, b) { return b.min - a.min; });
   for (const s of stops) if (ratio >= s.min) return s.color;
   return stops.length ? stops[stops.length - 1].color : '#3fb950';
 }
@@ -4108,6 +4174,7 @@ function drawTokenOverlay(scene, t) {
   }
   // 视觉组件：按工程里的视觉绑定列表分发绘制
   App.project().visualBindings.forEach(function (bind) {
+    if (!bind || typeof bind !== 'object') return;
     const fn = Render.bindings[bind.type];
     if (fn && t.display[bind.target] !== false) fn(ctx, scene, t, bind, { r: r, s: s, px: px });
   });
@@ -4968,16 +5035,22 @@ Actions.renameProject = function (name) {
 };
 Actions.newProject = async function () {
   const p = Schema.newProject('未命名工程 ' + (App.state.index.length + 1));
-  await App.openProject(p);
+  const opened = await App.openProject(p);
+  if (!opened) return;
   UI.toast('已新建工程', 'ok');
 };
+let switchSeq = 0;   // 连续快速切换时只让最后一次请求真正打开工程
 Actions.switchProject = async function (id) {
   const cur = App.project();
   if (cur && cur.id === id) return;
+  const seq = ++switchSeq;
   let proj = null;
   try { proj = await App.loadProjectById(id); } catch (err) { UI.toast('无法打开该工程：' + err.message, 'error'); UI.renderLeft(); return; }
   if (!proj) { UI.toast('该工程的数据不存在或已损坏', 'error'); UI.renderLeft(); return; }
-  await App.openProject(proj, { skipSave: true });
+  if (seq !== switchSeq) return;   // 之后又有新的切换请求：这一次不再打开
+  // 目标工程刚从存储读出，不需要再写回去；但当前工程要先落盘（保存失败且有未落盘修改时会确认）
+  const opened = await App.openProject(proj, { saveLoaded: false });
+  if (!opened) UI.renderLeft();   // 用户取消：把左侧“当前工程”下拉框恢复为当前工程
 };
 Actions.deleteProject = async function () {
   const p = App.project();
@@ -4985,7 +5058,12 @@ Actions.deleteProject = async function () {
   const ok = await UI.confirm('确定删除工程“' + p.name + '”吗？\n删除后无法恢复，建议先使用“导出工程”备份。', { title: '删除工程', okLabel: '删除工程', danger: true });
   if (!ok) return;
   try { await Store.deleteProject(p.id); } catch (err) { UI.toast('删除失败：' + err.message, 'error'); return; }
-  App.state.index = App.state.index.filter(function (e) { return e.id !== p.id; });
+  clearTimeout(App.save.timer);   // 已删除的工程不再自动保存（否则待触发的定时器会把它重新写回存储）
+  App.save.timer = null;
+  // 多标签页：先读回存储里的索引再删掉这一条，别的标签页新建的工程不会被一起写掉
+  const storedIndex = await Store.getMeta('index', null);
+  const baseIndex = Array.isArray(storedIndex) ? storedIndex : App.state.index;
+  App.state.index = baseIndex.filter(function (e) { return e && e.id !== p.id; });
   try { await Store.setMeta('index', App.state.index); } catch (err) { console.warn(err); }
   let next = null;
   if (App.state.index.length) {
@@ -5011,37 +5089,51 @@ Actions.exportProject = function () {
 };
 // 导入始终作为“新工程”加入列表，任何情况下都不会覆盖或清空当前工程。
 Actions.importProject = async function (file) {
-  let text;
-  try { text = await file.text(); } catch (err) { UI.toast('导入失败：无法读取文件。当前工程未受影响。', 'error'); return; }
-  let data;
-  try { data = JSON.parse(text); } catch (err) { UI.toast('导入失败：文件不是有效的 JSON 格式。当前工程未受影响。', 'error'); return; }
-  if (!data || data.format !== Schema.FORMAT) { UI.toast('导入失败：这不是本应用导出的工程文件。当前工程未受影响。', 'error'); return; }
-  if (!U.isNum(data.version) || data.version < 1) { UI.toast('导入失败：文件缺少有效的数据版本号。当前工程未受影响。', 'error'); return; }
-  if (data.version > Schema.VERSION) { UI.toast('导入失败：文件的数据版本为 ' + data.version + '，高于当前应用支持的版本 ' + Schema.VERSION + '。当前工程未受影响。', 'error'); return; }
-  let project = data.project;
-  try { project = Schema.migrate(project); } catch (err) { UI.toast('导入失败：' + err.message + '。当前工程未受影响。', 'error'); return; }
-  const errs = Schema.validate(project);
-  if (errs.length) {
-    UI.modal({
-      title: '导入失败：工程数据异常',
-      content: h('div', null,
-        h('div', {class:'confirm-text'}, '文件中的数据不符合工程格式，未导入。当前工程未受影响。'),
-        h('ul', {class:'error-list'}, errs.slice(0, 8).map(function (m) { return h('li', null, m); })),
-        errs.length > 8 ? h('div', {class:'muted small-text'}, '……另有 ' + (errs.length - 8) + ' 处问题') : null),
-      actions: [{ label: '知道了', kind: 'primary' }]
-    });
+  let project = null, report = null;
+  // 读文件 → 解析 → 格式 / 版本检查 → 迁移 → 校验 → 解码 → 归一化 → 重复工程 ID 改名：整段统一兜底，
+  // 任何一步抛出异常都给出“导入失败”提示，当前工程不受影响。
+  try {
+    let text;
+    try { text = await file.text(); } catch (err) { UI.toast('导入失败：无法读取文件。当前工程未受影响。', 'error'); return; }
+    let data;
+    try { data = JSON.parse(text); } catch (err) { UI.toast('导入失败：文件不是有效的 JSON 格式。当前工程未受影响。', 'error'); return; }
+    if (!data || data.format !== Schema.FORMAT) { UI.toast('导入失败：这不是本应用导出的工程文件。当前工程未受影响。', 'error'); return; }
+    if (!U.isNum(data.version) || data.version < 1) { UI.toast('导入失败：文件缺少有效的数据版本号。当前工程未受影响。', 'error'); return; }
+    if (data.version > Schema.VERSION) { UI.toast('导入失败：文件的数据版本为 ' + data.version + '，高于当前应用支持的版本 ' + Schema.VERSION + '。当前工程未受影响。', 'error'); return; }
+    project = data.project;
+    try { project = Schema.migrate(project); } catch (err) { UI.toast('导入失败：' + err.message + '。当前工程未受影响。', 'error'); return; }
+    const errs = Schema.validate(project);
+    if (errs.length) {
+      UI.modal({
+        title: '导入失败：工程数据异常',
+        content: h('div', null,
+          h('div', {class:'confirm-text'}, '文件中的数据不符合工程格式，未导入。当前工程未受影响。'),
+          h('ul', {class:'error-list'}, errs.slice(0, 8).map(function (m) { return h('li', null, m); })),
+          errs.length > 8 ? h('div', {class:'muted small-text'}, '……另有 ' + (errs.length - 8) + ' 处问题') : null),
+        actions: [{ label: '知道了', kind: 'primary' }]
+      });
+      return;
+    }
+    // 校验通过后再还原迷雾位图；文件中的迷雾数据损坏时明确提示，不影响当前工程
+    try { project = Schema.deserialize(project); }
+    catch (err) { UI.toast('导入失败：文件中的迷雾数据已损坏。当前工程未受影响。', 'error'); return; }
+    report = { renamedIds: 0, droppedBindings: 0 };
+    Schema.normalize(project, report);
+    if (App.state.index.some(function (e) { return e.id === project.id; })) {
+      project.id = U.uid('proj');
+      project.name = project.name + '（导入）';
+    }
+  } catch (err) {
+    console.error('[import] 失败：', err);
+    UI.toast('导入失败：' + (err && err.message ? err.message : '文件内容异常') + '。当前工程未受影响。', 'error');
     return;
   }
-  // 校验通过后再还原迷雾位图；文件中的迷雾数据损坏时明确提示，不影响当前工程
-  try { project = Schema.deserialize(project); }
-  catch (err) { UI.toast('导入失败：文件中的迷雾数据已损坏。当前工程未受影响。', 'error'); return; }
-  Schema.normalize(project);
-  if (App.state.index.some(function (e) { return e.id === project.id; })) {
-    project.id = U.uid('proj');
-    project.name = project.name + '（导入）';
-  }
-  await App.openProject(project);
-  UI.toast('已导入工程“' + project.name + '”', 'ok');
+  const opened = await App.openProject(project);
+  if (!opened) { UI.toast('已取消导入', 'info'); return; }
+  let msg = '已导入工程“' + project.name + '”';
+  if (report.renamedIds) msg += '（已自动修正 ' + report.renamedIds + ' 个重复 ID）';
+  if (report.droppedBindings) msg += '（已忽略 ' + report.droppedBindings + ' 条无效视觉绑定）';
+  UI.toast(msg, 'ok');
 };
 
 // ---------- 场景 ----------
@@ -6514,7 +6606,9 @@ App.state = {
   }
 };
 App.pings = [];
-App.save = { timer: null, state: 'idle', lastAt: 0, notified: false };
+// rev 是当前工程的修改计数（每次 markDirty 加一），savedRev 是已经落盘的修订号（-1 表示从未落盘）。
+// rev > savedRev 说明还有没写进存储的修改，切换 / 新建 / 导入前要靠它决定是否需要确认。
+App.save = { timer: null, state: 'idle', lastAt: 0, notified: false, rev: 0, savedRev: 0 };
 
 App.project = function () { return App.state.project; };
 App.scene = function () {
@@ -6733,43 +6827,61 @@ App.changed = function (flags) {
 };
 
 // ---------- 自动保存 ----------
+App.isDirty = function () { return App.save.rev > App.save.savedRev; };
 App.markDirty = function () {
+  App.save.rev++;
   App.save.state = 'saving';
   UI.updateSaveStatus();
   clearTimeout(App.save.timer);
   App.save.timer = setTimeout(function () { App.flushSave(); }, 600);
 };
+// 把当前工程写进存储；返回 true 表示已落盘，false 表示保存失败。
+// 保存开始时就记下工程对象和修订号：保存期间可能已经切到别的工程，
+// 迟到的旧工程保存不再改动当前工程的保存状态。
 App.flushSave = async function () {
   clearTimeout(App.save.timer);
   App.save.timer = null;
   const p = App.project();
-  if (!p) return;
+  if (!p) return true;
+  const rev = App.save.rev;
   App.pruneAssets();
   p.updatedAt = new Date().toISOString();
   try {
     await Store.saveProject(p);
     await App.updateIndex(p);
-    App.save.state = 'saved';
-    App.save.lastAt = Date.now();
-    App.save.notified = false;
+    if (App.project() === p) {
+      App.save.savedRev = Math.max(App.save.savedRev, rev);
+      App.save.state = 'saved';
+      App.save.lastAt = Date.now();
+      App.save.notified = false;
+    }
+    return true;
   } catch (err) {
     console.error('[save] 失败：', err);
-    App.save.state = 'failed';
-    if (!App.save.notified) {
-      App.save.notified = true;
-      UI.toast('保存失败：浏览器本地存储空间不足或不可用。请尽快使用“导出工程”备份。', 'error', 9000);
+    if (App.project() === p) {
+      App.save.state = 'failed';
+      if (!App.save.notified) {
+        App.save.notified = true;
+        UI.toast('保存失败：浏览器本地存储空间不足或不可用。请尽快使用“导出工程”备份。', 'error', 9000);
+      }
     }
+    return false;
+  } finally {
+    UI.updateSaveStatus();
   }
-  UI.updateSaveStatus();
 };
 App.updateIndex = async function (p) {
   const entry = { id: p.id, name: p.name, updatedAt: p.updatedAt || new Date().toISOString(), sceneCount: p.scenes.length };
-  const list = App.state.index.filter(function (e) { return e.id !== p.id; });
+  // 多标签页：先读回存储里的索引，只替换本次保存的工程，别的标签页新建的工程不会被挤掉
+  const stored = await Store.getMeta('index', null);
+  const base = Array.isArray(stored) ? stored : App.state.index;
+  const list = base.filter(function (e) { return e && e.id !== p.id; });
   list.push(entry);
   list.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
   App.state.index = list;
   await Store.setMeta('index', list);
-  await Store.setMeta('lastProjectId', p.id);
+  // 只有保存的是当前工程时才更新“最近工程”：迟到的旧工程保存不覆盖
+  if (App.project() === p) await Store.setMeta('lastProjectId', p.id);
 };
 // 清理不再被引用（且不在历史记录中）的地图图片；棋子图片作为素材库保留
 function collectAssetIds(v, out, depth) {
@@ -6801,25 +6913,42 @@ App.pruneAssets = function () {
 App.loadProjectById = async function (id) {
   const data = await Store.loadProject(id);
   if (!data) return null;
-  const project = Schema.migrate(Schema.deserialize(data));
+  const project = Schema.migrate(data);
+  // 先校验再解码：超限的迷雾字符串在解码前就被拒绝，不会先占一大块内存
   const errs = Schema.validate(project);
   if (errs.length) throw new Error(errs[0]);
-  return Schema.normalize(project);
+  return Schema.normalize(Schema.deserialize(project));
 };
+// 所有打开入口（启动恢复、切换、新建、导入、删除后补位）的公共路径。
+// opts.flushCurrent（默认 true）：安装前先把当前工程落盘；opts.saveLoaded（默认 true）：安装后把新工程写进存储。
+// 返回 false 表示用户取消了这次切换（保存失败且有未落盘修改时弹确认框，取消则留在原工程）。
 App.openProject = async function (project, opts) {
   opts = opts || {};
-  if (App.state.project && !opts.skipSave) { try { await App.flushSave(); } catch (err) { console.warn(err); } }
+  if (App.state.project && opts.flushCurrent !== false) {
+    const flushed = await App.flushSave();
+    if (!flushed && App.isDirty() && opts.discardUnsaved !== true) {
+      const ok = await UI.confirm('当前工程有未保存的修改：浏览器本地存储空间不足或不可用，保存失败。\n继续会丢失这些修改。建议先取消，使用“导出工程”备份。',
+        { title: '未保存的修改', okLabel: '仍然继续', danger: true });
+      if (!ok) return false;
+    }
+  }
   App.state.project = project;
+  clearTimeout(App.save.timer);
+  App.save.timer = null;
+  App.save.rev = 0;
+  App.save.savedRev = 0;
   History.clear();
   App.state.selected = [];
   App.state.selection = null;
   if (App.Clipboard) App.Clipboard.clear();
   App.pings.length = 0;
   Render.clearImages();
+  Shapes.invalidateAll();   // 几何缓存按模板 / 实例 ID 记，工程边界必须清空，否则同 ID 的另一份几何会被沿用
+  UI.fillOpacityMemo = {};
   Render.invalidateFog();
   App.ensureValid();
   if (Tools.currentId !== 'select') Tools.set('select');
-  if (!opts.skipSave) {
+  if (opts.saveLoaded !== false) {
     try {
       await Store.saveProject(project);
       App.save.state = 'saved';
@@ -6828,16 +6957,20 @@ App.openProject = async function (project, opts) {
     } catch (err) {
       console.error(err);
       App.save.state = 'failed';
+      App.save.savedRev = -1;   // 这次保存没有落盘：新工程 / 导入的工程整个都算未保存
       UI.toast('工程保存失败：浏览器本地存储空间不足或不可用。可使用“导出工程”备份。', 'error', 9000);
     }
   } else {
+    // 刚从存储读出的工程没有任何改动，状态就是“已保存”
     App.save.state = 'saved';
     App.save.lastAt = Date.now();
+    App.save.notified = false;
   }
   try { await App.updateIndex(project); } catch (err) { console.warn(err); }
   UI.updateSaveStatus();
   App.refresh();
   Render.fit();
+  return true;
 };
 App.switchScene = function (id) {
   const p = App.project();

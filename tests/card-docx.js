@@ -125,8 +125,8 @@ let browser = null;
       hasReader: typeof A.UI.readWordCard === 'function', accept: document.getElementById('file-card').accept,
       stream: (() => { try { return !!new DecompressionStream('deflate-raw'); } catch (err) { return false; } })()};
   });
-  check(boot.version === '1.3.5' && boot.button.includes('1.3.5') && boot.hasReader,
-    '应用版本为 1.3.5，顶栏同步显示，DOCX 读取函数已接入界面');
+  check(/^\d+\.\d+\.\d+$/.test(boot.version) && boot.button.includes(boot.version) && boot.hasReader,
+    '应用版本号是三段式版本号，顶栏同步显示，DOCX 读取函数已接入界面');
   const accepts = boot.accept.split(',').map(s => s.trim());
   check(['.docx', '.doc', '.txt', '.md', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'text/plain', 'text/markdown'].every(s => accepts.includes(s)),
     '角色卡文件选择器接受 DOCX / DOC / TXT / MD；保留旧版 DOC 以便选中后给出另存提示');

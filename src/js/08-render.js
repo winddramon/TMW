@@ -568,7 +568,7 @@ Render.insideLayout = function (scene, t, r, s, px) {
   }
   // ---- 血条：格子下缘内侧，与格子等宽会首尾相接，所以左右和底部都按 R 的比例内缩 ----
   let bar = null;
-  const bind = (App.project().visualBindings || []).find(function (b) { return b.type === 'bar'; });
+  const bind = (App.project().visualBindings || []).find(function (b) { return !!b && b.type === 'bar'; });
   if (bind && scene.view.bars && t.display[bind.target] !== false) {
     const max = t.data[bind.max];
     if (U.isNum(max) && max > 0) {
@@ -702,7 +702,7 @@ function drawTokenBody(scene, t) {
 }
 
 function barColor(bind, ratio) {
-  const stops = (bind.colorStops || []).slice().sort(function (a, b) { return b.min - a.min; });
+  const stops = (Array.isArray(bind.colorStops) ? bind.colorStops : []).slice().sort(function (a, b) { return b.min - a.min; });
   for (const s of stops) if (ratio >= s.min) return s.color;
   return stops.length ? stops[stops.length - 1].color : '#3fb950';
 }
@@ -856,6 +856,7 @@ function drawTokenOverlay(scene, t) {
   }
   // 视觉组件：按工程里的视觉绑定列表分发绘制
   App.project().visualBindings.forEach(function (bind) {
+    if (!bind || typeof bind !== 'object') return;
     const fn = Render.bindings[bind.type];
     if (fn && t.display[bind.target] !== false) fn(ctx, scene, t, bind, { r: r, s: s, px: px });
   });

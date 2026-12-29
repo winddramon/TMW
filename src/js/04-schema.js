@@ -6,6 +6,19 @@ const Schema = App.Schema = {};
 Schema.FORMAT = 'tabletop-map-workbench';
 Schema.VERSION = 2;   // v2：角色卡从棋子内嵌改为工程级 cards 卡库 + 棋子 cardId 引用
 
+// 导入 / 恢复时的资源上限：超出即在 Schema.validate 里拒绝（导入和恢复都会报明确原因）。
+// 集中放在这里便于调整；测试里可以临时改小再恢复。只约束文件里带来的数据，
+// 界面上改地图尺寸 / 网格 / 迷雾格尺寸时的运行时尺寸仍不设上限（见交接文档“已知限制”）。
+Schema.LIMITS = {
+  fogCells: 64000000,             // 迷雾 cols × rows 上限（8192 × 8192）；base64 迷雾数据按换算后的字节数同限
+  assetChars: 110 * 1024 * 1024,  // 素材 dataUrl 字符数上限（对应 80 MB 图片上限）
+  templateCells: 1600,            // 自定义模板占格数上限（40 × 40）
+  templateDim: 40,                // 自定义模板 cols / rows 上限
+  cardChars: 1024 * 1024,         // 角色卡原文字符数上限（1 MB）
+  imageDim: 32767,                // 地图与素材的 w / h 上限
+  sceneCells: 100000              // 场景 size.cols / size.rows 上限
+};
+
 // 九种伤害类型与抗性字段：顺序就是数据表抗性组、右侧面板和伤害类型选项的顺序。
 // short 用于窄表头，id 用于伤害判定时取对应抗性，field 是棋子 data 上的稳定字段名。
 Schema.RESISTANCE_TYPES = [
@@ -828,9 +841,11 @@ Schema.newTerrain = function (o) {
 };
 
 // 校验导入或恢复的工程数据；返回问题列表，空数组表示通过。
+// 超出 Schema.LIMITS 的资源（迷雾、素材、模板、角色卡、地图尺寸）在导入和恢复时都会被拒绝。
 Schema.validate = function (p) {
   const errs = [];
   const bad = function (m) { errs.push(m); };
+  const L = Schema.LIMITS;
   if (!p || typeof p !== 'object' || Array.isArray(p)) return ['文件内容不是有效的工程对象'];
   if (typeof p.id !== 'string' || !p.id) bad('缺少工程 ID');
   if (typeof p.name !== 'string') bad('缺少工程名称');
@@ -838,24 +853,36 @@ Schema.validate = function (p) {
   if (!p.assets || typeof p.assets !== 'object' || Array.isArray(p.assets)) bad('素材表（assets）格式不正确');
   else Object.keys(p.assets).forEach(function (k) {
     const a = p.assets[k];
-    if (!a || typeof a.dataUrl !== 'string' || a.dataUrl.indexOf('data:image/') !== 0 || !U.isNum(a.w) || !U.isNum(a.h)) bad('素材 ' + k + ' 缺少图片数据或尺寸');
+    if (!a || typeof a.dataUrl !== 'string' || a.dataUrl.indexOf('data:image/') !== 0 || !U.isNum(a.w) || !U.isNum(a.h)) { bad('素材 ' + k + ' 缺少图片数据或尺寸'); return; }
+    if (a.dataUrl.length > L.assetChars) bad('素材 ' + k + ' 的图片数据超过上限（' + L.assetChars + ' 字符）');
+    if (a.w < 0 || a.w > L.imageDim || a.h < 0 || a.h > L.imageDim) bad('素材 ' + k + ' 的尺寸超出上限（' + L.imageDim + ' 像素）');
   });
   if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) bad('角色卡库（cards）格式不正确');
   else Object.keys(p.cards).forEach(function (k) {
     const c = p.cards[k];
     if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) bad('角色卡库第 ' + (k || '?') + ' 项缺少原文');
+    else if (c.text.length > L.cardChars) bad('角色卡库第 ' + (k || '?') + ' 项的原文超过上限（' + L.cardChars + ' 字符）');
   });
   if (!Array.isArray(p.shapeLibrary)) bad('形状库（shapeLibrary）格式不正确');
   else p.shapeLibrary.forEach(function (t, i) {
-    if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || !Array.isArray(t.cells) || t.cells.length % 2 !== 0 || !U.isNum(t.cols) || !U.isNum(t.rows)) bad('形状库第 ' + (i + 1) + ' 项格式不正确');
+    if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || !Array.isArray(t.cells) || t.cells.length % 2 !== 0 || !U.isNum(t.cols) || !U.isNum(t.rows)) { bad('形状库第 ' + (i + 1) + ' 项格式不正确'); return; }
+    if (t.cells.length / 2 > L.templateCells || t.cols > L.templateDim || t.rows > L.templateDim) {
+      bad('形状库第 ' + (i + 1) + ' 项超出上限（最多 ' + L.templateDim + '×' + L.templateDim + '、' + L.templateCells + ' 格）');
+    }
   });
   if (!Array.isArray(p.scenes)) bad('场景列表（scenes）格式不正确');
+  else if (!p.scenes.length) bad('工程至少需要一个场景');
   else p.scenes.forEach(function (s, i) {
     const at = '场景 ' + (i + 1);
     if (!s || typeof s.id !== 'string' || typeof s.name !== 'string') { bad(at + ' 缺少 ID 或名称'); return; }
     if (!s.grid || !Grid.TYPES[s.grid.type] || !Grid.TYPES[s.grid.type].valid(s.grid)) bad(at + ' 的网格设置无效');
     if (s.map !== null && s.map !== undefined) {
       if (typeof s.map !== 'object' || !p.assets || !p.assets[s.map.assetId]) bad(at + ' 引用了不存在的地图图片');
+      else if (s.map.w > L.imageDim || s.map.h > L.imageDim) bad(at + ' 的地图尺寸超出上限（' + L.imageDim + ' 像素）');
+    }
+    if (s.size !== null && s.size !== undefined) {
+      if (typeof s.size !== 'object' || !U.isNum(s.size.cols) || !U.isNum(s.size.rows)) bad(at + ' 的地图尺寸无效');
+      else if (s.size.cols > L.sceneCells || s.size.rows > L.sceneCells) bad(at + ' 的地图尺寸超出上限（' + L.sceneCells + ' 格）');
     }
     if (!Array.isArray(s.shapes) || !Array.isArray(s.tokens)) { bad(at + ' 的形状或棋子列表格式不正确'); return; }
     s.shapes.forEach(function (sh) {
@@ -870,6 +897,14 @@ Schema.validate = function (p) {
       else if (t.cardId !== null && t.cardId !== undefined && (typeof t.cardId !== 'string' || !p.cards || !Object.prototype.hasOwnProperty.call(p.cards, t.cardId))) bad(at + ' 中有棋子引用了不存在的角色卡');
     });
     if (!s.fog || typeof s.fog !== 'object') bad(at + ' 的迷雾数据格式不正确');
+    else {
+      const f = s.fog;
+      if (!U.isNum(f.cols) || !U.isNum(f.rows)) bad(at + ' 的迷雾尺寸无效');
+      else if (f.cols * f.rows > L.fogCells) bad(at + ' 的迷雾尺寸过大（' + f.cols + '×' + f.rows + '，上限 ' + L.fogCells + ' 格）');
+      // 迷雾位图：文件里是 base64 字符串（按 3/4 换算成字节数），恢复路径上可能已经是 Uint8Array
+      if (typeof f.cells === 'string' && Math.floor(f.cells.length * 3 / 4) > L.fogCells) bad(at + ' 的迷雾数据过大（上限 ' + L.fogCells + ' 格）');
+      else if (f.cells instanceof Uint8Array && f.cells.length > L.fogCells) bad(at + ' 的迷雾数据过大（上限 ' + L.fogCells + ' 格）');
+    }
   });
   return errs;
 };
@@ -917,10 +952,41 @@ Schema.migrate = function (p) {
 };
 
 // 补齐可选字段的默认值（只在结构校验通过后调用）。
-Schema.normalize = function (p) {
+// report 可选，形如 { renamedIds: 0, droppedBindings: 0 }：记录自动修复的数量（导入时用于提示），不传时照常修复。
+Schema.normalize = function (p, report) {
   if (U.isNum(p.version) && p.version < Schema.VERSION) Schema.migrate(p);   // 防御：直接 normalize 旧数据时也先升级
   p.ext = p.ext || {};
-  if (!Array.isArray(p.visualBindings) || !p.visualBindings.length) p.visualBindings = Schema.defaultBindings();
+  // 重复 ID 自动修复：场景、棋子、形状、模板共用一个集合，重复者换新 ID 并计数。
+  // 只改 ID、不改引用：activeSceneId 指向重复的场景 ID 时仍指向第一个（第一个保留原 ID）。
+  const seen = new Set();
+  const uniqueId = function (obj, prefix) {
+    if (!obj || typeof obj.id !== 'string') return;
+    if (seen.has(obj.id)) {
+      let id = U.uid(prefix);
+      while (seen.has(id)) id = U.uid(prefix);
+      obj.id = id;
+      if (report) report.renamedIds++;
+    }
+    seen.add(obj.id);
+  };
+  p.scenes.forEach(function (s) { uniqueId(s, 'sc'); });
+  p.scenes.forEach(function (s) {
+    s.tokens.forEach(function (t) { uniqueId(t, 'tk'); });
+    s.shapes.forEach(function (sh) { uniqueId(sh, 'sh'); });
+  });
+  p.shapeLibrary.forEach(function (t) { uniqueId(t, 'tpl'); });
+  // 视觉绑定：丢弃结构损坏的条目并计数；一条都不剩时回到默认绑定，避免每帧渲染报错。
+  const bindings = Array.isArray(p.visualBindings) ? p.visualBindings : [];
+  const kept = bindings.filter(function (b) {
+    if (!b || typeof b !== 'object' || typeof b.type !== 'string') return false;
+    if (b.type !== 'bar') return true;
+    if (typeof b.source !== 'string' || typeof b.max !== 'string' || typeof b.target !== 'string') return false;
+    if (b.colorStops === undefined) return true;   // 缺省：没有色阶，按默认颜色画
+    if (!Array.isArray(b.colorStops)) return false;
+    return b.colorStops.every(function (st) { return !!st && typeof st === 'object' && U.isNum(st.min) && typeof st.color === 'string'; });
+  });
+  if (report) report.droppedBindings += bindings.length - kept.length;
+  p.visualBindings = kept.length ? kept : Schema.defaultBindings();
   Schema.normalizeFactions(p);   // 阵营表：旧工程没有这张表时补上四个内置阵营
   if (!p.cards || typeof p.cards !== 'object' || Array.isArray(p.cards)) p.cards = {};
   Object.keys(p.cards).forEach(function (k) {

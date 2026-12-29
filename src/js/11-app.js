@@ -20,7 +20,9 @@ App.state = {
   }
 };
 App.pings = [];
-App.save = { timer: null, state: 'idle', lastAt: 0, notified: false };
+// rev 是当前工程的修改计数（每次 markDirty 加一），savedRev 是已经落盘的修订号（-1 表示从未落盘）。
+// rev > savedRev 说明还有没写进存储的修改，切换 / 新建 / 导入前要靠它决定是否需要确认。
+App.save = { timer: null, state: 'idle', lastAt: 0, notified: false, rev: 0, savedRev: 0 };
 
 App.project = function () { return App.state.project; };
 App.scene = function () {
@@ -239,43 +241,61 @@ App.changed = function (flags) {
 };
 
 // ---------- 自动保存 ----------
+App.isDirty = function () { return App.save.rev > App.save.savedRev; };
 App.markDirty = function () {
+  App.save.rev++;
   App.save.state = 'saving';
   UI.updateSaveStatus();
   clearTimeout(App.save.timer);
   App.save.timer = setTimeout(function () { App.flushSave(); }, 600);
 };
+// 把当前工程写进存储；返回 true 表示已落盘，false 表示保存失败。
+// 保存开始时就记下工程对象和修订号：保存期间可能已经切到别的工程，
+// 迟到的旧工程保存不再改动当前工程的保存状态。
 App.flushSave = async function () {
   clearTimeout(App.save.timer);
   App.save.timer = null;
   const p = App.project();
-  if (!p) return;
+  if (!p) return true;
+  const rev = App.save.rev;
   App.pruneAssets();
   p.updatedAt = new Date().toISOString();
   try {
     await Store.saveProject(p);
     await App.updateIndex(p);
-    App.save.state = 'saved';
-    App.save.lastAt = Date.now();
-    App.save.notified = false;
+    if (App.project() === p) {
+      App.save.savedRev = Math.max(App.save.savedRev, rev);
+      App.save.state = 'saved';
+      App.save.lastAt = Date.now();
+      App.save.notified = false;
+    }
+    return true;
   } catch (err) {
     console.error('[save] 失败：', err);
-    App.save.state = 'failed';
-    if (!App.save.notified) {
-      App.save.notified = true;
-      UI.toast('保存失败：浏览器本地存储空间不足或不可用。请尽快使用“导出工程”备份。', 'error', 9000);
+    if (App.project() === p) {
+      App.save.state = 'failed';
+      if (!App.save.notified) {
+        App.save.notified = true;
+        UI.toast('保存失败：浏览器本地存储空间不足或不可用。请尽快使用“导出工程”备份。', 'error', 9000);
+      }
     }
+    return false;
+  } finally {
+    UI.updateSaveStatus();
   }
-  UI.updateSaveStatus();
 };
 App.updateIndex = async function (p) {
   const entry = { id: p.id, name: p.name, updatedAt: p.updatedAt || new Date().toISOString(), sceneCount: p.scenes.length };
-  const list = App.state.index.filter(function (e) { return e.id !== p.id; });
+  // 多标签页：先读回存储里的索引，只替换本次保存的工程，别的标签页新建的工程不会被挤掉
+  const stored = await Store.getMeta('index', null);
+  const base = Array.isArray(stored) ? stored : App.state.index;
+  const list = base.filter(function (e) { return e && e.id !== p.id; });
   list.push(entry);
   list.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
   App.state.index = list;
   await Store.setMeta('index', list);
-  await Store.setMeta('lastProjectId', p.id);
+  // 只有保存的是当前工程时才更新“最近工程”：迟到的旧工程保存不覆盖
+  if (App.project() === p) await Store.setMeta('lastProjectId', p.id);
 };
 // 清理不再被引用（且不在历史记录中）的地图图片；棋子图片作为素材库保留
 function collectAssetIds(v, out, depth) {
@@ -307,25 +327,42 @@ App.pruneAssets = function () {
 App.loadProjectById = async function (id) {
   const data = await Store.loadProject(id);
   if (!data) return null;
-  const project = Schema.migrate(Schema.deserialize(data));
+  const project = Schema.migrate(data);
+  // 先校验再解码：超限的迷雾字符串在解码前就被拒绝，不会先占一大块内存
   const errs = Schema.validate(project);
   if (errs.length) throw new Error(errs[0]);
-  return Schema.normalize(project);
+  return Schema.normalize(Schema.deserialize(project));
 };
+// 所有打开入口（启动恢复、切换、新建、导入、删除后补位）的公共路径。
+// opts.flushCurrent（默认 true）：安装前先把当前工程落盘；opts.saveLoaded（默认 true）：安装后把新工程写进存储。
+// 返回 false 表示用户取消了这次切换（保存失败且有未落盘修改时弹确认框，取消则留在原工程）。
 App.openProject = async function (project, opts) {
   opts = opts || {};
-  if (App.state.project && !opts.skipSave) { try { await App.flushSave(); } catch (err) { console.warn(err); } }
+  if (App.state.project && opts.flushCurrent !== false) {
+    const flushed = await App.flushSave();
+    if (!flushed && App.isDirty() && opts.discardUnsaved !== true) {
+      const ok = await UI.confirm('当前工程有未保存的修改：浏览器本地存储空间不足或不可用，保存失败。\n继续会丢失这些修改。建议先取消，使用“导出工程”备份。',
+        { title: '未保存的修改', okLabel: '仍然继续', danger: true });
+      if (!ok) return false;
+    }
+  }
   App.state.project = project;
+  clearTimeout(App.save.timer);
+  App.save.timer = null;
+  App.save.rev = 0;
+  App.save.savedRev = 0;
   History.clear();
   App.state.selected = [];
   App.state.selection = null;
   if (App.Clipboard) App.Clipboard.clear();
   App.pings.length = 0;
   Render.clearImages();
+  Shapes.invalidateAll();   // 几何缓存按模板 / 实例 ID 记，工程边界必须清空，否则同 ID 的另一份几何会被沿用
+  UI.fillOpacityMemo = {};
   Render.invalidateFog();
   App.ensureValid();
   if (Tools.currentId !== 'select') Tools.set('select');
-  if (!opts.skipSave) {
+  if (opts.saveLoaded !== false) {
     try {
       await Store.saveProject(project);
       App.save.state = 'saved';
@@ -334,16 +371,20 @@ App.openProject = async function (project, opts) {
     } catch (err) {
       console.error(err);
       App.save.state = 'failed';
+      App.save.savedRev = -1;   // 这次保存没有落盘：新工程 / 导入的工程整个都算未保存
       UI.toast('工程保存失败：浏览器本地存储空间不足或不可用。可使用“导出工程”备份。', 'error', 9000);
     }
   } else {
+    // 刚从存储读出的工程没有任何改动，状态就是“已保存”
     App.save.state = 'saved';
     App.save.lastAt = Date.now();
+    App.save.notified = false;
   }
   try { await App.updateIndex(project); } catch (err) { console.warn(err); }
   UI.updateSaveStatus();
   App.refresh();
   Render.fit();
+  return true;
 };
 App.switchScene = function (id) {
   const p = App.project();

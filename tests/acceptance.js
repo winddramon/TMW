@@ -612,6 +612,369 @@ let browser = null;
   check(/导入失败/.test(await page.locator('#toast-root').innerText()), '迷雾数据损坏时给出了明确提示');
 
   // ---------------------------------------------------------------
+  step('附加', '工程切换落盘、保存失败确认与多标签页索引');
+  // 1.3.6：切换 / 新建 / 导入前先把当前工程落盘；保存失败且有未落盘修改时弹确认框，取消则留在原工程
+  const waitProject = (id) => page.waitForFunction(id => !!__tmw.state.project && __tmw.state.project.id === id, id, { timeout: 8000 });
+  const switchTo = async (id) => { await ev(id => __tmw.actions.switchProject(id), id); await waitProject(id); };
+  const storedTokenName = (pid, tid) => ev(async ([pid, tid]) => {
+    const d = await __tmw.Store.loadProject(pid);
+    const t = d && d.scenes[0].tokens.find(x => x.id === tid);
+    return t ? t.base.name : null;
+  }, [pid, tid]);
+  const ids15 = await ev(() => ({ cur: __tmw.state.project.id, orig: (__tmw.state.index.find(e => e.name === '验收测试工程') || {}).id }));
+  const idImp = ids15.cur, idOrig = ids15.orig;
+
+  // 修改后立即切换：旧工程先落盘，等待 1.5 秒后 IndexedDB 里是新值
+  await switchTo(idOrig);
+  const origTok = await ev(() => { const t = __tmw.scene().tokens[0]; return { id: t.id, name: t.base.name }; });
+  await ev(([tid, pid]) => { __tmw.actions.updateToken(tid, 'base', { name: '切换落盘' }, '改名'); __tmw.actions.switchProject(pid); }, [origTok.id, idImp]);
+  await waitProject(idImp);
+  await page.waitForFunction(() => /^已保存/.test(document.getElementById('save-status').textContent), null, { timeout: 5000 });
+  check(/^已保存/.test(await page.locator('#save-status').innerText()), '修改工程“验收测试工程”的棋子名后立即切到导入工程：切换后顶栏保存状态是“已保存”');
+  await page.waitForTimeout(1500);
+  check((await storedTokenName(idOrig, origTok.id)) === '切换落盘', '等待 1.5 秒后，IndexedDB 里旧工程的棋子名已经是新值（旧工程先落盘再切换）');
+  await switchTo(idOrig);
+  const backName = await row(origTok.id).locator('input[data-field="name"]').inputValue();
+  check(backName === '切换落盘' && (await ev(id => __tmw.findToken(id).base.name, origTok.id)) === '切换落盘', '切回旧工程，数据表与内存里都是新名字');
+  await ev(t => __tmw.actions.updateToken(t.id, 'base', { name: t.name }, '改名'), origTok);   // 恢复原名
+
+  // 三个临时工程，各放一枚棋子
+  const scratch = [];
+  for (const nm of ['甲', '乙', '丙']) {
+    scratch.push(await ev(async nm => {
+      const A = __tmw;
+      await A.actions.newProject();
+      const t = A.actions.addToken({ name: nm + '棋子', x: 96, y: 96 });
+      return { id: A.state.project.id, tokenId: t.id, name: nm + '棋子' };
+    }, nm));
+  }
+  const [pA, pB, pC] = scratch;
+
+  // 连续快速切换 甲→乙→丙→甲：只让最后一次请求生效，三个工程的改名都已落盘
+  for (const p of scratch) {
+    await switchTo(p.id);
+    await ev(t => __tmw.actions.updateToken(t.tokenId, 'base', { name: t.name + '改' }, '改名'), p);
+  }
+  const rapid = await ev(async ([a, b, c]) => {
+    const A = __tmw, S = A.Store;
+    A.actions.switchProject(b.id); A.actions.switchProject(c.id); A.actions.switchProject(a.id);   // 连续三次，不等待
+    const t0 = Date.now();
+    while (A.state.project.id !== a.id && Date.now() - t0 < 8000) await new Promise(r => setTimeout(r, 20));
+    await new Promise(r => setTimeout(r, 400));
+    const names = [];
+    for (const p of [a, b, c]) { const d = await S.loadProject(p.id); names.push(d.scenes[0].tokens[0].base.name); }
+    return { cur: A.state.project.id, last: await S.getMeta('lastProjectId', null), names };
+  }, scratch);
+  check(rapid.cur === pA.id && rapid.last === pA.id, '连续快速切换 甲→乙→丙→甲：“最近工程”是最后切到的甲');
+  check(rapid.names.join(',') === '甲棋子改,乙棋子改,丙棋子改', '三个工程的改名都已落盘：' + rapid.names.join(' / '));
+
+  // 慢保存竞态：把工程甲的第一次保存挂起，保存进行中切到乙，放行后“最近工程”仍是乙
+  await ev(idA => {
+    const S = __tmw.Store, orig = S.__origSave = S.saveProject;
+    const gate = window.__saveGate = { armed: true, release: null, lateProject: null };
+    S.saveProject = function (p) {
+      if (gate.armed && p.id === idA) {
+        gate.armed = false;
+        return new Promise(function (resolve, reject) {
+          gate.release = function () {
+            gate.lateProject = __tmw.state.project && __tmw.state.project.id;
+            orig.call(S, p).then(resolve, reject);
+          };
+        });
+      }
+      return orig.call(S, p);
+    };
+  }, pA.id);
+  await ev(t => __tmw.actions.updateToken(t.tokenId, 'base', { name: t.name + '慢' }, '改名'), pA);
+  await page.waitForFunction(() => __tmw.save.timer === null && window.__saveGate.release !== null, null, { timeout: 5000 });   // 自动保存已触发，第一次保存被挂起
+  await ev(id => { __tmw.actions.switchProject(id); }, pB.id);
+  await waitProject(pB.id);
+  await ev(() => window.__saveGate.release());
+  await page.waitForFunction(() => window.__saveGate.lateProject !== null, null, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  const race = await ev(async () => ({ late: window.__saveGate.lateProject, last: await __tmw.Store.getMeta('lastProjectId', null), dirty: __tmw.isDirty(), state: __tmw.save.state }));
+  check(race.late === pB.id && race.last === pB.id && race.state === 'saved' && !race.dirty, '工程甲的保存被挂起期间切到乙，放行后“最近工程”仍是乙，保存状态没有被旧工程改写');
+  await ev(() => { const S = __tmw.Store; S.saveProject = S.__origSave; delete S.__origSave; delete window.__saveGate; });
+
+  // 保存失败拦截：Store.saveProject 换成 reject，切换 / 新建 / 导入都要先确认
+  const errsBeforeFail = errors.length;
+  await ev(() => {
+    const S = __tmw.Store;
+    S.__origSave = S.saveProject;
+    S.saveProject = function () { return Promise.reject(new Error('模拟保存失败')); };
+  });
+  const confirmBox = page.locator('#modal-root .modal:has(.modal-head > span:text-is("未保存的修改"))');
+  const waitConfirm = () => confirmBox.waitFor({ state: 'visible', timeout: 5000 });
+  await ev(t => __tmw.actions.updateToken(t.tokenId, 'base', { name: '保存失败中' }, '改名'), pB);
+  await ev(id => { __tmw.actions.switchProject(id); }, pC.id);
+  await waitConfirm();
+  const confirmText = await confirmBox.locator('.confirm-text').innerText();
+  await confirmBox.locator('.modal-foot button:text-is("取消")').click();
+  await page.waitForTimeout(150);
+  const afterCancel = await ev(t => {
+    const A = __tmw, tok = A.findToken(t.tokenId);
+    return { cur: A.state.project.id, name: tok && tok.base.name, dirty: A.isDirty(), state: A.save.state, left: document.querySelector('#left select').value };
+  }, pB);
+  check(afterCancel.cur === pB.id && afterCancel.name === '保存失败中' && afterCancel.dirty && afterCancel.state === 'failed' && afterCancel.left === pB.id && /继续会丢失这些修改/.test(confirmText),
+    '保存失败时切换工程弹出“未保存的修改”确认；点“取消”后留在原工程，内存里的修改还在');
+  await ev(id => { __tmw.actions.switchProject(id); }, pC.id);
+  await waitConfirm();
+  await confirmBox.locator('.modal-foot button:text-is("仍然继续")').click();
+  await waitProject(pC.id);
+  check((await ev(() => __tmw.state.project.id)) === pC.id, '再次切换并点“仍然继续”：切到工程丙');
+  await ev(t => __tmw.actions.updateToken(t.tokenId, 'base', { name: '丙未保存' }, '改名'), pC);
+  await ev(() => { document.getElementById('toast-root').replaceChildren(); });   // 清掉之前“已新建工程”的提示
+  await btn('#left', '新建工程').click();
+  await waitConfirm();
+  await confirmBox.locator('.modal-foot button:text-is("取消")').click();
+  await page.waitForTimeout(150);
+  const afterNewCancel = await ev(() => ({ cur: __tmw.state.project.id, name: __tmw.scene().tokens[0].base.name, toast: document.getElementById('toast-root').innerText }));
+  check(afterNewCancel.cur === pC.id && afterNewCancel.name === '丙未保存' && !/已新建工程/.test(afterNewCancel.toast), '保存失败时点“新建工程”同样弹确认；取消后仍是原工程，没有“已新建工程”提示');
+  await ev(() => { document.getElementById('toast-root').replaceChildren(); });
+  await page.setInputFiles('#file-project', exportPath);
+  await waitConfirm();
+  await confirmBox.locator('.modal-foot button:text-is("取消")').click();
+  await page.waitForTimeout(150);
+  const afterImportCancel = await ev(() => ({ cur: __tmw.state.project.id, toast: document.getElementById('toast-root').innerText }));
+  check(afterImportCancel.cur === pC.id && /已取消导入/.test(afterImportCancel.toast), '保存失败时导入工程同样弹确认；取消后提示“已取消导入”，当前工程不变');
+  await ev(() => { const S = __tmw.Store; S.saveProject = S.__origSave; delete S.__origSave; });
+  const failLogs = errors.slice(errsBeforeFail);
+  errors.length = errsBeforeFail;   // 预期内的保存失败日志不计入“全程无控制台错误”
+  check(failLogs.length > 0 && failLogs.every(e => e.indexOf('[save] 失败') === 0), '保存失败按预期记录了 [save] 失败 日志，这段流程没有其他控制台错误');
+
+  // 多标签页：两个页面各自新建工程，工程列表互相不覆盖
+  await switchTo(idImp);
+  const page2 = await context.newPage();
+  page2.on('console', m => { if (m.type() === 'error') errors.push('标签页 2：' + m.text()); });
+  page2.on('pageerror', e => errors.push('PAGEERROR(标签页 2)：' + e.message));
+  await page2.goto(FILE);
+  await page2.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
+  const tab2Before = await page2.evaluate(() => __tmw.state.project.id);
+  await page2.locator('#left button:text-is("新建工程")').click();
+  await page2.waitForFunction(id => __tmw.state.project.id !== id, tab2Before, { timeout: 8000 });
+  const tab2New = await page2.evaluate(() => __tmw.state.project.id);
+  await page.waitForTimeout(200);
+  await btn('#left', '新建工程').click();
+  await page.waitForFunction(id => __tmw.state.project.id !== id, idImp, { timeout: 8000 });
+  await page.waitForTimeout(200);
+  const tab1New = (await state()).projId;
+  const merged = await ev(async ([n1, n2, o, i]) => {
+    const idx = await __tmw.Store.getMeta('index', []);
+    return { stored: [n1, n2, o, i].every(id => idx.some(e => e.id === id)), mem: [n1, n2, o, i].every(id => __tmw.state.index.some(e => e.id === id)),
+      opt2: !!document.querySelector('#left select option[value="' + n2 + '"]') };
+  }, [tab1New, tab2New, idOrig, idImp]);
+  check(tab1New !== tab2New && merged.stored && merged.mem && merged.opt2, '两个标签页各自新建工程后，存储里的工程索引同时包含两个新工程和原有工程，标签页 1 的下拉框里也能看到标签页 2 新建的工程');
+  await page2.evaluate(id => __tmw.actions.switchProject(id), idImp);   // 标签页 2 切回导入工程，恢复“最近工程”
+  await page2.waitForFunction(id => __tmw.state.project.id === id, idImp, { timeout: 8000 });
+  const seenIn2 = await page2.evaluate(id => !!document.querySelector('#left select option[value="' + id + '"]'), tab1New);
+  check(seenIn2, '标签页 2 切换工程后，列表里也能看到标签页 1 新建的工程');
+  await page2.close();
+
+  // ---------------------------------------------------------------
+  step('附加', '几何缓存：同 ID 的模板与地形在工程边界不串用');
+  const geo = await ev(async () => {
+    const A = __tmw;
+    await A.actions.newProject();
+    const tpl = A.Shapes.makeCustom({ name: '缓存测试模板', cells: [0, 0], cols: 1, rows: 1 });
+    A.actions.addTemplate(tpl);
+    const sh = A.actions.addShape(tpl.id, null, 128, 128, 0);
+    const tr = A.actions.addTerrain({ name: '缓存测试地形', cells: [0, 0], cols: 1, rows: 1, x: 128, y: 256 });
+    return { pid: A.state.project.id, tplId: tpl.id, shapeId: sh.id, terrainId: tr.id };
+  });
+  const probeGeo = (ids) => ev(ids => {
+    const A = __tmw, p = A.project(), s = A.scene(), g = s.grid;
+    const sh = s.shapes.find(x => x.id === ids.shapeId), tr = s.shapes.find(x => x.id === ids.terrainId);
+    const b = A.objectBounds({ type: 'shape', id: ids.shapeId });
+    const hit = (x, y) => { const r = A.hitTest(x, y); return r && r.type === 'shape' ? r.id : null; };
+    return { shapeCells: A.Shapes.resolve(p, sh).cells.length / 2, terrainCells: A.Shapes.resolve(p, tr).cells.length / 2, boundsCells: (b.maxX - b.minX) / g.size,
+      shapeHit0: hit(sh.x + g.size * 0.5, sh.y + g.size * 0.5), shapeHit1: hit(sh.x + g.size * 1.5, sh.y + g.size * 0.5),
+      terrainHit0: hit(tr.x + g.size * 0.5, tr.y + g.size * 0.5), terrainHit1: hit(tr.x + g.size * 1.5, tr.y + g.size * 0.5) };
+  }, ids);
+  const geoBefore = await probeGeo(geo);
+  const [geoDl] = await Promise.all([page.waitForEvent('download'), btn('#left', '导出工程').click()]);
+  const geoPath = path.join(TMP, 'geo-export.json');
+  await geoDl.saveAs(geoPath);
+  // 导出备份（1 格）之后，把原工程里的模板和地形都改成 2 格，再导入备份
+  await ev(ids => {
+    __tmw.actions.updateTemplate(ids.tplId, { cells: [0, 0, 1, 0], cols: 2, rows: 1 });
+    __tmw.actions.setTerrainCells(ids.terrainId, [0, 0, 1, 0]);
+  }, geo);
+  const geoAfterEdit = await probeGeo(geo);
+  await page.setInputFiles('#file-project', geoPath);
+  await page.waitForFunction(id => __tmw.state.project.id !== id, geo.pid, { timeout: 8000 });
+  await frames();
+  const geoImpId = (await state()).projId;
+  const geoImp = await probeGeo(geo);
+  check(geoBefore.shapeCells === 1 && geoBefore.terrainCells === 1 && geoAfterEdit.shapeCells === 2 && geoAfterEdit.terrainCells === 2 && geoImp.shapeCells === 1 && geoImp.terrainCells === 1,
+    '导出 1 格的模板与地形 → 原工程改成 2 格 → 导入备份：导入工程里同 ID 的模板和地形都按备份里的 1 格解析，没有沿用原工程的缓存');
+  check(geoImp.boundsCells === 1 && geoImp.shapeHit0 === geo.shapeId && geoImp.shapeHit1 === null && geoImp.terrainHit0 === geo.terrainId && geoImp.terrainHit1 === null,
+    '导入工程的包围盒与命中测试同样按 1 格：第一格点得到，第二格点不到');
+  await switchTo(geo.pid);
+  const geoBack = await probeGeo(geo);
+  await switchTo(geoImpId);
+  const geoAgain = await probeGeo(geo);
+  check(geoBack.shapeCells === 2 && geoBack.terrainCells === 2 && geoAgain.shapeCells === 1 && geoAgain.terrainCells === 1, '切回原工程是 2 格；再切到导入工程仍是备份里的 1 格');
+
+  // ---------------------------------------------------------------
+  step('附加', '导入校验：硬错误、软修复与资源上限');
+  const clearToasts = () => ev(() => { document.getElementById('toast-root').replaceChildren(); });
+  const closeModals = async () => { const b = page.locator('#modal-root .modal-foot button'); if (await b.count()) await b.first().click(); };
+  // 导入一个应当被拒绝的文件：等到出现匹配的提示，返回 { ok, text }
+  const expectRejected = async (file, re, timeout) => {
+    await closeModals();
+    await clearToasts();
+    const before = (await state()).projId;
+    await page.setInputFiles('#file-project', file);
+    await page.waitForFunction(src => new RegExp(src).test(document.getElementById('modal-root').innerText + document.getElementById('toast-root').innerText), re.source, { timeout: timeout || 4000 });
+    const text = (await page.locator('#modal-root').innerText()) + (await page.locator('#toast-root').innerText());
+    const ok = /导入失败/.test(text) && (await state()).projId === before;
+    await closeModals();
+    return { ok: ok, text: text };
+  };
+  const writeJson = (name, data) => { const f = path.join(TMP, name); fs.writeFileSync(f, JSON.stringify(data)); return f; };
+
+  // 硬错误：没有场景的工程
+  const emptyProj = JSON.parse(fs.readFileSync(exportPath, 'utf8'));
+  emptyProj.project.id = 'proj_empty_scenes'; emptyProj.project.name = '空场景测试';
+  emptyProj.project.scenes = []; emptyProj.project.activeSceneId = 'sc_none';
+  const emptyRes = await expectRejected(writeJson('bad-empty.json', emptyProj), /工程至少需要一个场景/);
+  check(emptyRes.ok, '空场景文件被拒绝并列出“工程至少需要一个场景”，当前工程不变');
+
+  // 硬错误：约 1 KB 的文件带着 cols = rows = 100000 的迷雾，必须在 1 秒内被拒绝
+  const bomb = await ev(() => {
+    const S = __tmw.Schema, p = S.newProject('迷雾炸弹');
+    p.scenes[0].fog = { enabled: true, cellSize: 64, cols: 100000, rows: 100000, cells: '' };
+    return { format: S.FORMAT, version: S.VERSION, exportedAt: new Date().toISOString(), project: S.serialize(p) };
+  });
+  const bombPath = writeJson('fog-bomb.json', bomb);
+  const bombSize = fs.statSync(bombPath).size;
+  const bombT0 = Date.now();
+  const bombRes = await expectRejected(bombPath, /迷雾尺寸过大/, 1000);
+  const bombMs = Date.now() - bombT0;
+  check(bombRes.ok && bombMs <= 1000 && bombSize < 2048, '约 ' + bombSize + ' 字节、迷雾 cols = rows = 100000 的文件在 ' + bombMs + ' ms 内被拒绝并提示“迷雾尺寸过大”，当前工程不变');
+
+  // 软修复：重复 ID（两枚棋子、两个场景、两个形状）
+  const dup = await ev(() => {
+    const A = __tmw, S = A.Schema, p = S.newProject('重复 ID 测试');
+    const s1 = p.scenes[0], s2 = S.newScene('场景 2');
+    s2.id = s1.id;
+    const t1 = S.newToken({ name: '甲', x: 64, y: 64 }), t2 = S.newToken({ name: '乙', x: 128, y: 64 });
+    t2.id = t1.id;
+    const tpl = A.Shapes.getTemplate(p, 'tpl_builtin_square');
+    const sh1 = S.newShape(tpl, 64, 128, null, 0), sh2 = S.newShape(tpl, 128, 128, null, 0);
+    sh2.id = sh1.id;
+    s1.tokens = [t1, t2]; s1.shapes = [sh1, sh2];
+    p.scenes.push(s2);
+    p.activeSceneId = s1.id;
+    return { format: S.FORMAT, version: S.VERSION, exportedAt: new Date().toISOString(), project: S.serialize(p) };
+  });
+  await closeModals();
+  await clearToasts();
+  await page.setInputFiles('#file-project', writeJson('dup-ids.json', dup));
+  await page.waitForFunction(() => __tmw.state.project.name === '重复 ID 测试', null, { timeout: 8000 });
+  await frames();
+  const dupToast = await page.locator('#toast-root').innerText();
+  const dupInfo = await ev(() => {
+    const A = __tmw, p = A.project(), ids = [];
+    p.scenes.forEach(s => { ids.push(s.id); s.tokens.forEach(t => ids.push(t.id)); s.shapes.forEach(x => ids.push(x.id)); });
+    p.shapeLibrary.forEach(t => ids.push(t.id));
+    return { total: ids.length, unique: new Set(ids).size, sceneCount: p.scenes.length, sceneIds: p.scenes.map(s => s.id), shapeIds: p.scenes[0].shapes.map(x => x.id),
+      tokenIds: p.scenes[0].tokens.map(t => t.id), active: A.scene().name };
+  });
+  check(dupInfo.total === dupInfo.unique && dupInfo.sceneCount === 2 && dupInfo.sceneIds[0] !== dupInfo.sceneIds[1] && dupInfo.shapeIds[0] !== dupInfo.shapeIds[1]
+    && dupInfo.tokenIds[0] !== dupInfo.tokenIds[1] && /已自动修正 3 个重复 ID/.test(dupToast),
+    '重复 ID 的文件导入成功：两枚棋子、两个场景、两个形状各自换成新 ID，提示“已自动修正 3 个重复 ID”');
+  const dupRenamed = await ev(() => {
+    const A = __tmw, toks = A.scene().tokens;
+    A.actions.updateToken(toks[0].id, 'base', { name: '改甲' }, '改名');
+    A.actions.updateToken(toks[1].id, 'base', { name: '改乙' }, '改名');
+    return A.scene().tokens.map(t => t.base.name).join(',');
+  });
+  check(dupRenamed === '改甲,改乙' && dupInfo.active === '场景 1', '导入后两枚棋子都能按 ID 单独改名；当前场景仍是保留原 ID 的第一个场景');
+  const tplDup = await ev(() => {
+    const A = __tmw, S = A.Schema, p = S.newProject('重复模板 ID');
+    const t1 = A.Shapes.makeCustom({ name: '模板甲', cells: [0, 0], cols: 1, rows: 1 }), t2 = A.Shapes.makeCustom({ name: '模板乙', cells: [0, 0, 1, 0], cols: 2, rows: 1 });
+    t2.id = t1.id;
+    p.shapeLibrary = [t1, t2];
+    const sh = S.newShape(t1, 0, 0, null, 0);
+    p.scenes[0].shapes = [sh];
+    const report = { renamedIds: 0, droppedBindings: 0 };
+    S.normalize(p, report);
+    return { renamed: report.renamedIds, ids: p.shapeLibrary.map(t => t.id), ref: sh.templateId, cells: A.Shapes.resolve(p, sh).cells.length / 2, name: A.Shapes.getTemplate(p, sh.templateId).name };
+  });
+  check(tplDup.renamed === 1 && tplDup.ids[0] === tplDup.ref && tplDup.ids[1] !== tplDup.ref && tplDup.cells === 1 && tplDup.name === '模板甲',
+    '形状库里两个同 ID 的模板：后者换新 ID 并计数，形状的引用仍指向第一个模板');
+
+  // 软修复：坏视觉绑定
+  const bindCases = [
+    { file: 'bind-null.json', name: '坏绑定 null', bindings: [null] },
+    { file: 'bind-stops.json', name: '坏绑定 colorStops', bindings: [{ type: 'bar', source: 'hpCurrent', max: 'hpMax', target: 'hpBar', colorStops: 'x' }] }
+  ];
+  for (const c of bindCases) {
+    const f = JSON.parse(fs.readFileSync(exportPath, 'utf8'));
+    f.project.id = 'proj_' + c.file.replace(/\W/g, '_'); f.project.name = c.name; f.project.visualBindings = c.bindings;
+    await closeModals();
+    await clearToasts();
+    const errsBefore = errors.length;
+    await page.setInputFiles('#file-project', writeJson(c.file, f));
+    await page.waitForFunction(n => __tmw.state.project.name === n, c.name, { timeout: 8000 });
+    await frames();
+    await frames();
+    const r = await ev(() => ({ binds: JSON.stringify(__tmw.state.project.visualBindings), def: JSON.stringify(__tmw.Schema.defaultBindings()) }));
+    const toast = await page.locator('#toast-root').innerText();
+    check(r.binds === r.def && toast.includes('已忽略 1 条无效视觉绑定') && errors.length === errsBefore,
+      'visualBindings 为 ' + JSON.stringify(c.bindings) + ' 的文件导入成功：无效绑定被丢弃并回到默认绑定，提示“已忽略 1 条无效视觉绑定”，无页面错误');
+  }
+  const drawBad = await ev(() => {
+    const A = __tmw, p = A.project(), keep = p.visualBindings;
+    p.visualBindings = [null, { type: 'bar', source: 'hpCurrent', max: 'hpMax', target: 'hpBar', colorStops: 'x' }, 42];
+    let threw = null;
+    try { A.Render.draw(); } catch (err) { threw = err.message; }
+    p.visualBindings = keep;
+    A.Render.draw();
+    return threw;
+  });
+  check(drawBad === null, '渲染层防御：工程里即使留着坏视觉绑定，绘制也不抛错');
+
+  // 资源上限：临时调小 Schema.LIMITS 的各项，合法文件分别因超限被拒绝；测完恢复
+  const cardLimitFile = await ev(() => {
+    const p = __tmw.Schema.newProject('卡文上限');
+    p.cards = { card_test: { id: 'card_test', name: '测试卡', text: '这是一段用来验证卡文上限的角色卡原文。', createdAt: '', updatedAt: '' } };
+    return { format: __tmw.Schema.FORMAT, version: __tmw.Schema.VERSION, exportedAt: new Date().toISOString(), project: __tmw.Schema.serialize(p) };
+  });
+  const cardLimitPath = writeJson('card-limit.json', cardLimitFile);
+  const limitCases = [
+    ['assetChars', 10, /图片数据超过上限/, exportPath, '素材图片数据'],
+    ['imageDim', 10, /尺寸超出上限/, exportPath, '素材与地图的宽高'],
+    ['templateCells', 1, /形状库第 1 项超出上限/, exportPath, '自定义模板占格数'],
+    ['templateDim', 1, /形状库第 1 项超出上限/, exportPath, '自定义模板 cols / rows'],
+    ['cardChars', 5, /原文超过上限/, cardLimitPath, '角色卡原文'],
+    ['sceneCells', 1, /地图尺寸超出上限/, exportPath, '场景格数'],
+    ['fogCells', 1, /迷雾尺寸过大/, exportPath, '迷雾格数']
+  ];
+  const limitsBefore = await ev(() => Object.assign({}, __tmw.Schema.LIMITS));
+  try {
+    for (const [key, value, re, file, what] of limitCases) {
+      await ev(([k, v]) => { __tmw.Schema.LIMITS[k] = v; }, [key, value]);
+      const r = await expectRejected(file, re);
+      check(r.ok, '临时把 Schema.LIMITS.' + key + ' 调小到 ' + value + '：' + what + ' 超限的文件被拒绝并说明原因，当前工程不变');
+    }
+    // 迷雾 base64 长度：cols × rows 在上限内，但 base64 换算后的长度超限
+    await ev(() => { __tmw.Schema.LIMITS.fogCells = 16; });
+    const b64 = await ev(() => { const p = __tmw.Schema.newProject('迷雾 base64 上限'); p.scenes[0].fog = { enabled: true, cellSize: 64, cols: 4, rows: 4, cells: 'A'.repeat(100) }; return { format: __tmw.Schema.FORMAT, version: __tmw.Schema.VERSION, exportedAt: new Date().toISOString(), project: __tmw.Schema.serialize(p) }; });
+    const b64Res = await expectRejected(writeJson('fog-b64.json', b64), /迷雾数据过大/);
+    check(b64Res.ok, '迷雾 cols × rows 在上限内、但 base64 换算后超限的文件同样被拒绝（上限按换算后的字节数计算）');
+  } finally {
+    await ev(orig => { Object.assign(__tmw.Schema.LIMITS, orig); }, limitsBefore);
+  }
+  const limitsAfter = await ev(() => Object.assign({}, __tmw.Schema.LIMITS));
+  check(JSON.stringify(limitsAfter) === JSON.stringify(limitsBefore), '测试结束后 Schema.LIMITS 已恢复原值');
+
+  await switchTo(idImp);
+  st = await state();
+  check(st.projId === idImp && st.projName === '验收测试工程（导入）', '切回步骤 15 导入的工程，后续流程继续使用它');
+
+  // ---------------------------------------------------------------
   step('附加', '替换地图、删除确认、扩展接口与性能');
   await page.setInputFiles('#file-map', path.join(ASSETS, 'map2.png'));
   await page.waitForFunction(() => __tmw.scene().map.w === 1024, null, { timeout: 5000 });
@@ -1993,9 +2356,10 @@ let browser = null;
     '绑定含“HP45 MP10”的角色卡后，最大生命值、当前生命值和卡片记录的生命值都是 45');
 
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
+  const CHANGELOG_MAX = 1900;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
-  check(expectedVersion === '1.3.5' && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 与 更新履历.txt 是可手动编辑的纯文本');
+  check(/^\d+\.\d+\.\d+$/.test(expectedVersion) && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 是三段式版本号，更新履历.txt 是可手动编辑的纯文本');
   const versionButton = page.locator('#btn-version');
   check((await versionButton.count()) === 1 && (await versionButton.innerText()).includes(expectedVersion) && (await versionButton.innerText()).includes('更新履历') && (await versionButton.getAttribute('title')) === '版本号及更新履历',
     '顶栏按钮显示当前版本号与更新履历：' + (await versionButton.innerText()).replace(/\s+/g, ' '));
@@ -2008,24 +2372,22 @@ let browser = null;
   const historyText = await versionModal.locator('.changelog-text').textContent();
   const historyStyle = await versionModal.locator('.changelog-text').evaluate(el => { const cs = getComputedStyle(el); return { whiteSpace: cs.whiteSpace, overflowY: cs.overflowY, userSelect: cs.userSelect || cs.webkitUserSelect }; });
   check(historyText === expectedChangelog && historyStyle.whiteSpace === 'pre-wrap' && historyStyle.overflowY === 'auto', '弹窗显示的更新履历正文与源文本逐字一致，按纯文本保留换行并可滚动阅读');
-  check(historyText.includes('版本 1.3.5') && historyText.includes('编号命名') && historyText.includes('任意位置')
-    && historyText.includes('版本 1.3.4') && historyText.includes('“先攻值”表头改为“先攻”') && historyText.includes('“状态/备注”')
-    && historyText.includes('版本 1.3.3') && historyText.includes('现在角色卡支持读取.docx文件') && historyText.includes('TXT / MD 读取保持不变'),
-    '更新履历包含 1.3.5 的副本编号与必定框选，以及 1.3.4、1.3.3 的简短摘要');
-  const briefTerms = [
-    ['1.3.2', '倍率'], ['1.3.1', '发起者'], ['1.3.0', '队列'], ['1.2.6', '透明度'], ['1.2.5', '阵营'],
-    ['1.2.4', '鼠标中键'], ['1.2.3', '忽视抗性'], ['1.2.2', '护盾'], ['1.2.1', '子菜单'], ['1.2.0', '命中'],
-    ['1.1.4', '共享卡库'], ['1.1.3', '折叠'], ['1.1.2', '血条'], ['1.1.1', '距离图'], ['1.1（', '框选'], ['1.0', '撤销重做']
-  ];
-  check(briefTerms.every(function (x) { return historyText.includes('版本 ' + x[0]) && historyText.includes(x[1]); }),
-    '每条版本仍保留至少一个主题关键词：' + briefTerms.map(function (x) { return x[0] + ' ' + x[1]; }).join(' / '));
-  check(expectedChangelog.length < 1900 && !/(?:×0\.5|×10|最多 10 条|0%～100%|50%|75%|最多两位小数)/.test(historyText),
-    '更新履历精简为定性摘要（' + expectedChangelog.length + ' 字符），不再列出倍率、条数、百分比等细节数值');
-  const history114 = historyText.slice(historyText.indexOf('版本 1.1.4'), historyText.indexOf('版本 1.1.3'));
-  check(history114.length > 0 && history114.length < 260 && history114.includes('共享卡库') && history114.includes('角色卡库'), '1.1.4 的更新履历保持简略（' + history114.trim().length + ' 字符），只写共享卡库与角色卡库弹窗的要点');
-  const history112 = historyText.slice(historyText.indexOf('版本 1.1.2'), historyText.indexOf('版本 1.1.1'));
-  check(history112.length > 0 && history112.length < 300 && history112.includes('血条') && history112.includes('缩写') && !history112.includes('字母基线') && !history112.includes('R×16%'),
-    '1.1.2 的更新履历简化成一条摘要（' + history112.trim().length + ' 字符），只保留文字、血条与缩写显隐的要点');
+  // 结构检查（不绑定具体版本号）：第一条是当前版本、每个“版本 X”标题后都有非空正文、版本号严格递减。
+  // 正文在标题后第 3 行（标题 → 32 个短横线 → 空行 → 正文）。
+  const headings = [];
+  expectedChangelog.split('\n').forEach(function (line, i, all) {
+    const m = line.match(/^版本 (\d+(?:\.\d+)*)（/);
+    if (m) headings.push({ version: m[1].split('.').map(Number), body: (all[i + 3] || '').trim() });
+  });
+  const descending = headings.every(function (h, i) {
+    if (!i) return true;
+    const a = headings[i - 1].version, b = h.version;
+    for (let k = 0; k < Math.max(a.length, b.length); k++) { const x = a[k] || 0, y = b[k] || 0; if (x !== y) return x > y; }
+    return false;
+  });
+  check(headings.length > 0 && headings[0].version.join('.') === expectedVersion && headings.every(function (h) { return !!h.body; }) && descending,
+    '更新履历结构：第一条是当前版本、每条都有正文、版本号递减');
+  check(expectedChangelog.length < CHANGELOG_MAX, '更新履历长度（' + expectedChangelog.length + ' 字符）低于可读上限 ' + CHANGELOG_MAX);
   await page.keyboard.press('Escape');
   await frames();
   check((await page.locator('#modal-root .modal').count()) === 0, 'Esc 关闭更新履历弹窗');

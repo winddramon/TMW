@@ -116,7 +116,7 @@ let browser = null;
     const A = __tmw, S = A.Schema, p = A.project();
     const fresh = S.newToken({});
     return {
-      version: A.UI.appInfo().version, schemaVersion: S.VERSION, defaultId: S.DEFAULT_FACTION_ID, nameMax: S.FACTION_NAME_MAX,
+      version: A.UI.appInfo().version, button: document.getElementById('btn-version').innerText, schemaVersion: S.VERSION, defaultId: S.DEFAULT_FACTION_ID, nameMax: S.FACTION_NAME_MAX,
       builtins: S.FACTION_BUILTINS.map(f => f.id + ':' + f.name + ':' + f.shape + ':' + f.borderColor),
       table: S.factionList(p).map(f => f.id + ':' + f.name + ':' + f.shape + ':' + f.borderColor + ':' + f.builtin),
       raw: Object.keys(p.factions).join('|'),
@@ -126,7 +126,7 @@ let browser = null;
       fields: S.FIELDS.map(f => f.id).join('|')
     };
   });
-  check(boot.version === '1.3.5' && boot.schemaVersion === 2, '应用版本 1.3.5；阵营是向后兼容的新增数据，工程数据版本仍为 2');
+  check(/^\d+\.\d+\.\d+$/.test(boot.version) && boot.button.includes(boot.version) && boot.schemaVersion === 2, '应用版本号是三段式版本号，顶栏同步显示；阵营是向后兼容的新增数据，工程数据版本仍为 2');
   check(boot.defaultId === 'fac_none' && boot.nameMax === 20
     && boot.builtins.join('|') === 'fac_none:无:square:#7f8c8d|fac_ally:盟友:circle:#3498db|fac_enemy:敌人:cut:#e74c3c|fac_third:第三方:cut:#f1c40f',
     '内置四个阵营：无（方形灰边）、盟友（圆形蓝边）、敌人（切角方形红边）、第三方（切角方形黄边）');
