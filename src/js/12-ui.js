@@ -186,13 +186,16 @@ UI.init = function () {
   window.addEventListener('blur', function () { UI.hideMenu(); UI.closeShapeMenu(); UI.closeToolMenu(); });
   window.addEventListener('resize', function () { if (UI.shapeMenu.open) UI.renderShapeMenu(); if (UI.toolMenu.open) UI.renderToolMenu(); });
   UI.initTableResizer();
+  UI.initTip();
 };
 
 UI.renderToolbar = function () {
   document.querySelectorAll('#tool-buttons .tool-btn[data-tool]').forEach(function (b) {
+    const def = Tools.defs[b.getAttribute('data-tool')];
     const on = b.getAttribute('data-tool') === Tools.currentId;
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (def) { b.setAttribute('data-tip-title', def.label); setTipText(b, def.hint || ''); }   // 悬停气泡：工具名做标题、hint 做正文
   });
   // 工具子菜单入口：组内任一工具激活时高亮入口，菜单展开状态另由 aria-expanded 表示
   document.querySelectorAll('#tool-buttons .tool-menu-btn').forEach(function (b) {
@@ -200,14 +203,18 @@ UI.renderToolbar = function () {
     const on = !!(g && g.tools.indexOf(Tools.currentId) >= 0);
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (g) {   // 子菜单入口的悬停气泡：组内各工具的“名称：说明”逐行列出
+      b.setAttribute('data-tip-title', g.label);
+      setTipText(b, g.tools.map(function (id) { const d = Tools.defs[id]; return d ? d.label + '：' + (d.hint || '') : ''; }).filter(Boolean).join('\n'));
+    }
   });
   UI.syncToolMenuButtons();
   if (UI.toolMenu.open) UI.renderToolMenu();
   const u = $('btn-undo'), r = $('btn-redo');
   u.disabled = !History.canUndo();
   r.disabled = !History.canRedo();
-  u.title = History.canUndo() ? '撤销：' + History.undoLabel() : '没有可撤销的操作';
-  r.title = History.canRedo() ? '重做：' + History.redoLabel() : '没有可重做的操作';
+  setTipText(u, History.canUndo() ? '撤销：' + History.undoLabel() : '没有可撤销的操作');
+  setTipText(r, History.canRedo() ? '重做：' + History.redoLabel() : '没有可重做的操作');
   UI.updateZoom();
   UI.renderToolOptions(false);
   UI.updateSaveStatus();
@@ -320,7 +327,7 @@ UI.renderToolOptions = function (force) {
   UI._optTool = id; UI._optSig = sig;
   const ui = App.state.ui;
   const kids = [];
-  if (id !== 'hit' && id !== 'damage') kids.push(h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')));
+  // 工具说明不常驻选项条：改由顶栏工具按钮的悬停气泡给出（见 UI.initTip）。
   if (id === 'select') {
     kids.push(h('span', {class:'muted'}, '框选类型：'));
     [['token', '棋子'], ['area', '形状'], ['terrain', '地形']].forEach(function (entry) {
@@ -368,10 +375,9 @@ UI.renderToolOptions = function (force) {
       onchange: function (ev) { ui.hitRange = U.clamp(Math.round(Number(ev.target.value) || 1), 1, 5); Render.requestDraw(); }},
       [1, 2, 3, 4, 5].map(function (n) { return h('option', {value:String(n)}, n + ' 格'); }));
     hitRange.value = String(ui.hitRange);
-    // 命中工具条与伤害工具条一样固定两行：第一行是提示语与判定参数，第二行是阵营过滤器与操作按钮。
+    // 命中工具条与伤害工具条一样固定两行：第一行是发起者与判定参数，第二行是阵营过滤器与操作按钮。
     kids.push(
       h('div', {class:'tool-options-row'},
-        h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')),
         initiatorGroup('hit'),
         h('label', {class:'hit-option', for:'hit-value'}, h('span', null, '命中值'), hitValue),
         h('label', {class:'hit-option', for:'hit-range'}, h('span', null, '命中范围'), hitRange)),
@@ -416,7 +422,6 @@ UI.renderToolOptions = function (force) {
       h('span', {id:'damage-rounding-slot'}, ...damageRoundingControl()));
     kids.push(
       h('div', {class:'tool-options-row'},
-        h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')),
         initiatorGroup('damage'),
         h('label', {class:'hit-option', for:'damage-value'}, h('span', null, '伤害值'), damageValue),
         h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
@@ -487,6 +492,98 @@ UI.closeToolMenu = function () {
   UI.toolMenu.open = null;
   $('tool-menu-root').replaceChildren();
   UI.syncToolMenuButtons();
+};
+
+// ---------- 顶栏悬停气泡：把顶栏元素的 title 升级成即时、深色、可键盘聚焦的提示 ----------
+// 只接管 #topbar 里的 title（工具按钮的工具说明、撤销 / 重做的当前操作等），其余位置的 title 保持浏览器默认。
+// 显示期间把 title 临时摘下，避免系统气泡稍后再弹一次；收起时原样放回。
+UI.tip = { anchor: null, text: '', pending: null, timer: 0 };
+const TIP_DELAY = 220;   // 鼠标扫过顶栏时的停顿阈值（毫秒）；键盘聚焦不延迟
+
+function tipAnchorAt(target) {
+  if (!target || !target.closest) return null;
+  if (UI.tip.anchor && UI.tip.anchor.contains(target)) return UI.tip.anchor;
+  return target.closest('#topbar [title]');
+}
+function clearTipTimer() {
+  const t = UI.tip;
+  if (t.timer) { clearTimeout(t.timer); t.timer = 0; }
+  t.pending = null;
+}
+// 设置一个顶栏元素的说明文字；气泡正显示着它时只记下新值，收起时放回（不覆盖成旧值）。
+function setTipText(el, text) {
+  if (UI.tip.anchor === el) { UI.tip.text = text; return; }
+  el.title = text;
+}
+UI.hideTip = function () {
+  const t = UI.tip, a = t.anchor;
+  clearTipTimer();
+  if (!a) return;
+  if (!a.hasAttribute('title')) a.setAttribute('title', t.text);
+  a.removeAttribute('aria-describedby');
+  t.anchor = null; t.text = '';
+  $('tip-root').replaceChildren();
+};
+function showTip(anchor) {
+  const text = anchor.getAttribute('title');
+  if (!text) return;
+  UI.hideTip();
+  const t = UI.tip;
+  t.anchor = anchor; t.text = text;
+  anchor.removeAttribute('title');
+  const box = h('div', {class:'tip', id:'ui-tip', role:'tooltip'});
+  const title = anchor.getAttribute('data-tip-title');
+  if (title) box.appendChild(h('div', {class:'tip-title'}, title));
+  text.split('\n').forEach(function (line) { if (line) box.appendChild(h('div', {class:'tip-line'}, line)); });
+  $('tip-root').appendChild(box);
+  anchor.setAttribute('aria-describedby', 'ui-tip');
+  // 定位在按钮正下方并保持完整可见；下方放不下时翻到按钮上方。
+  const r = anchor.getBoundingClientRect(), w = box.offsetWidth, hgt = box.offsetHeight;
+  let top = r.bottom + 6;
+  if (top + hgt > window.innerHeight - 6) top = Math.max(6, r.top - hgt - 6);
+  box.style.left = Math.max(6, Math.min(r.left, window.innerWidth - w - 6)) + 'px';
+  box.style.top = top + 'px';
+}
+function scheduleTip(anchor) {
+  const t = UI.tip;
+  if (t.anchor && t.anchor !== anchor) UI.hideTip();
+  clearTipTimer();
+  t.pending = anchor;
+  t.timer = setTimeout(function () {
+    t.timer = 0; t.pending = null;
+    if (anchor.isConnected && anchor.hasAttribute('title')) showTip(anchor);
+  }, TIP_DELAY);
+}
+UI.initTip = function () {
+  const bar = $('topbar');
+  bar.addEventListener('pointerover', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (a && a !== UI.tip.anchor) scheduleTip(a);
+  });
+  bar.addEventListener('pointerout', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (!a || (ev.relatedTarget && a.contains(ev.relatedTarget))) return;
+    if (a === UI.tip.anchor || a === UI.tip.pending) UI.hideTip();
+  });
+  bar.addEventListener('focusin', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (a && a !== UI.tip.anchor) showTip(a);
+  });
+  bar.addEventListener('focusout', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (a && a === UI.tip.anchor) UI.hideTip();
+  });
+  bar.addEventListener('click', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (a && !a.hasAttribute('data-tool')) UI.hideTip();   // 会打开弹窗 / 子菜单或改变自身说明的按钮：先收起
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    const a = UI.tip.anchor;
+    if (a && !a.contains(ev.target)) UI.hideTip();
+  }, true);
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') UI.hideTip(); });
+  window.addEventListener('blur', UI.hideTip);
+  window.addEventListener('resize', UI.hideTip);
 };
 
 // 单选棋子右键的“发起命中 / 发起伤害”：只切换工具并填写发起者，不掷骰、不判定、不写历史。
@@ -715,7 +812,7 @@ UI.updateSaveStatus = function () {
   else if (s.state === 'failed') { text = '保存失败'; cls = 'failed'; }
   el.textContent = text;
   el.className = 'save-status ' + cls;
-  el.title = s.state === 'failed' ? '浏览器本地存储空间不足或不可用，请使用“导出工程”备份' : '工程自动保存在当前浏览器中，不上传任何服务';
+  setTipText(el, s.state === 'failed' ? '浏览器本地存储空间不足或不可用，请使用“导出工程”备份' : '工程自动保存在当前浏览器中，不上传任何服务');
 };
 UI.updateStatus = function (p) {
   const scene = App.scene(), tool = Tools.current();

@@ -51,7 +51,6 @@ button { cursor: pointer; }
 .save-status.failed { color: #ffb4ae; border-color: #7d322d; background: #3a1c1a; }
 
 #tool-options { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-#tool-options .hint { color: var(--muted); }
 #tool-options input[type="range"] { width: 140px; }
 .hit-option { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .hit-option .hit-value { width: 132px; }
@@ -216,6 +215,11 @@ textarea { resize: vertical; min-height: 46px; }
 .tool-subitem.active { background: var(--accent); border-color: var(--accent); color: #06101f; font-weight: 600; }
 .tool-subitem.active::after { content: "✓"; margin-left: 12px; font-size: 12px; }
 .tool-subitem:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+
+/* 顶栏悬停气泡：工具说明等 title 提示在这里即时显示，不占任何布局。层级在普通界面之上、弹窗与菜单之下。 */
+.tip { position: fixed; z-index: 950; max-width: 360px; padding: 7px 10px; background: var(--panel-3); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.45); color: var(--text); font-size: 12px; line-height: 1.55; pointer-events: none; }
+.tip-title { font-weight: 600; color: #fff; margin-bottom: 2px; }
+.tip-line + .tip-line { margin-top: 5px; }
 
 /* 纹理色板：地形库和地形面板 */
 .tex-group { margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
@@ -383,7 +387,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.4.0 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.4.1 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -417,13 +421,14 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <div id="menu-root"></div>
 <div id="submenu-root"></div>
 <div id="tool-menu-root"></div>
+<div id="tip-root"></div>
 <div id="toast-root"></div>
 <input type="file" id="file-map" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-token" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".docx,.doc,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.4.0","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.4.0（2026-12-29）\n--------------------------------\n\n· 数据表顶端新增回合与轮次控制条，可按先攻顺序推进阶段、跳过回合、安排突袭轮，并标记本轮已行动的角色。\n\n版本 1.3.6（2026-12-29）\n--------------------------------\n\n· 修复切换工程丢失未保存修改与几何缓存串用，加固工程导入校验。\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.4.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.4.1（2026-12-30）\n--------------------------------\n\n· 工具说明改为顶栏按钮的悬停气泡，不再占用工具选项条。\n\n版本 1.4.0（2026-12-29）\n--------------------------------\n\n· 数据表顶端新增回合与轮次控制条，可按先攻顺序推进阶段、跳过回合、安排突袭轮，并标记本轮已行动的角色。\n\n版本 1.3.6（2026-12-29）\n--------------------------------\n\n· 修复切换工程丢失未保存修改与几何缓存串用，加固工程导入校验。\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -7893,13 +7898,16 @@ UI.init = function () {
   window.addEventListener('blur', function () { UI.hideMenu(); UI.closeShapeMenu(); UI.closeToolMenu(); });
   window.addEventListener('resize', function () { if (UI.shapeMenu.open) UI.renderShapeMenu(); if (UI.toolMenu.open) UI.renderToolMenu(); });
   UI.initTableResizer();
+  UI.initTip();
 };
 
 UI.renderToolbar = function () {
   document.querySelectorAll('#tool-buttons .tool-btn[data-tool]').forEach(function (b) {
+    const def = Tools.defs[b.getAttribute('data-tool')];
     const on = b.getAttribute('data-tool') === Tools.currentId;
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (def) { b.setAttribute('data-tip-title', def.label); setTipText(b, def.hint || ''); }   // 悬停气泡：工具名做标题、hint 做正文
   });
   // 工具子菜单入口：组内任一工具激活时高亮入口，菜单展开状态另由 aria-expanded 表示
   document.querySelectorAll('#tool-buttons .tool-menu-btn').forEach(function (b) {
@@ -7907,14 +7915,18 @@ UI.renderToolbar = function () {
     const on = !!(g && g.tools.indexOf(Tools.currentId) >= 0);
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (g) {   // 子菜单入口的悬停气泡：组内各工具的“名称：说明”逐行列出
+      b.setAttribute('data-tip-title', g.label);
+      setTipText(b, g.tools.map(function (id) { const d = Tools.defs[id]; return d ? d.label + '：' + (d.hint || '') : ''; }).filter(Boolean).join('\n'));
+    }
   });
   UI.syncToolMenuButtons();
   if (UI.toolMenu.open) UI.renderToolMenu();
   const u = $('btn-undo'), r = $('btn-redo');
   u.disabled = !History.canUndo();
   r.disabled = !History.canRedo();
-  u.title = History.canUndo() ? '撤销：' + History.undoLabel() : '没有可撤销的操作';
-  r.title = History.canRedo() ? '重做：' + History.redoLabel() : '没有可重做的操作';
+  setTipText(u, History.canUndo() ? '撤销：' + History.undoLabel() : '没有可撤销的操作');
+  setTipText(r, History.canRedo() ? '重做：' + History.redoLabel() : '没有可重做的操作');
   UI.updateZoom();
   UI.renderToolOptions(false);
   UI.updateSaveStatus();
@@ -8027,7 +8039,7 @@ UI.renderToolOptions = function (force) {
   UI._optTool = id; UI._optSig = sig;
   const ui = App.state.ui;
   const kids = [];
-  if (id !== 'hit' && id !== 'damage') kids.push(h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')));
+  // 工具说明不常驻选项条：改由顶栏工具按钮的悬停气泡给出（见 UI.initTip）。
   if (id === 'select') {
     kids.push(h('span', {class:'muted'}, '框选类型：'));
     [['token', '棋子'], ['area', '形状'], ['terrain', '地形']].forEach(function (entry) {
@@ -8075,10 +8087,9 @@ UI.renderToolOptions = function (force) {
       onchange: function (ev) { ui.hitRange = U.clamp(Math.round(Number(ev.target.value) || 1), 1, 5); Render.requestDraw(); }},
       [1, 2, 3, 4, 5].map(function (n) { return h('option', {value:String(n)}, n + ' 格'); }));
     hitRange.value = String(ui.hitRange);
-    // 命中工具条与伤害工具条一样固定两行：第一行是提示语与判定参数，第二行是阵营过滤器与操作按钮。
+    // 命中工具条与伤害工具条一样固定两行：第一行是发起者与判定参数，第二行是阵营过滤器与操作按钮。
     kids.push(
       h('div', {class:'tool-options-row'},
-        h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')),
         initiatorGroup('hit'),
         h('label', {class:'hit-option', for:'hit-value'}, h('span', null, '命中值'), hitValue),
         h('label', {class:'hit-option', for:'hit-range'}, h('span', null, '命中范围'), hitRange)),
@@ -8123,7 +8134,6 @@ UI.renderToolOptions = function (force) {
       h('span', {id:'damage-rounding-slot'}, ...damageRoundingControl()));
     kids.push(
       h('div', {class:'tool-options-row'},
-        h('span', {class:'hint'}, tool.label + '：' + (tool.hint || '')),
         initiatorGroup('damage'),
         h('label', {class:'hit-option', for:'damage-value'}, h('span', null, '伤害值'), damageValue),
         h('label', {class:'hit-option', for:'damage-type'}, h('span', null, '类型'), damageType),
@@ -8194,6 +8204,98 @@ UI.closeToolMenu = function () {
   UI.toolMenu.open = null;
   $('tool-menu-root').replaceChildren();
   UI.syncToolMenuButtons();
+};
+
+// ---------- 顶栏悬停气泡：把顶栏元素的 title 升级成即时、深色、可键盘聚焦的提示 ----------
+// 只接管 #topbar 里的 title（工具按钮的工具说明、撤销 / 重做的当前操作等），其余位置的 title 保持浏览器默认。
+// 显示期间把 title 临时摘下，避免系统气泡稍后再弹一次；收起时原样放回。
+UI.tip = { anchor: null, text: '', pending: null, timer: 0 };
+const TIP_DELAY = 220;   // 鼠标扫过顶栏时的停顿阈值（毫秒）；键盘聚焦不延迟
+
+function tipAnchorAt(target) {
+  if (!target || !target.closest) return null;
+  if (UI.tip.anchor && UI.tip.anchor.contains(target)) return UI.tip.anchor;
+  return target.closest('#topbar [title]');
+}
+function clearTipTimer() {
+  const t = UI.tip;
+  if (t.timer) { clearTimeout(t.timer); t.timer = 0; }
+  t.pending = null;
+}
+// 设置一个顶栏元素的说明文字；气泡正显示着它时只记下新值，收起时放回（不覆盖成旧值）。
+function setTipText(el, text) {
+  if (UI.tip.anchor === el) { UI.tip.text = text; return; }
+  el.title = text;
+}
+UI.hideTip = function () {
+  const t = UI.tip, a = t.anchor;
+  clearTipTimer();
+  if (!a) return;
+  if (!a.hasAttribute('title')) a.setAttribute('title', t.text);
+  a.removeAttribute('aria-describedby');
+  t.anchor = null; t.text = '';
+  $('tip-root').replaceChildren();
+};
+function showTip(anchor) {
+  const text = anchor.getAttribute('title');
+  if (!text) return;
+  UI.hideTip();
+  const t = UI.tip;
+  t.anchor = anchor; t.text = text;
+  anchor.removeAttribute('title');
+  const box = h('div', {class:'tip', id:'ui-tip', role:'tooltip'});
+  const title = anchor.getAttribute('data-tip-title');
+  if (title) box.appendChild(h('div', {class:'tip-title'}, title));
+  text.split('\n').forEach(function (line) { if (line) box.appendChild(h('div', {class:'tip-line'}, line)); });
+  $('tip-root').appendChild(box);
+  anchor.setAttribute('aria-describedby', 'ui-tip');
+  // 定位在按钮正下方并保持完整可见；下方放不下时翻到按钮上方。
+  const r = anchor.getBoundingClientRect(), w = box.offsetWidth, hgt = box.offsetHeight;
+  let top = r.bottom + 6;
+  if (top + hgt > window.innerHeight - 6) top = Math.max(6, r.top - hgt - 6);
+  box.style.left = Math.max(6, Math.min(r.left, window.innerWidth - w - 6)) + 'px';
+  box.style.top = top + 'px';
+}
+function scheduleTip(anchor) {
+  const t = UI.tip;
+  if (t.anchor && t.anchor !== anchor) UI.hideTip();
+  clearTipTimer();
+  t.pending = anchor;
+  t.timer = setTimeout(function () {
+    t.timer = 0; t.pending = null;
+    if (anchor.isConnected && anchor.hasAttribute('title')) showTip(anchor);
+  }, TIP_DELAY);
+}
+UI.initTip = function () {
+  const bar = $('topbar');
+  bar.addEventListener('pointerover', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (a && a !== UI.tip.anchor) scheduleTip(a);
+  });
+  bar.addEventListener('pointerout', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (!a || (ev.relatedTarget && a.contains(ev.relatedTarget))) return;
+    if (a === UI.tip.anchor || a === UI.tip.pending) UI.hideTip();
+  });
+  bar.addEventListener('focusin', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (a && a !== UI.tip.anchor) showTip(a);
+  });
+  bar.addEventListener('focusout', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (a && a === UI.tip.anchor) UI.hideTip();
+  });
+  bar.addEventListener('click', function (ev) {
+    const a = tipAnchorAt(ev.target);
+    if (a && !a.hasAttribute('data-tool')) UI.hideTip();   // 会打开弹窗 / 子菜单或改变自身说明的按钮：先收起
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    const a = UI.tip.anchor;
+    if (a && !a.contains(ev.target)) UI.hideTip();
+  }, true);
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') UI.hideTip(); });
+  window.addEventListener('blur', UI.hideTip);
+  window.addEventListener('resize', UI.hideTip);
 };
 
 // 单选棋子右键的“发起命中 / 发起伤害”：只切换工具并填写发起者，不掷骰、不判定、不写历史。
@@ -8422,7 +8524,7 @@ UI.updateSaveStatus = function () {
   else if (s.state === 'failed') { text = '保存失败'; cls = 'failed'; }
   el.textContent = text;
   el.className = 'save-status ' + cls;
-  el.title = s.state === 'failed' ? '浏览器本地存储空间不足或不可用，请使用“导出工程”备份' : '工程自动保存在当前浏览器中，不上传任何服务';
+  setTipText(el, s.state === 'failed' ? '浏览器本地存储空间不足或不可用，请使用“导出工程”备份' : '工程自动保存在当前浏览器中，不上传任何服务');
 };
 UI.updateStatus = function (p) {
   const scene = App.scene(), tool = Tools.current();

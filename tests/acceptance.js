@@ -463,7 +463,7 @@ let browser = null;
   await tool('measure');
   const afterPickMeasure = await ev(() => ({ tool: __tmw.Tools.currentId, menu: document.querySelectorAll('.tool-submenu').length, active: document.querySelector('#tool-buttons .tool-menu-btn').classList.contains('active'), status: document.getElementById('status-tool').innerText, buttons: Array.from(document.querySelectorAll('#tool-options button')).map(b => b.innerText) }));
   check(afterPickMeasure.tool === 'measure' && afterPickMeasure.menu === 0 && afterPickMeasure.active && afterPickMeasure.status === '工具：测量' && afterPickMeasure.buttons.includes('清除测量线') && afterPickMeasure.buttons.includes('退出测量工具'),
-    '从子菜单选择“测量”后进入测距工具：菜单收起、入口高亮、第二行仍是测量工具说明与选项');
+    '从子菜单选择“测量”后进入测距工具：菜单收起、入口高亮、选项条只有测量工具的选项（说明在顶栏“指示”入口的悬停气泡里）');
   await dragMap(64, 64, 256, 256);
   let m = await ev(() => __tmw.Tools.state.m);
   check(m && Math.abs(m.x1 - m.x0 - 192) < 0.01 && Math.abs(m.y1 - m.y0 - 192) < 0.01, '测量线从 (64,64) 到 (256,256)');

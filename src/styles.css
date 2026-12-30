@@ -45,7 +45,6 @@ button { cursor: pointer; }
 .save-status.failed { color: #ffb4ae; border-color: #7d322d; background: #3a1c1a; }
 
 #tool-options { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-#tool-options .hint { color: var(--muted); }
 #tool-options input[type="range"] { width: 140px; }
 .hit-option { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .hit-option .hit-value { width: 132px; }
@@ -210,6 +209,11 @@ textarea { resize: vertical; min-height: 46px; }
 .tool-subitem.active { background: var(--accent); border-color: var(--accent); color: #06101f; font-weight: 600; }
 .tool-subitem.active::after { content: "✓"; margin-left: 12px; font-size: 12px; }
 .tool-subitem:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+
+/* 顶栏悬停气泡：工具说明等 title 提示在这里即时显示，不占任何布局。层级在普通界面之上、弹窗与菜单之下。 */
+.tip { position: fixed; z-index: 950; max-width: 360px; padding: 7px 10px; background: var(--panel-3); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.45); color: var(--text); font-size: 12px; line-height: 1.55; pointer-events: none; }
+.tip-title { font-weight: 600; color: #fff; margin-bottom: 2px; }
+.tip-line + .tip-line { margin-top: 5px; }
 
 /* 纹理色板：地形库和地形面板 */
 .tex-group { margin: 8px 0 4px; font-size: 12px; color: var(--muted); }

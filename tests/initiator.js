@@ -125,8 +125,17 @@ let browser = null;
     '命中工具条固定两行、1440×900 下不横向溢出且高度为 ' + hitInfo.height + 'px');
   check(JSON.stringify(hitInfo.rowControls[0]) === JSON.stringify(['hit-initiator', 'hit-value', 'hit-range'])
     && JSON.stringify(hitInfo.rowControls[1]) === JSON.stringify(['hit-faction', 'hit-faction-invert', 'btn-clear-hit-marks', '退出命中工具'])
-    && hitInfo.hints[0].startsWith('命中：') && hitInfo.hints[1] === '',
-    '命中第一行是提示语 + 发起者 + 命中值 + 命中范围，第二行是阵营过滤器 + 清除命中标记 + 退出命中工具');
+    && hitInfo.hints[0] === '' && hitInfo.hints[1] === '',
+    '命中工具条不含提示语：第一行是发起者 + 命中值 + 命中范围，第二行是阵营过滤器 + 清除命中标记 + 退出命中工具');
+  // 工具说明已从工具选项条移到顶栏按钮的悬停气泡：悬停“命中”按钮即出现
+  await page.locator('#tool-buttons .tool-btn[data-tool="hit"]').hover();
+  await page.locator('#tip-root .tip').waitFor({ state: 'visible' });
+  const hitTip = await ev(() => {
+    const tip = document.querySelector('#tip-root .tip');
+    return { title: (tip.querySelector('.tip-title') || {}).textContent || '', body: Array.from(tip.querySelectorAll('.tip-line')).map(x => x.textContent).join('\n') };
+  });
+  check(hitTip.title === '命中' && hitTip.body.startsWith('填写 d20＋加值') && hitTip.body.includes('只重新判定范围内的棋子'),
+    '命中工具的说明改为顶栏“命中”按钮的悬停气泡：标题是“命中”，正文说明填写命中值、选择范围并点击地图');
   check(hitInfo.hitValue === null && hitInfo.hitRange === 1 && hitInfo.faction === '' && hitInfo.invert === false,
     '加入发起者后，命中值、范围、阵营过滤器的原有默认值不变');
 

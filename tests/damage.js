@@ -212,7 +212,7 @@ let browser = null;
         const c = document.getElementById('damage-ignore'), v = document.getElementById('damage-ignore-value');
         return c && v ? { type: c.type, checked: c.checked, value: v.value, numType: v.type, min: v.getAttribute('min'), step: v.getAttribute('step'), aria: v.getAttribute('aria-label'), inBox: box.contains(c) && box.contains(v) } : null;
       })(),
-      hint: box.querySelector('.hint').textContent,
+      hint: box.querySelector('.hint') ? box.querySelector('.hint').textContent : '',
       filter: (function () {
         const s = document.getElementById('damage-faction'), c = document.getElementById('damage-faction-invert');
         return s && c ? { label: s.previousElementSibling ? s.previousElementSibling.textContent : '',
@@ -223,6 +223,13 @@ let browser = null;
       optionsTop: box.getBoundingClientRect().top, topbarBottom: document.getElementById('topbar').getBoundingClientRect().bottom,
       optionsHeight: Math.round(box.getBoundingClientRect().height)
     };
+  });
+  // 工具说明已从工具选项条移到顶栏按钮的悬停气泡：悬停“伤害”按钮即出现
+  await page.locator('#tool-buttons .tool-btn[data-tool="damage"]').hover();
+  await page.locator('#tip-root .tip').waitFor({ state: 'visible' });
+  const damageTip = await ev(() => {
+    const tip = document.querySelector('#tip-root .tip');
+    return { title: (tip.querySelector('.tip-title') || {}).textContent || '', body: Array.from(tip.querySelectorAll('.tip-line')).map(x => x.textContent).join('\n') };
   });
   check(options.tool === 'damage' && options.value === null && options.type === '' && options.type2 === '' && options.range === 1
     && options.input.type === 'number' && options.input.min === '0' && options.input.step === '1' && options.input.value === '',
@@ -236,16 +243,17 @@ let browser = null;
     '范围仍是 1～5 格；按钮依次为处理伤害、清除伤害标记、处理明细、退出伤害工具');
   check(options.twoRows && options.rowCount === 2 && !options.break
     && JSON.stringify(options.rows[0].controls) === JSON.stringify(['damage-initiator', 'damage-value', 'damage-type', 'damage-type2', 'damage-range'])
-    && options.rows[0].hint && !options.rows[0].faction && !options.rows[0].ignoreGroup
+    && !options.rows[0].hint && !options.rows[0].faction && !options.rows[0].ignoreGroup
     && JSON.stringify(options.rows[1].controls) === JSON.stringify(['damage-faction', 'damage-faction-invert',
       'damage-attack-multiplier', 'damage-defense-multiplier', 'damage-ignore', 'damage-ignore-value',
       'btn-apply-damage', 'btn-clear-damage-marks', 'btn-damage-detail', '退出伤害工具'])
     && !options.rows[1].hint && options.rows[1].faction && options.rows[1].ignoreGroup,
-    '伤害工具条固定两行：第一行是提示语 + 发起者 + 伤害值 / 类型 / 第二类型 / 范围，第二行依次是阵营过滤器、两个倍率、忽视抗性与四个按钮；旧 .tool-options-break 已不存在');
+    '伤害工具条固定两行且不含提示语：第一行是发起者 + 伤害值 / 类型 / 第二类型 / 范围，第二行依次是阵营过滤器、两个倍率、忽视抗性与四个按钮；旧 .tool-options-break 已不存在');
   check(options.ignore && options.ignore.type === 'checkbox' && options.ignore.checked === false && options.ignore.numType === 'number'
     && options.ignore.min === '0' && options.ignore.step === '1' && options.ignore.value === '' && options.ignore.aria === '忽视抗性值' && options.ignore.inBox
-    && options.hint === '伤害：填值选类型点地图；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
-    '伤害工具条提供默认不勾选的“忽视抗性”复选框和对应的非负整数数值框（初始为空、step=1）；提示语说明“已有首条则入队；处理时先扣首条，再按当时抗性逐条结算”');
+    && options.hint === '' && damageTip.title === '伤害'
+    && damageTip.body === '填值选类型点地图；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
+    '伤害工具条提供默认不勾选的“忽视抗性”复选框和对应的非负整数数值框（初始为空、step=1）；选项条里不再有提示语，顶栏“伤害”按钮的悬停气泡说明“已有首条则入队；处理时先扣首条，再按当时抗性逐条结算”');
   check(options.filter && options.filter.label === '目标阵营' && options.filter.value === '' && options.filter.checked === false && options.filter.inBox && options.filter.group
     && options.filter.options.join('|') === ':全部阵营|fac_none:无|fac_ally:盟友|fac_enemy:敌人|fac_third:第三方',
     '伤害工具条的“目标阵营”下拉框默认“全部阵营”（不过滤）并列出四个内置阵营，“反转”复选框默认不勾选');

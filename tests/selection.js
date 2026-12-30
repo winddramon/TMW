@@ -118,9 +118,19 @@ let browser = null;
   });
   check(defaults.token && defaults.area && !defaults.terrain && defaultBoxes.join() === 'true,true,false',
     '默认框选选项：棋子、形状勾选，地形不勾选');
-  const selectHintText = await page.locator('#tool-options .hint').innerText();
-  check(selectHintText.includes('按住 Ctrl') && selectHintText.includes('任意位置') && selectHintText.includes('Shift 追加'),
-    '选择工具提示写明按住 Ctrl 可从任意位置拖动必定框选，并可再加 Shift 追加');
+  // 工具说明已从工具选项条移到顶栏按钮的悬停气泡：悬停“选择”按钮即出现，移开即收起
+  await page.locator('#tool-buttons .tool-btn[data-tool="select"]').hover();
+  await page.locator('#tip-root .tip').waitFor({ state: 'visible' });
+  const selectTip = await ev(() => {
+    const tip = document.querySelector('#tip-root .tip'), btn = document.querySelector('#tool-buttons .tool-btn[data-tool="select"]');
+    const r = tip.getBoundingClientRect(), b = btn.getBoundingClientRect();
+    return { text: tip.innerText, title: (tip.querySelector('.tip-title') || {}).textContent || '', below: r.top >= b.bottom,
+      hintInOptions: !!document.querySelector('#tool-options .hint'), optionsHeight: Math.round(document.getElementById('tool-options').getBoundingClientRect().height) };
+  });
+  check(selectTip.text.includes('按住 Ctrl') && selectTip.text.includes('任意位置') && selectTip.text.includes('Shift 追加') && selectTip.title === '选择',
+    '选择工具的说明改为顶栏按钮的悬停气泡：标题是“选择”，正文写明按住 Ctrl 可从任意位置拖动必定框选，并可再加 Shift 追加');
+  check(selectTip.below && !selectTip.hintInOptions && selectTip.optionsHeight <= 34,
+    '气泡显示在按钮下方且不占布局：工具选项条不再有提示文字，选择工具的选项条保持单行（' + selectTip.optionsHeight + 'px）');
   const cam0 = st.cam;
   await dragMap(100, 100, 360, 360);
   st = await info();
@@ -1090,7 +1100,8 @@ let browser = null;
   check(forceCursor === 'crosshair', '选择工具下按住 Ctrl 悬停时显示十字光标，提示拖动会进入框选');
 
   // 从地形内部起手，拖到一半松开 Ctrl 仍继续框选；不移动地形或任何对象。
-  const midDrag = await mapToPage(400, 320), startDrag = await mapToPage(200, 100);
+  // 终点比方形下沿（y=320）多出 16px：正好压在下沿上时，是否算“完整包住”取决于指针坐标的浮点舍入（容差只有 1e-6），窗口布局一变就会翻转。
+  const midDrag = await mapToPage(400, 336), startDrag = await mapToPage(200, 100);
   await page.keyboard.down('Control');
   await page.mouse.move(startDrag.x, startDrag.y);
   await page.mouse.down();
@@ -1110,11 +1121,11 @@ let browser = null;
   await clickMap(448, 288);
   await frames();
   check((await info()).selected.join() === 'token:' + mqFix.tout, '测试准备：先单选框外对象');
-  await mqSelect(200, 100, 400, 320, false);
+  await mqSelect(200, 100, 400, 336, false);
   check(sameSet((await info()).selected, mqHits), '不按 Shift 的 Ctrl 框选会替换原选区');
   await clickMap(448, 288);
   await frames();
-  await mqSelect(200, 100, 400, 320, true);
+  await mqSelect(200, 100, 400, 336, true);
   const mqShift = await info();
   check(sameSet(mqShift.selected, mqHits.concat(['token:' + mqFix.tout])) && mqShift.undo === mq0.undo,
     'Ctrl+Shift 拖动把框内的棋子和形状追加到原选区，保留框外的原选区');
@@ -1131,7 +1142,7 @@ let browser = null;
   await clickMap(448, 288);
   await frames();
   const mqEsc0 = await info();
-  const escStart = await mapToPage(200, 100), escEnd = await mapToPage(400, 320);
+  const escStart = await mapToPage(200, 100), escEnd = await mapToPage(400, 336);
   await page.keyboard.down('Control');
   await page.mouse.move(escStart.x, escStart.y);
   await page.mouse.down();
