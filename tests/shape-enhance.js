@@ -188,6 +188,9 @@ let browser = null;
   await dragHandle(F.sq, 88);
   sq = await shape(F.sq);
   check(sq.total === 90 && sq.rotation === 1 && sq.angle === 0 && sq.snap === 'vertex', '拖到 88°：自动停在 90°（直角部分折回 rotation 1），吸附恢复');
+  h = await handleOf(F.sq);
+  check(near(h.a0, 90) && near(h.x, 704 + 87) && near(h.y, 576) && isYellow(await px(h.x, h.y)),
+    '整 90° 后把手转到虚线框右侧（按总角度定位，不回到屏幕上方）');
 
   // 面板：角度框、取消任意旋转、旋转按钮
   await setAngle(45);
@@ -214,6 +217,8 @@ let browser = null;
   sq = await shape(F.sq);
   check(sq.total === 120 && sq.rotation === 1 && sq.angle === 30 && near(sq.cx, before.cx) && near(sq.cy, before.cy) && near(sq.x, before.x) && near(sq.y, before.y) && sq.snap === 'off',
     '已任意旋转的形状按“旋转”：只加 90°（120°），中心不动，不重新对齐，吸附仍为“不吸附”');
+  h = await handleOf(F.sq);
+  check(near(h.a0, 120) && isYellow(await px(h.x, h.y)), '总角度 120° 时把手在 120° 方向（虚线框右上侧），与文字一样跟随总角度');
   await setAngle(90);
   await page.locator('#right .section-actions button').filter({ hasText: /^旋转$/ }).click();
   await frames();
@@ -263,6 +268,19 @@ let browser = null;
   sq = await shape(F.sq);
   hs = await hist();
   check(sq.total === 30 && hs.undo.length === 0 && near(sq.x, 640) && near(sq.y, 512), '按住 Ctrl 在把手上拖动仍是“必定框选”：不旋转、不移动、不写历史');
+  // 按在把手上但没有拖动：按普通点击处理（与必定框选一致）
+  await select([['shape', F.sq]]);
+  h = await handleOf(F.sq);
+  await clickMap(h.x, h.y);
+  check((await selected()).length === 0, '按在把手上但没有拖动：按普通点击处理（把手下面是空白时取消选择）');
+  await select([['shape', F.sq]]);
+  h = await handleOf(F.sq);
+  await ev(([id, x, y]) => __tmw.actions.updateToken(id, 'base', { x: x, y: y }, '移到把手下'), [F.tk, h.x, h.y]);
+  await clickMap(h.x, h.y);
+  const underHandle = await selected();
+  await ev(id => __tmw.actions.updateToken(id, 'base', { x: 608, y: 608 }, '移回原位'), F.tk);
+  await select([['shape', F.sq]]);
+  check(underHandle.join() === 'token:' + F.tk, '把手压在相邻对象上时，点把手等于点下面的对象');
 
   // ===============================================================
   console.log('\n整组移动与任意旋转');
@@ -700,10 +718,27 @@ let browser = null;
   await setAngle(90);
   await frames();
   c = await shape(C);
-  check(c.rotation === 1 && c.angle === 0 && isDark(await px(896, 753)) && !(await px(866, 768)).some(v => v < 90), '转回整 90° 时文字回正');
+  check(c.rotation === 1 && c.angle === 0 && isDark(await px(896 - 15, 768)) && !(await px(896, 768 - 30)).some(v => v < 90),
+    '整 90° 时文字跟着形状转（“|”变成横向，与网格对齐；文字固定在形状自己的占格方向上，不自动回正）');
   const bounds = await ev(id => __tmw.objectBounds({ type: 'shape', id }), C);
   check(near(bounds.minX, 832) && near(bounds.maxX, 960) && near(bounds.minY, 704) && near(bounds.maxY, 832), '文字不改变形状的外接框');
-  check((await hit(896, 753)) === 'shape:' + C, '文字不参与点击判定（点在文字上仍是点中形状）');
+  check((await hit(896, 768 - 30)) === 'shape:' + C, '文字不参与点击判定（点在文字所在的文本框内仍是点中形状）');
+  await setAngle(120);
+  await frames();
+  c = await shape(C);
+  check(c.rotation === 1 && c.angle === 30 && c.total === 120
+    && isDark(await px(896 + 15 * Math.sin(2 * Math.PI / 3), 768 - 15 * Math.cos(2 * Math.PI / 3)))
+    && !(await px(896 + 15 * Math.SQRT1_2, 768 - 15 * Math.SQRT1_2)).some(v => v < 90),
+    '总角度 120°（rotation 1 + 余角 30°）时文字按 120° 排版，不再被扣掉 90°');
+  // 奇数个直角时文本框的可用宽高互换：圆形（半径 1，文本框 3×1 格）转 90° 后文字仍落在文本框里，不溢出
+  await ev(id => { const A = __tmw; A.actions.updateShape(id, { style: { fill: '#ffffff', fillOpacity: 1 }, text: { value: '冰墙', size: 0, color: 'auto' } }, '设置'); A.actions.setShapeAngle(id, 90); }, F.ci);
+  await frames();
+  const inBox = await countPx(962, 580, 1022, 636, 'dark');
+  const around = (await countPx(962, 514, 1022, 574, 'dark')) + (await countPx(962, 642, 1022, 702, 'dark'))
+    + (await countPx(900, 578, 958, 638, 'dark')) + (await countPx(1026, 578, 1086, 638, 'dark'));
+  check(inBox > 50 && around === 0, '圆形转 90° 后：文字按互换后的宽高排版，全部落在文本框（3×1 格）内，不溢出到形状边缘');
+  await setAngle(90);
+  await frames();
   await page.fill('#shape-text', '居中文字');
   await frames();
   await ev(() => __tmw.flushSave());

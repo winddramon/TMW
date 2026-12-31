@@ -72,6 +72,14 @@ function selectToolClickHit(hit, shift) {
   App.select(hit.type, hit.id, { source: 'canvas' });
   return { removed: false, collapseOnClick: false };
 }
+// 按在旋转把手 / 端点手柄上但没有拖动：按普通点击处理（与必定框选一致），
+// 这样低缩放下把手压在相邻对象上时，也不会挡住下面的对象。
+function selectToolHandleClick(p, ev) {
+  const hit = p ? App.hitTest(p.mx, p.my) : null, shift = !!(ev && ev.shiftKey);
+  if (!hit) { if (!shift) App.select(null, null, { source: 'canvas' }); return; }
+  const click = selectToolClickHit(hit, shift);
+  if (click.collapseOnClick) App.select(hit.type, hit.id, { source: 'canvas' });
+}
 Tools.set = function (id) {
   if (!Tools.defs[id] || id === Tools.currentId) return;
   const prev = Tools.defs[Tools.currentId];
@@ -211,12 +219,12 @@ Tools.register({
       Render.canvas.style.cursor = selectToolForceMarquee(ev) ? 'crosshair' : (hit ? (hitItem && App.itemLocked(hit.type, hitItem) ? 'not-allowed' : 'move') : 'default');
     }
   },
-  up: function () {
+  up: function (p, ev) {
     const st = Tools.state;
     Tools.state = {};
     // 一次拖动只记为一次历史操作
-    if (st.rotate) { if (st.rotate.moved) Actions.commitShapeRotate(st.rotate.id, st.rotate.before); }
-    else if (st.endpoint) { if (st.endpoint.moved) Actions.commitLineEdit(st.endpoint.id, st.endpoint.before, '移动线条端点'); }
+    if (st.rotate) { if (st.rotate.moved) Actions.commitShapeRotate(st.rotate.id, st.rotate.before); else selectToolHandleClick(p, ev); }
+    else if (st.endpoint) { if (st.endpoint.moved) Actions.commitLineEdit(st.endpoint.id, st.endpoint.before, '移动线条端点'); else selectToolHandleClick(p, ev); }
     else if (st.drag && st.drag.moved && !st.drag.blocked) App.commitSelectionMove(st.drag);
     else if (st.drag && !st.drag.moved && st.drag.collapseOnClick) App.select(st.drag.anchorType, st.drag.anchorId, { source: 'canvas' });
     else if (st.marquee && st.marquee.moved) {

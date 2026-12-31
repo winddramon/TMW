@@ -244,10 +244,11 @@ Shapes.normAngle = function (v) {
 Shapes.totalAngle = function (s) {
   return (Shapes.normRotation(s && s.rotation) * 90 + Shapes.normAngle(s && s.angle)) % 360;
 };
-// 是否处于任意旋转（非轴对齐）状态：吸附不可用、文字不回正
+// 是否处于任意旋转（非轴对齐）状态：吸附不可用
 Shapes.isFreeAngle = function (s) { return Shapes.normAngle(s && s.angle) !== 0; };
 
-// 形状在地图上的几何框架：占格几何、原点、外接框中心与任意角度（弧度）。
+// 形状在地图上的几何框架：占格几何、原点、外接框中心、任意角度（余角，弧度）与总角度（弧度）。
+// 文字和旋转把手固定在形状自己的占格方向上，按总角度（rotation × 90° + angle）转。
 // 旋转中心 = 占格外接框的中心；ox / oy 是几何原点的地图坐标（地图像素 = 网格偏移 + x / y）。
 Shapes.frame = function (project, scene, s) {
   const geo = Shapes.resolve(project, s);
@@ -256,7 +257,9 @@ Shapes.frame = function (project, scene, s) {
   const ox = scene.grid.offsetX + s.x, oy = scene.grid.offsetY + s.y;
   const cx = ox + (b.minX + b.maxX + 1) / 2 * g, cy = oy + (b.minY + b.maxY + 1) / 2 * g;
   const deg = Shapes.normAngle(s.angle), rad = deg * Math.PI / 180;
-  return { geo: geo, g: g, ox: ox, oy: oy, cx: cx, cy: cy, deg: deg, rad: rad,
+  const quarter = Shapes.normRotation(s.rotation), total = (quarter * 90 + deg) % 360;
+  return { geo: geo, g: g, ox: ox, oy: oy, cx: cx, cy: cy, deg: deg, rad: rad, quarter: quarter,
+    total: total, totalRad: total * Math.PI / 180,
     hw: (b.maxX - b.minX + 1) / 2 * g, hh: (b.maxY - b.minY + 1) / 2 * g };
 };
 // 把总角度设为 total（度），外接框中心不动。返回新的 { rotation, angle, x, y }，不修改传入的对象。

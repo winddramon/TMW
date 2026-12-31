@@ -535,23 +535,28 @@ Render.fitShapeText = function (ctx, raw, boxW, boxH, fsMax) {
   return { lines: kept, fs: min };
 };
 // 在占格几何的坐标系里画文字：水平垂直居中，字体固定（系统字体栈、加粗）。
-// 调用方已经套好任意角度的旋转，所以文字跟着转，整 90° 时回正。
-function drawShapeText(ctx, geo, g, ox, oy, st, text) {
+// 文字固定在形状自己的占格方向上：调用方已经套好任意角度（余角）的旋转，这里再按 rotation 转过的直角数
+// 一起转，所以屏幕上的文字角度 = 总角度（rotation × 90° + angle），连续无跳变；整 90° 时与网格对齐，
+// 但会跟着形状侧躺或倒置。直角数为奇数时文本框的可用宽高互换，保证转 90° 后文字仍落在文本框里。
+function drawShapeText(ctx, geo, g, ox, oy, st, text, quarter) {
   const raw = String(text.value || '');
   if (!raw.trim()) return;   // 空文本或只有空白时不画
   const r = Shapes.textRect(geo), pad = Render.SHAPE_TEXT_PAD;
-  const w = r.w * g * (1 - 2 * pad), hgt = r.h * g * (1 - 2 * pad);
+  const bw = r.w * g * (1 - 2 * pad), bh = r.h * g * (1 - 2 * pad);
+  const odd = quarter % 2 === 1, w = odd ? bh : bw, hgt = odd ? bw : bh;
   if (w <= 0 || hgt <= 0) return;
   const fit = Render.fitShapeText(ctx, raw, w, hgt, U.isNum(text.size) && text.size > 0 ? text.size : Infinity);
   if (!fit.lines.some(function (l) { return !!l; })) return;
   const cx = ox + (r.x + r.w / 2) * g, cy = oy + (r.y + r.h / 2) * g;
-  const lh = fit.fs * Render.SHAPE_TEXT_LINE_HEIGHT, y0 = cy - (fit.lines.length - 1) * lh / 2;
+  const lh = fit.fs * Render.SHAPE_TEXT_LINE_HEIGHT, y0 = -(fit.lines.length - 1) * lh / 2;
   ctx.save();
+  ctx.translate(cx, cy);
+  if (quarter) ctx.rotate(quarter * Math.PI / 2);
   ctx.font = '700 ' + fit.fs + 'px ' + FONT;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = text.color && text.color !== 'auto' ? text.color : U.contrast(st.fill);
-  fit.lines.forEach(function (l, i) { if (l) ctx.fillText(l, cx, y0 + i * lh); });
+  fit.lines.forEach(function (l, i) { if (l) ctx.fillText(l, 0, y0 + i * lh); });
   ctx.restore();
 }
 
@@ -568,7 +573,7 @@ function drawShape(scene, s, ghost) {
   const def = st.texture ? Textures.get(st.texture) : null, mode = def ? def.mode : 'flat';
   const rad = Shapes.normAngle(s.angle) * Math.PI / 180;
   ctx.save();
-  if (rad) {   // 任意旋转：整个占格图形（填充 + 边框 + 文字）绕占格外接框中心一起转，阶梯状边缘跟着倾斜
+  if (rad) {   // 任意旋转：整个占格图形（填充 + 边框）绕占格外接框中心一起转，阶梯状边缘跟着倾斜
     const b = geo.bounds, cx = ox + (b.minX + b.maxX + 1) / 2 * g, cy = oy + (b.minY + b.maxY + 1) / 2 * g;
     ctx.translate(cx, cy);
     ctx.rotate(rad);
@@ -607,7 +612,8 @@ function drawShape(scene, s, ghost) {
     ctx.stroke();
     ctx.lineCap = 'butt';
   }
-  if (!ghost && s.text) drawShapeText(ctx, geo, g, ox, oy, st, s.text);
+  // 文字除了这里的余角，还会在 drawShapeText 里按 rotation 转过的直角数一起转（合计 = 总角度）
+  if (!ghost && s.text) drawShapeText(ctx, geo, g, ox, oy, st, s.text, Shapes.normRotation(s.rotation));
   ctx.restore();
 }
 
@@ -1255,15 +1261,18 @@ function drawDistanceMap(scene) {
   ctx.restore();
 }
 
-// 旋转把手：单选未锁定的形状时显示在虚线框上方（屏幕像素尺寸，不随缩放变化）
+// 旋转把手：单选未锁定的形状时显示在虚线框外（屏幕像素尺寸，不随缩放变化）
 Render.HANDLE_R = 6;        // 把手圆点半径
-Render.HANDLE_STEM = 18;    // 虚线框上沿到把手圆心的距离
+Render.HANDLE_STEM = 18;    // 虚线框边沿到把手圆心的距离
 Render.HANDLE_HIT_R = 11;   // 把手可点击半径
-// 把手的地图坐标：位于旋转后的虚线框上方中点，随形状一起转
+// 把手的地图坐标：位于形状自己的“上方”（按总角度 rotation × 90° + angle），随形状一起转。
+// 整 90° 折进占格旋转后，把手会出现在虚线框的右（90°）/ 下（180°）/ 左（270°）侧，而不是回到屏幕上方。
+// 返回把手圆心 { x, y } 和它在虚线框边沿上的起点 { ex, ey }；转过奇数个直角时取外接框的半宽，否则取半高。
 Render.rotateHandleAt = function (f) {
-  const px = 1 / Render.cam.scale, b = f.geo.bounds;
-  const d = (f.oy + b.minY * f.g - 5 * px - Render.HANDLE_STEM * px) - f.cy;   // 相对中心的竖直偏移（向上为负）
-  return { x: f.cx - d * Math.sin(f.rad), y: f.cy + d * Math.cos(f.rad) };
+  const px = 1 / Render.cam.scale, half = f.quarter % 2 === 1 ? f.hw : f.hh;
+  const edge = half + 5 * px, d = edge + Render.HANDLE_STEM * px;
+  const sin = Math.sin(f.totalRad), cos = Math.cos(f.totalRad);
+  return { x: f.cx + d * sin, y: f.cy - d * cos, ex: f.cx + edge * sin, ey: f.cy - edge * cos };
 };
 // 线条选中：先描一道加宽的底色（锁定时灰色虚线），再把线条本身重画在上面；单选未锁定时显示两个端点手柄。
 Render.LINE_HANDLE_R = 5.5;
@@ -1331,17 +1340,18 @@ function drawSelection(scene) {
       ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px;
       ctx.strokeStyle = s.locked ? 'rgba(195,203,216,0.85)' : 'rgba(255,209,102,0.85)';
       ctx.strokeRect(ox + b.minX * g - 5 * px, oy + b.minY * g - 5 * px, (b.maxX - b.minX + 1) * g + 10 * px, (b.maxY - b.minY + 1) * g + 10 * px);
-      // 旋转把手：只在单选、未锁定的形状上显示；锁定时只有灰色虚线
+      ctx.restore();
+      // 旋转把手：只在单选、未锁定的形状上显示；锁定时只有灰色虚线。
+      // 把手按总角度定位（形状自己的上方），所以在角度旋转之外直接用地图坐标画。
       if (showHandles && refs.length === 1 && !s.locked && s.kind === 'area') {
-        const top = oy + b.minY * g - 5 * px, hy = top - Render.HANDLE_STEM * px;
+        const hd = Render.rotateHandleAt(f);
         ctx.setLineDash([]);
         ctx.lineWidth = 1.5 * px; ctx.strokeStyle = '#ffd166';
-        ctx.beginPath(); ctx.moveTo(f.cx, top); ctx.lineTo(f.cx, hy); ctx.stroke();
-        ctx.beginPath(); ctx.arc(f.cx, hy, Render.HANDLE_R * px, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.moveTo(hd.ex, hd.ey); ctx.lineTo(hd.x, hd.y); ctx.stroke();
+        ctx.beginPath(); ctx.arc(hd.x, hd.y, Render.HANDLE_R * px, 0, Math.PI * 2);
         ctx.fillStyle = '#ffd166'; ctx.fill();
         ctx.strokeStyle = '#111418'; ctx.stroke();
       }
-      ctx.restore();
     }
     ctx.restore();
   });

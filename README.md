@@ -7,7 +7,7 @@
 ## 功能
 
 - **地图与场景**：导入 / 替换地图、调整网格和场景范围、多场景管理、缩放与平移。
-- **形状、线条与地形（v1.5.0）**：内置形状和自定义形状可任意角度旋转（单选时拖选中框上方的把手，1° 精度，Shift 按 15° 步进，靠近整直角自动磁吸；右侧有角度框和“取消任意旋转”），旋转后吸附自动停用、转回整直角自动恢复；形状可加多行文字（最多 200 字，自动或固定字号、自动对比色）。新增纯线条对象：顶栏“线条”工具或形状库“线条”分组的直线 / 单向箭头 / 双向箭头预设，按住拖动画线，可拖端点手柄、改颜色粗细和两端箭头。55 种像素纹理地形与纯色地形，含立体墙体、门窗、家具、陈设和地毯等；可锁定防止误拖动。
+- **形状、线条与地形（v1.5.0）**：内置形状和自定义形状可任意角度旋转（单选时拖选中框外的把手，把手固定在形状自己的“上方”，1° 精度，Shift 按 15° 步进，靠近整直角自动磁吸；右侧有角度框和“取消任意旋转”），旋转后吸附自动停用、转回整直角自动恢复；形状可加多行文字（最多 200 字，自动或固定字号、自动对比色），文字固定在形状上、跟随总角度旋转。新增纯线条对象：顶栏“线条”工具或形状库“线条”分组的直线 / 单向箭头 / 双向箭头预设，按住拖动画线，可拖端点手柄、改颜色粗细和两端箭头。55 种像素纹理地形与纯色地形，含立体墙体、门窗、家具、陈设和地毯等；可锁定防止误拖动。
 - **多选锁定 / 解锁（v1.2.6）**：多选棋子、形状或地形后，可在右侧“选区”或右键菜单批量锁定 / 解锁。混合选区只改需要改变的对象，整批可撤销；锁定仍只阻止拖动。
 - **棋子透明度（v1.2.6）**：每枚棋子可分别设置“填充透明度”和“边框透明度”（0%～100%，5% 一格）。纯色填充与图片填充都按填充透明度显示；缩写、名称、血条和各类标记不受影响，设置随工程保存。
 - **棋子与角色卡**：纯色 / 图片棋子、吸附与层级，边缘只描设置的边缘颜色（无内外黑边）；绑定纯文本角色卡，自动识别名字、最大 HP / MP / SP 与回避（兼容“闪避”），支持血条、死阈和按角色卡重设。数值表达式读到最终结果（如 `19+4 → 23`、`50+10 → 60`），括号里的条件说明不计入。名字贴近棋子内上缘；血条与当前/最大值小字在下缘内侧，条比格子窄、左右和底部留有内缩，数字贴住条上沿。名字低于 50% 隐藏、数字低于 75% 隐藏，棋子内的名字缩写始终显示并自适应中间空档。新棋子默认属于“无”阵营：方形、灰色边缘。
@@ -61,7 +61,7 @@ node build.mjs
 npm install
 npx playwright install chromium
 
-# 全量 1647 项
+# 全量 1653 项
 npm run test:all
 
 # 按 git 改动只跑相关套件（没有改动或无法判断时回退全量）
@@ -71,7 +71,7 @@ npm run test:changed
 npm run test:changed -- --render
 ```
 
-也可以单独运行某个套件：`npm run test:acceptance`、`npm run test:selection`、`npm run test:distance`、`npm run test:token-text`、`npm run test:hit`、`npm run test:damage`、`npm run test:pools`、`npm run test:faction`、`npm run test:initiator`、`npm run test:card-docx`、`npm run test:turns`、`npm run test:shape-enhance`；`npm test` 等同 `npm run test:all`。测试通过操作真实页面覆盖主要功能，当前十二个套件共 1647 项断言（607 + 175 + 53 + 57 + 101 + 213 + 121 + 72 + 40 + 22 + 55 + 131）。
+也可以单独运行某个套件：`npm run test:acceptance`、`npm run test:selection`、`npm run test:distance`、`npm run test:token-text`、`npm run test:hit`、`npm run test:damage`、`npm run test:pools`、`npm run test:faction`、`npm run test:initiator`、`npm run test:card-docx`、`npm run test:turns`、`npm run test:shape-enhance`；`npm test` 等同 `npm run test:all`。测试通过操作真实页面覆盖主要功能，当前十二个套件共 1653 项断言（607 + 175 + 53 + 57 + 101 + 213 + 121 + 72 + 40 + 22 + 55 + 137）。
 
 `npm run test:changed` 基于工作区相对 `HEAD` 的改动（含未跟踪文件）选择套件：例如只改 `07-fog.js` 只跑 `acceptance`，改 `tests/visual/` 只跑视觉快照，共享核心 / 构建 / 依赖改动回退全量。更细的映射与用法见 `tests/run-selective.mjs` 顶部注释；也可以用 `node tests/run-selective.mjs --changed --base <ref>` 比较某个提交，或 `--dry-run` 只查看执行计划。测试读取的是构建好的 `dist/`，若 `src/` 比 `dist/` 新，执行器会提示先运行 `npm run build`。运行产生的截图与临时文件都在 `tests/tmp/`（已被 git 忽略）。
 
