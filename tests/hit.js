@@ -99,7 +99,7 @@ let browser = null;
     };
   });
   check(/^\d+\.\d+\.\d+$/.test(boot.version) && boot.button.includes(boot.version) && boot.button.includes('更新履历'), '应用版本号是三段式版本号，顶栏版本按钮同步显示');
-  check(boot.tools.map(t => t.text).join('|') === '选择|移动|形状|地形|迷雾|指示|命中|伤害' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|fog|indicate|hit|damage' && boot.hitDef.label === '命中' && boot.hitDef.cursor === 'crosshair',
+  check(boot.tools.map(t => t.text).join('|') === '选择|移动|形状|地形|线条|迷雾|指示|命中|伤害' && boot.tools.map(t => t.id).join('|') === 'select|pan|shape|terrain|line|fog|indicate|hit|damage' && boot.hitDef.label === '命中' && boot.hitDef.cursor === 'crosshair',
     '“命中”仍紧接在“指示”子菜单入口之后，“伤害”排在命中之后：' + boot.tools.map(t => t.text).join('、'));
   check(boot.fields.join('|') === 'name|initiative|hpCurrent|hpMax|shieldCurrent|armorCurrent|mpCurrent|mpMax|spCurrent|spMax|evasion|resPhysical|resMagic|resFire|resCold|resLightning|resRadiant|resNecrotic|resAcid|resPoison|status'
     && boot.evasion.label === '回避' && boot.evasion.type === 'number' && boot.evasion.integer === true && boot.evasion.group === 'data',

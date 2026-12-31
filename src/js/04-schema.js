@@ -16,7 +16,25 @@ Schema.LIMITS = {
   templateDim: 40,                // 自定义模板 cols / rows 上限
   cardChars: 1024 * 1024,         // 角色卡原文字符数上限（1 MB）
   imageDim: 32767,                // 地图与素材的 w / h 上限
-  sceneCells: 100000              // 场景 size.cols / size.rows 上限
+  sceneCells: 100000,             // 场景 size.cols / size.rows 上限
+  shapeTextChars: 200             // 形状文字（text.value）字符数上限
+};
+
+// 形状文字：逐个实例保存，不写进模板。
+//   value  文本（最多 200 字，Enter 换行）
+//   size   字号上限（100% 缩放下的像素）：0 = 自动（按文本框尽量放大），其余是固定档位
+//   color  'auto' = 按填充色取黑或白；也可以是 #rrggbb
+Schema.SHAPE_TEXT_SIZES = [10, 12, 14, 16, 20, 24, 32, 48];
+Schema.defaultShapeText = function () { return { value: '', size: 0, color: 'auto' }; };
+// 线条样式：颜色、粗细（1–12，与形状边框同范围）、两端箭头。默认与形状边框一致（红色、2 像素）。
+Schema.LINE_WIDTH_MIN = 1;
+Schema.LINE_WIDTH_MAX = 12;
+Schema.defaultLineStyle = function () { return { color: '#e74c3c', width: 2, arrowStart: false, arrowEnd: false }; };
+// 形状库“线条”分组的三个预设：只决定新画线条的两端箭头
+Schema.LINE_PRESETS = {
+  none: { label: '直线', arrowStart: false, arrowEnd: false },
+  end: { label: '单向箭头', arrowStart: false, arrowEnd: true },
+  both: { label: '双向箭头', arrowStart: true, arrowEnd: true }
 };
 
 // 九种伤害类型与抗性字段：顺序就是数据表抗性组、右侧面板和伤害类型选项的顺序。
@@ -876,7 +894,19 @@ Schema.newShape = function (tpl, x, y, params, rotation) {
   return {
     id: U.uid('sh'), kind: 'area', templateId: tpl.id, name: tpl.name, x: x, y: y,
     style: Schema.defaultStyle(), locked: false, snap: Grid.DEFAULT_SHAPE_SNAP, z: 0,
-    rotation: Shapes.normRotation(rotation), params: params ? U.clone(params) : null, ext: {}
+    rotation: Shapes.normRotation(rotation), angle: 0, params: params ? U.clone(params) : null,
+    text: Schema.defaultShapeText(), ext: {}
+  };
+};
+// 线条对象：和形状、地形存放在同一个集合里（kind = 'line'）。没有模板、没有面积、不占格。
+// 起点 (x, y)，终点 = (x + dx, y + dy)；dx / dy 是终点相对起点的偏移。
+Schema.newLine = function (o) {
+  o = o || {};
+  return {
+    id: U.uid('sh'), kind: 'line', templateId: null, name: o.name || '线条', x: U.num(o.x, 0), y: U.num(o.y, 0),
+    dx: U.num(o.dx, 0), dy: U.num(o.dy, 0),
+    style: Object.assign(Schema.defaultLineStyle(), { arrowStart: !!o.arrowStart, arrowEnd: !!o.arrowEnd }),
+    locked: false, snap: Grid.normalizeSnap(o.snap, Grid.DEFAULT_SHAPE_SNAP), z: 0, rotation: 0, params: null, ext: {}
   };
 };
 // 地形对象：和形状存放在同一个集合里（kind = 'terrain'），自带占格单元、不引用模板。
@@ -938,10 +968,30 @@ Schema.validate = function (p) {
     if (!Array.isArray(s.shapes) || !Array.isArray(s.tokens)) { bad(at + ' 的形状或棋子列表格式不正确'); return; }
     s.shapes.forEach(function (sh) {
       if (!sh || typeof sh.id !== 'string' || !U.isNum(sh.x) || !U.isNum(sh.y)) { bad(at + ' 中有形状对象格式不正确'); return; }
-      if (sh.kind === 'terrain') {
+      if (sh.kind === 'line') {
+        // 线条：两个端点坐标必须是有限数字；箭头样式只能是布尔值
+        if (!U.isNum(sh.dx) || !U.isNum(sh.dy)) bad(at + ' 中有线条对象的坐标格式不正确');
+        if (sh.style !== undefined && sh.style !== null) {
+          if (sh.style.arrowStart !== undefined && typeof sh.style.arrowStart !== 'boolean') bad(at + ' 中有线条的起点箭头样式不正确');
+          if (sh.style.arrowEnd !== undefined && typeof sh.style.arrowEnd !== 'boolean') bad(at + ' 中有线条的终点箭头样式不正确');
+        }
+      } else if (sh.kind === 'terrain') {
         if (!Array.isArray(sh.cells) || !sh.cells.length || sh.cells.length % 2 !== 0 || !U.isNum(sh.cols) || !U.isNum(sh.rows)) bad(at + ' 中有地形对象格式不正确');
-      } else if (typeof sh.templateId !== 'string') bad(at + ' 中有形状对象格式不正确');
-      else if (!Shapes.getTemplate(p, sh.templateId)) bad(at + ' 中的形状引用了不存在的模板 ' + sh.templateId);
+      } else {
+        if (typeof sh.templateId !== 'string') bad(at + ' 中有形状对象格式不正确');
+        else if (!Shapes.getTemplate(p, sh.templateId)) bad(at + ' 中的形状引用了不存在的模板 ' + sh.templateId);
+        // 任意角度：0–359 的整数度；文字：最多 200 字，字号与颜色必须是合法取值
+        if (sh.angle !== undefined && sh.angle !== null && !(Number.isInteger(sh.angle) && sh.angle >= 0 && sh.angle < 360)) bad(at + ' 中有形状的旋转角度不正确');
+        if (sh.text !== undefined && sh.text !== null) {
+          const t = sh.text;
+          if (typeof t !== 'object' || Array.isArray(t)) bad(at + ' 中有形状的文字格式不正确');
+          else {
+            if (t.value !== undefined && (typeof t.value !== 'string' || t.value.length > L.shapeTextChars)) bad(at + ' 中有形状的文字格式不正确或超过上限（' + L.shapeTextChars + ' 字）');
+            if (t.size !== undefined && t.size !== 0 && Schema.SHAPE_TEXT_SIZES.indexOf(t.size) < 0) bad(at + ' 中有形状的文字字号不正确');
+            if (t.color !== undefined && t.color !== 'auto' && !/^#[0-9a-f]{6}$/i.test(t.color)) bad(at + ' 中有形状的文字颜色不正确');
+          }
+        }
+      }
     });
     s.tokens.forEach(function (t) {
       if (!t || typeof t.id !== 'string' || !t.base || !U.isNum(t.base.x) || !U.isNum(t.base.y) || typeof t.data !== 'object') bad(at + ' 中有棋子对象格式不正确');
@@ -1132,16 +1182,45 @@ Schema.normalize = function (p, report) {
         sh.style = Object.assign(Schema.defaultTerrainStyle(), sh.style || {});
         if (typeof sh.style.texture !== 'string' || !Textures.has(sh.style.texture)) sh.style.texture = null;
         if (!/^#[0-9a-f]{6}$/i.test(sh.style.tint)) sh.style.tint = '#ffffff';
+        delete sh.angle;   // 地形不参与任意旋转，也不带文字
+        delete sh.text;
+      } else if (sh.kind === 'line') {
+        // 线条：没有模板和占格；终点偏移、样式与箭头都补默认值
+        sh.templateId = null;
+        sh.params = null;
+        sh.rotation = 0;
+        sh.name = String(sh.name || '线条');
+        sh.dx = U.num(sh.dx, 0);
+        sh.dy = U.num(sh.dy, 0);
+        const ls = Object.assign(Schema.defaultLineStyle(), sh.style || {});
+        ls.width = U.clamp(U.num(ls.width, 2), Schema.LINE_WIDTH_MIN, Schema.LINE_WIDTH_MAX);
+        ls.arrowStart = !!ls.arrowStart;
+        ls.arrowEnd = !!ls.arrowEnd;
+        if (!/^#[0-9a-f]{6}$/i.test(ls.color)) ls.color = Schema.defaultLineStyle().color;
+        sh.style = ls;
       } else {
         sh.kind = 'area';   // 旧工程没有 kind，按形状处理
         sh.style = Object.assign(Schema.defaultStyle(), sh.style || {});
         if (sh.params === undefined) sh.params = null;
+        // 形状文字：旧工程没有这个字段，补空文本、自动字号与自动颜色
+        const tx = Object.assign(Schema.defaultShapeText(), sh.text && typeof sh.text === 'object' && !Array.isArray(sh.text) ? sh.text : {});
+        tx.value = String(tx.value || '').slice(0, Schema.LIMITS.shapeTextChars);
+        tx.size = Schema.SHAPE_TEXT_SIZES.indexOf(tx.size) >= 0 ? tx.size : 0;
+        tx.color = tx.color === 'auto' || /^#[0-9a-f]{6}$/i.test(tx.color) ? tx.color : 'auto';
+        sh.text = tx;
+        // 任意角度：整 90° 的部分折回 rotation（外接框中心不动），余角 1–89 留在 angle
+        const total = Shapes.normRotation(sh.rotation) * 90 + Shapes.normAngle(sh.angle);
+        sh.rotation = Shapes.normRotation(sh.rotation);
+        sh.angle = 0;
+        const patch = Shapes.anglePatch(p, s, sh, total);
+        if (patch) { sh.rotation = patch.rotation; sh.angle = patch.angle; sh.x = patch.x; sh.y = patch.y; }
       }
       sh.rotation = Shapes.normRotation(sh.rotation);   // 旧工程没有这个字段，按 0 处理
       delete sh.visible;   // 形状和地形不支持对象级隐藏；旧工程遗留的 visible 字段在归一化时移除
       sh.locked = !!sh.locked;   // 旧工程没有锁定字段：默认不锁定
       if (sh.snap === 'edge') sh.snap = 'vertex';   // “格子边缘”只对棋子有意义；形状以左上角为基准，等同于网格交点
       sh.snap = Grid.normalizeSnap(sh.snap, Grid.DEFAULT_SHAPE_SNAP);
+      if (sh.kind === 'area' && Shapes.isFreeAngle(sh)) sh.snap = 'off';   // 任意旋转的形状不吸附
       if (!U.isNum(sh.z)) sh.z = 0;
     });
   });

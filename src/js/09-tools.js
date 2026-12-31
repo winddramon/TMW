@@ -88,10 +88,35 @@ Tools.set = function (id) {
 
 Tools.register({
   id: 'select', label: '选择', cursor: 'default',
-  hint: '点击选中棋子或形状；空白处拖动框选，按住 Ctrl（macOS 为 ⌘）可从任意位置拖动必定框选，加 Shift 追加；中键拖动平移。右侧勾选框选类型。',
+  hint: '点击选中棋子或形状；空白处拖动框选，按住 Ctrl（macOS 为 ⌘）可从任意位置拖动必定框选，加 Shift 追加；中键拖动平移。右侧勾选框选类型。单选形状时拖上方的圆点可自由旋转，单选线条时拖端点可改方向。',
   down: function (p, ev) {
-    const hit = App.hitTest(p.mx, p.my);
     const forceMarquee = selectToolForceMarquee(ev), shift = !!(ev && ev.shiftKey);
+    const scene = App.scene();
+    // 单选形状的旋转把手、单选线条的端点手柄先于对象命中判断；按住 Ctrl（必定框选）时不抢。
+    // 锁定只阻止把手拖动：锁定时不显示把手，这里也不会进入拖动。
+    if (!forceMarquee && scene && App.state.selected.length === 1 && App.state.selected[0].type === 'shape') {
+      const sel = App.findShape(App.state.selected[0].id), px = 1 / Render.cam.scale;
+      if (sel && !sel.locked && sel.kind === 'area') {
+        const f = Shapes.frame(App.project(), scene, sel);
+        if (f) {
+          const hd = Render.rotateHandleAt(f);
+          if (Math.hypot(p.mx - hd.x, p.my - hd.y) <= Render.HANDLE_HIT_R * px) {
+            Tools.state = { rotate: { id: sel.id, before: U.clone(sel), cx: f.cx, cy: f.cy,
+              a0: Math.atan2(p.my - f.cy, p.mx - f.cx), total0: Shapes.totalAngle(sel), sx: p.sx, sy: p.sy, moved: false } };
+            return;
+          }
+        }
+      } else if (sel && !sel.locked && sel.kind === 'line') {
+        const ex = sel.x + (sel.dx || 0), ey = sel.y + (sel.dy || 0);
+        const which = Math.hypot(p.mx - sel.x, p.my - sel.y) <= Render.LINE_HANDLE_HIT_R * px ? 'start'
+          : Math.hypot(p.mx - ex, p.my - ey) <= Render.LINE_HANDLE_HIT_R * px ? 'end' : null;
+        if (which) {
+          Tools.state = { endpoint: { id: sel.id, which: which, before: U.clone(sel), ex: ex, ey: ey, sx: p.sx, sy: p.sy, moved: false } };
+          return;
+        }
+      }
+    }
+    const hit = App.hitTest(p.mx, p.my);
     if (hit && !forceMarquee) {
       const click = selectToolClickHit(hit, shift);
       if (click.removed) {
@@ -101,7 +126,11 @@ Tools.register({
       const items = App.selectedItems().map(function (it) {
         return { type: it.type, id: it.id, before: U.clone(it.item) };
       });
-      const blocked = items.some(function (it) { return App.itemLocked(it.type, it.before); }) ? '所选对象中有锁定的对象，整组不能移动' : null;
+      // 整组移动的拒绝规则：先检查锁定，再检查“选区里有任意旋转的形状”（只看选区，不看抓住的是谁）。
+      // 单独选中一个任意旋转的形状仍可自由拖动。
+      const hasLocked = items.some(function (it) { return App.itemLocked(it.type, it.before); });
+      const hasFree = items.length > 1 && items.some(function (it) { return it.type === 'shape' && Shapes.isFreeAngle(it.before); });
+      const blocked = hasLocked ? '所选对象中有锁定的对象，整组不能移动' : hasFree ? '选择组中包含有无法吸附的对象，整组不能移动' : null;
       Tools.state = { drag: { items: items, anchorType: hit.type, anchorId: hit.id, mx: p.mx, my: p.my, sx: p.sx, sy: p.sy,
         moved: false, blocked: blocked, notified: false, collapseOnClick: click.collapseOnClick } };
     } else {
@@ -114,7 +143,30 @@ Tools.register({
   },
   move: function (p, ev) {
     const st = Tools.state, scene = App.scene();
-    if (st.drag) {
+    if (st.rotate) {
+      // 旋转把手：自由旋转，1° 精度；按住 Shift 以 15° 为步进；离整直角不足 3° 时自动停在整直角上
+      const r = st.rotate, s = App.findShape(r.id);
+      if (!s) return;
+      if (!r.moved && Math.hypot(p.sx - r.sx, p.sy - r.sy) < 3) return;
+      r.moved = true;
+      let T = Math.round(r.total0 + (Math.atan2(p.my - r.cy, p.mx - r.cx) - r.a0) * 180 / Math.PI);
+      if (ev && ev.shiftKey) T = Math.round(T / 15) * 15;
+      const near = Math.round(T / 90) * 90;
+      if (Math.abs(T - near) < 3) T = near;
+      const patch = Shapes.anglePatch(App.project(), scene, r.before, T);
+      if (patch) { s.rotation = patch.rotation; s.angle = patch.angle; s.x = patch.x; s.y = patch.y; }
+      Render.requestDraw();
+    } else if (st.endpoint) {
+      // 线条端点手柄：按线条的吸附设置对齐；拖起点时终点留在原地
+      const e = st.endpoint, s = App.findShape(e.id);
+      if (!s) return;
+      if (!e.moved && Math.hypot(p.sx - e.sx, p.sy - e.sy) < 3) return;
+      e.moved = true;
+      const q = Grid.snapPoint(scene.grid, p.mx, p.my, s.snap);
+      if (e.which === 'start') { s.x = q.x; s.y = q.y; s.dx = e.ex - q.x; s.dy = e.ey - q.y; }
+      else { s.dx = q.x - s.x; s.dy = q.y - s.y; }
+      Render.requestDraw();
+    } else if (st.drag) {
       const d = st.drag;
       if (!d.moved && Math.hypot(p.sx - d.sx, p.sy - d.sy) < 3) return;
       d.moved = true;
@@ -163,7 +215,9 @@ Tools.register({
     const st = Tools.state;
     Tools.state = {};
     // 一次拖动只记为一次历史操作
-    if (st.drag && st.drag.moved && !st.drag.blocked) App.commitSelectionMove(st.drag);
+    if (st.rotate) { if (st.rotate.moved) Actions.commitShapeRotate(st.rotate.id, st.rotate.before); }
+    else if (st.endpoint) { if (st.endpoint.moved) Actions.commitLineEdit(st.endpoint.id, st.endpoint.before, '移动线条端点'); }
+    else if (st.drag && st.drag.moved && !st.drag.blocked) App.commitSelectionMove(st.drag);
     else if (st.drag && !st.drag.moved && st.drag.collapseOnClick) App.select(st.drag.anchorType, st.drag.anchorId, { source: 'canvas' });
     else if (st.marquee && st.marquee.moved) {
       const m = st.marquee;
@@ -177,7 +231,12 @@ Tools.register({
   cancel: function () {
     const st = Tools.state;
     Tools.state = {};
-    if (st.drag && st.drag.moved && !st.drag.blocked) {
+    if (st.rotate || st.endpoint) {
+      // Esc：角度与吸附一起还原 / 端点回到原位
+      const saved = st.rotate || st.endpoint, s = App.findShape(saved.id);
+      if (s) Object.assign(s, U.clone(saved.before));
+      Render.requestDraw();
+    } else if (st.drag && st.drag.moved && !st.drag.blocked) {
       st.drag.items.forEach(function (saved) {
         const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);
         if (!item) return;
@@ -277,6 +336,43 @@ Tools.register({
       cols: Math.abs(st.cur.cx - st.start.cx) + 1, rows: Math.abs(st.cur.cy - st.start.cy) + 1,
       x: g.offsetX + cx0 * g.size, y: g.offsetY + cy0 * g.size
     }, App.pendingTerrain());
+  }
+});
+
+// 线条：按住拖动画一条直线段（起点 = 按下处，终点 = 松开处）；松手创建并选中，工具保持激活可连续画。
+// 起点和终点按当前吸附设置（App.state.ui.lineSnap，默认“网格交点”）对齐；没有拖动（不足 3 屏幕像素）不创建。
+Tools.register({
+  id: 'line', label: '线条', cursor: 'crosshair',
+  hint: '按住拖动画一条直线；松手创建并选中，可连续画。起点和终点按当前吸附设置对齐；没有拖动不会创建。',
+  enter: function () { Tools.state = { line: null }; },
+  down: function (p) {
+    const scene = App.scene();
+    if (!scene) return;
+    const q = Grid.snapPoint(scene.grid, p.mx, p.my, App.state.ui.lineSnap);
+    Tools.state.line = { sx: p.sx, sy: p.sy, x: q.x, y: q.y, dx: 0, dy: 0, moved: false };
+  },
+  move: function (p) {
+    const l = Tools.state.line, scene = App.scene();
+    if (!l || !scene) return;
+    if (!l.moved && Math.hypot(p.sx - l.sx, p.sy - l.sy) < 3) return;
+    l.moved = true;
+    const q = Grid.snapPoint(scene.grid, p.mx, p.my, App.state.ui.lineSnap);
+    l.dx = q.x - l.x; l.dy = q.y - l.y;
+    Render.requestDraw();
+  },
+  up: function () {
+    const l = Tools.state.line, ui = App.state.ui;
+    Tools.state = { line: null };
+    if (!l) return;
+    if (!l.moved) { UI.toast('按住拖动才能画出线条（这次没有拖动）', 'warn'); return; }
+    const preset = Schema.LINE_PRESETS[ui.linePreset] || Schema.LINE_PRESETS.none;
+    Actions.addLine({ x: l.x, y: l.y, dx: l.dx, dy: l.dy, snap: ui.lineSnap, arrowStart: preset.arrowStart, arrowEnd: preset.arrowEnd });
+  },
+  cancel: function () { Tools.state = { line: null }; Render.requestDraw(); },
+  overlay: function () {
+    const l = Tools.state.line;
+    if (!l || !l.moved) return;
+    Render.drawLineGhost(App.scene(), l, Schema.LINE_PRESETS[App.state.ui.linePreset]);
   }
 });
 

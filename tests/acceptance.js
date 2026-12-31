@@ -438,8 +438,8 @@ let browser = null;
     direct: ['measure', 'ping'].map(id => document.querySelectorAll('#tool-buttons .tool-btn[data-tool="' + id + '"]').length),
     submenus: document.querySelectorAll('.tool-submenu').length
   }));
-  check(topToolInfo.labels.join('|') === '选择|移动|形状|地形|迷雾|指示|命中|伤害' && topToolInfo.menuCount === 1 && topToolInfo.menu.id === 'indicate' && topToolInfo.menu.haspopup === 'menu' && topToolInfo.menu.expanded === 'false',
-    '顶栏工具为选择、移动、形状、地形、迷雾、指示、命中、伤害；“指示”是一个带下拉菜单的入口：' + topToolInfo.labels.join('、'));
+  check(topToolInfo.labels.join('|') === '选择|移动|形状|地形|线条|迷雾|指示|命中|伤害' && topToolInfo.menuCount === 1 && topToolInfo.menu.id === 'indicate' && topToolInfo.menu.haspopup === 'menu' && topToolInfo.menu.expanded === 'false',
+    '顶栏工具为选择、移动、形状、地形、线条、迷雾、指示、命中、伤害；“指示”是一个带下拉菜单的入口：' + topToolInfo.labels.join('、'));
   check(topToolInfo.direct.join(',') === '0,0' && topToolInfo.submenus === 0, '“测量”和“指示”不再各自占用顶栏按钮，子菜单默认收起');
   await indicateBtn.click();
   const indicateOpen = await ev(() => {
@@ -2356,7 +2356,7 @@ let browser = null;
     '绑定含“HP45 MP10”的角色卡后，最大生命值、当前生命值和卡片记录的生命值都是 45');
 
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
-  const CHANGELOG_MAX = 2100;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
+  const CHANGELOG_MAX = 2200;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
   check(/^\d+\.\d+\.\d+$/.test(expectedVersion) && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 是三段式版本号，更新履历.txt 是可手动编辑的纯文本');

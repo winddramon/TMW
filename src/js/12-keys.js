@@ -140,10 +140,10 @@ Keys.list = function () {
   return groups;
 };
 
-// 当前工具是否正处在一次未结束的交互中（拖动、平移、迷雾笔刷、测量拖动）
+// 当前工具是否正处在一次未结束的交互中（拖动、平移、迷雾笔刷、测量拖动、旋转把手、线条端点、画线）
 function toolBusy() {
   const st = Tools.state;
-  return !!(st && (st.drag || st.pan || st.stroke || st.start || st.marquee || (st.m && st.m.dragging)));
+  return !!(st && (st.drag || st.pan || st.stroke || st.start || st.marquee || st.rotate || st.endpoint || st.line || (st.m && st.m.dragging)));
 }
 
 // 默认快捷键

@@ -232,6 +232,121 @@ Shapes.invalidate = function (templateId) {
 Shapes.invalidateAll = function () { geoCache.clear(); };
 Shapes.has = function (geo, cx, cy) { return geo.set.has(cx * 4096 + cy); };
 
+// ---------- 任意角度 ----------
+// 形状的“总角度”= rotation × 90° + angle（0–359°，顺时针为正，整数度）。
+// 数据里保留 rotation（0～3）表示直角部分，新增 angle 表示余角：angle 为 0 ⇔ 与网格轴对齐，
+// angle 为 1～89 ⇔ 任意旋转。渲染、命中和外接框都在占格几何之上再绕外接框中心转一次 angle。
+Shapes.normAngle = function (v) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? ((n % 360) + 360) % 360 : 0;
+};
+// 总角度（0–359）
+Shapes.totalAngle = function (s) {
+  return (Shapes.normRotation(s && s.rotation) * 90 + Shapes.normAngle(s && s.angle)) % 360;
+};
+// 是否处于任意旋转（非轴对齐）状态：吸附不可用、文字不回正
+Shapes.isFreeAngle = function (s) { return Shapes.normAngle(s && s.angle) !== 0; };
+
+// 形状在地图上的几何框架：占格几何、原点、外接框中心与任意角度（弧度）。
+// 旋转中心 = 占格外接框的中心；ox / oy 是几何原点的地图坐标（地图像素 = 网格偏移 + x / y）。
+Shapes.frame = function (project, scene, s) {
+  const geo = Shapes.resolve(project, s);
+  if (!geo) return null;
+  const g = scene.grid.size, b = geo.bounds;
+  const ox = scene.grid.offsetX + s.x, oy = scene.grid.offsetY + s.y;
+  const cx = ox + (b.minX + b.maxX + 1) / 2 * g, cy = oy + (b.minY + b.maxY + 1) / 2 * g;
+  const deg = Shapes.normAngle(s.angle), rad = deg * Math.PI / 180;
+  return { geo: geo, g: g, ox: ox, oy: oy, cx: cx, cy: cy, deg: deg, rad: rad,
+    hw: (b.maxX - b.minX + 1) / 2 * g, hh: (b.maxY - b.minY + 1) / 2 * g };
+};
+// 把总角度设为 total（度），外接框中心不动。返回新的 { rotation, angle, x, y }，不修改传入的对象。
+// 整 90° 的部分折回 rotation（占格跟着转），余角留在 angle；x / y 按新的外接框反向补偿。
+Shapes.anglePatch = function (project, scene, s, total) {
+  const f = Shapes.frame(project, scene, s);
+  if (!f) return null;
+  // 直角部分按总角度重新确定（0–3），再相对当前 rotation 算出要转几个直角
+  const T = Shapes.normAngle(total), rot = Math.floor(T / 90) % 4, a = T % 90;
+  const q = ((rot - Shapes.normRotation(s.rotation)) % 4 + 4) % 4;
+  if (rot === Shapes.normRotation(s.rotation)) return { rotation: rot, angle: a, x: s.x, y: s.y };
+  const geo2 = Shapes.resolve(project, Object.assign({}, s, { rotation: rot })), b2 = geo2.bounds;
+  return { rotation: rot, angle: a,
+    x: f.cx - scene.grid.offsetX - (b2.minX + b2.maxX + 1) / 2 * f.g,
+    y: f.cy - scene.grid.offsetY - (b2.minY + b2.maxY + 1) / 2 * f.g };
+};
+// 地图坐标点 → 占格坐标（先把点绕外接框中心反向转回占格方向，再查格）
+Shapes.cellAtPoint = function (f, mx, my) {
+  let dx = mx - f.cx, dy = my - f.cy;
+  if (f.rad) {
+    const c = Math.cos(-f.rad), s = Math.sin(-f.rad), nx = dx * c - dy * s, ny = dx * s + dy * c;
+    dx = nx; dy = ny;
+  }
+  return { cx: Math.floor((f.cx + dx - f.ox) / f.g), cy: Math.floor((f.cy + dy - f.oy) / f.g) };
+};
+// 旋转后的紧凑外接框（地图坐标）：把每个占格单元的四个角都转一遍再取最小 / 最大值。
+// 轴对齐时与占格外接框完全一致；阶梯状边缘跟着倾斜，不会多算空白。
+Shapes.rotatedBounds = function (f) {
+  const b = f.geo.bounds;
+  if (!f.rad) {
+    return { minX: f.ox + b.minX * f.g, minY: f.oy + b.minY * f.g, maxX: f.ox + (b.maxX + 1) * f.g, maxY: f.oy + (b.maxY + 1) * f.g };
+  }
+  const c = Math.cos(f.rad), s = Math.sin(f.rad), cells = f.geo.cells;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (let i = 0; i < cells.length; i += 2) {
+    const x0 = f.ox + cells[i] * f.g - f.cx, x1 = x0 + f.g, y0 = f.oy + cells[i + 1] * f.g - f.cy, y1 = y0 + f.g;
+    for (let k = 0; k < 4; k++) {
+      const x = k & 1 ? x1 : x0, y = k & 2 ? y1 : y0;
+      const rx = x * c - y * s, ry = x * s + y * c;
+      if (rx < minX) minX = rx;
+      if (rx > maxX) maxX = rx;
+      if (ry < minY) minY = ry;
+      if (ry > maxY) maxY = ry;
+    }
+  }
+  if (!cells.length) return { minX: f.cx, minY: f.cy, maxX: f.cx, maxY: f.cy };
+  return { minX: f.cx + minX, minY: f.cy + minY, maxX: f.cx + maxX, maxY: f.cy + maxY };
+};
+// 形状内部最大的居中矩形（占格坐标，相对几何原点）：以外接框中心为中心，向外扩到不能再扩为止。
+// 矩形的边一定落在格子边界上（贴着格子内部的边总能再向外扩到格子边界），所以只按整格步长枚举。
+// 空心或异形自定义形状找不到时退回外接框。结果缓存在几何对象上。
+Shapes.textRect = function (geo) {
+  if (geo.textRect) return geo.textRect;
+  const b = geo.bounds, W = b.maxX - b.minX + 1, H = b.maxY - b.minY + 1;
+  const cx = (b.minX + b.maxX + 1) / 2, cy = (b.minY + b.maxY + 1) / 2;
+  const inside = function (hw, hh) {
+    const x0 = Math.floor(cx - hw + 1e-9), x1 = Math.ceil(cx + hw - 1e-9) - 1;
+    const y0 = Math.floor(cy - hh + 1e-9), y1 = Math.ceil(cy + hh - 1e-9) - 1;
+    if (x0 < b.minX || x1 > b.maxX || y0 < b.minY || y1 > b.maxY) return false;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!geo.set.has(x * 4096 + y)) return false;
+    return true;
+  };
+  let best = null, bestArea = 0;
+  for (let hw = W / 2; hw > 0.5 - 1e-9; hw -= 1) {
+    for (let hh = H / 2; hh > 0.5 - 1e-9; hh -= 1) {
+      if (hw * hh <= bestArea + 1e-9) break;
+      if (inside(hw, hh)) { best = { x: cx - hw, y: cy - hh, w: hw * 2, h: hh * 2 }; bestArea = hw * hh; break; }
+    }
+  }
+  if (!best) best = { x: b.minX, y: b.minY, w: W, h: H };
+  geo.textRect = best;
+  return best;
+};
+
+// ---------- 线条 ----------
+// 线条没有模板、没有面积、不占格：起点 (x, y)，终点 = (x + dx, y + dy)。存偏移量是为了让“整组移动”
+// 只改 x / y 就能带着两个端点一起走。
+// 线段长度（地图像素）与方向角（0–360°，从起点指向终点，顺时针为正）
+Shapes.lineInfo = function (s, gridSize) {
+  const len = Math.hypot(s.dx || 0, s.dy || 0);
+  const deg = len > 0 ? ((Math.atan2(s.dy, s.dx) * 180 / Math.PI) + 360) % 360 : 0;
+  return { length: len, cells: gridSize > 0 ? len / gridSize : 0, deg: deg, x1: s.x, y1: s.y, x2: s.x + (s.dx || 0), y2: s.y + (s.dy || 0) };
+};
+// 点到线段的距离（地图像素）
+Shapes.lineDistance = function (s, mx, my) {
+  const vx = s.dx || 0, vy = s.dy || 0, len2 = vx * vx + vy * vy;
+  const t = len2 > 0 ? U.clamp(((mx - s.x) * vx + (my - s.y) * vy) / len2, 0, 1) : 0;
+  return Math.hypot(mx - (s.x + vx * t), my - (s.y + vy * t));
+};
+
 // 统计某个模板在工程中的使用情况
 Shapes.usage = function (project, templateId) {
   const list = [];

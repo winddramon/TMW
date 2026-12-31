@@ -452,13 +452,128 @@ function drawOverlayTerrain(ctx, def, st, geo, g, ox, oy, a, e) {
   ctx.imageSmoothingEnabled = true;
 }
 
+// ---------- 线条 ----------
+// 箭头大小跟随线宽：长度 = 4 × 线宽 + 4 px（不小于 9 px），根部半宽是长度的 40%。
+// 箭头顶点正好落在端点上，线身截到箭头根部；线太短时箭头按比例缩短，保证线身始终留出一段。
+Render.arrowSize = function (w, px) {
+  const len = Math.max(9 * px, w * 4 + 4 * px);
+  return { len: len, half: len * 0.4 };
+};
+function strokeLine(ctx, s, st, px, ghost) {
+  const w = Math.max(1, U.num(st.width, 2)) * px;
+  const x1 = s.x, y1 = s.y, x2 = s.x + (s.dx || 0), y2 = s.y + (s.dy || 0);
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  ctx.save();
+  if (ghost) ctx.globalAlpha = 0.7;
+  ctx.fillStyle = st.color;
+  ctx.strokeStyle = st.color;
+  ctx.lineWidth = w;
+  ctx.lineCap = 'butt';
+  if (len < 1e-6) {   // 两端点重合：只画一个圆点，不画箭头
+    ctx.beginPath(); ctx.arc(x1, y1, Math.max(w / 2, 0.75 * px), 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    return;
+  }
+  const ux = (x2 - x1) / len, uy = (y2 - y1) / len, nx = -uy, ny = ux;
+  const n = (st.arrowStart ? 1 : 0) + (st.arrowEnd ? 1 : 0);
+  const as = Render.arrowSize(w, px), each = n ? Math.min(as.len, len * (n === 2 ? 0.4 : 0.8)) : 0;
+  const aS = st.arrowStart ? each : 0, aE = st.arrowEnd ? each : 0;
+  ctx.beginPath();
+  ctx.moveTo(x1 + ux * aS, y1 + uy * aS);
+  ctx.lineTo(x2 - ux * aE, y2 - uy * aE);
+  ctx.stroke();
+  const head = function (tx, ty, dir) {   // dir = -1 起点 / +1 终点：顶点落在端点上
+    const bx = tx - dir * ux * each, by = ty - dir * uy * each, half = as.half * (each / as.len);
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(bx + nx * half, by + ny * half);
+    ctx.lineTo(bx - nx * half, by - ny * half);
+    ctx.closePath();
+    ctx.fill();
+  };
+  if (aS) head(x1, y1, -1);
+  if (aE) head(x2, y2, 1);
+  ctx.restore();
+}
+// 线条工具拖动中的预览（临时交互，不进截图）
+Render.drawLineGhost = function (scene, l, preset) {
+  strokeLine(this.ctx, l, Object.assign(Schema.defaultLineStyle(), preset || {}), 1 / this.cam.scale, true);
+};
+
+// ---------- 形状文字 ----------
+// 字号单位是 100% 缩放下的像素（地图像素，随缩放等比变化）。
+Render.SHAPE_TEXT_PAD = 0.08;          // 文本框四周内边距（按文本框自身宽高的 8%）
+Render.SHAPE_TEXT_MIN_FS = 8;          // 放不下时缩小的下限
+Render.SHAPE_TEXT_LINE_HEIGHT = 1.25;  // 行高 = 字号 × 1.25
+// 多行文字适配（做法与棋子缩写一致）：字号是上限，放不下就等比缩小到刚好放下，不小于 8 px；
+// 仍放不下时丢弃超出高度的行，并把最后一行截断加“…”（U+2026）。
+Render.fitShapeText = function (ctx, raw, boxW, boxH, fsMax) {
+  const lines = String(raw).replace(/\r\n?/g, '\n').split('\n');
+  const REF = 100, lh = Render.SHAPE_TEXT_LINE_HEIGHT;
+  ctx.save();
+  ctx.font = '700 ' + REF + 'px ' + FONT;
+  const maxW = lines.reduce(function (m, l) { return Math.max(m, ctx.measureText(l).width); }, 0);
+  ctx.restore();
+  const fitW = maxW > 0 ? boxW / maxW * REF : Infinity, fitH = boxH / (lines.length * lh);
+  const fs = Math.min(fsMax, fitW, fitH);
+  if (fs >= Render.SHAPE_TEXT_MIN_FS) return { lines: lines, fs: fs };
+  const min = Render.SHAPE_TEXT_MIN_FS, maxLines = Math.max(1, Math.floor(boxH / (min * lh)));
+  const kept = lines.slice(0, maxLines), last = kept.length - 1;
+  ctx.save();
+  ctx.font = '700 ' + min + 'px ' + FONT;
+  let text = kept[last] + (maxLines < lines.length ? '…' : '');
+  if (ctx.measureText(text).width > boxW + 0.25) {
+    const chars = Array.from(kept[last]);
+    text = '';
+    for (let n = chars.length - 1; n >= 0; n--) {
+      const cand = chars.slice(0, n).join('') + '…';
+      if (ctx.measureText(cand).width <= boxW + 0.25) { text = cand; break; }
+    }
+  }
+  ctx.restore();
+  kept[last] = text;
+  return { lines: kept, fs: min };
+};
+// 在占格几何的坐标系里画文字：水平垂直居中，字体固定（系统字体栈、加粗）。
+// 调用方已经套好任意角度的旋转，所以文字跟着转，整 90° 时回正。
+function drawShapeText(ctx, geo, g, ox, oy, st, text) {
+  const raw = String(text.value || '');
+  if (!raw.trim()) return;   // 空文本或只有空白时不画
+  const r = Shapes.textRect(geo), pad = Render.SHAPE_TEXT_PAD;
+  const w = r.w * g * (1 - 2 * pad), hgt = r.h * g * (1 - 2 * pad);
+  if (w <= 0 || hgt <= 0) return;
+  const fit = Render.fitShapeText(ctx, raw, w, hgt, U.isNum(text.size) && text.size > 0 ? text.size : Infinity);
+  if (!fit.lines.some(function (l) { return !!l; })) return;
+  const cx = ox + (r.x + r.w / 2) * g, cy = oy + (r.y + r.h / 2) * g;
+  const lh = fit.fs * Render.SHAPE_TEXT_LINE_HEIGHT, y0 = cy - (fit.lines.length - 1) * lh / 2;
+  ctx.save();
+  ctx.font = '700 ' + fit.fs + 'px ' + FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = text.color && text.color !== 'auto' ? text.color : U.contrast(st.fill);
+  fit.lines.forEach(function (l, i) { if (l) ctx.fillText(l, cx, y0 + i * lh); });
+  ctx.restore();
+}
+
 function drawShape(scene, s, ghost) {
+  if (s.kind === 'line') {
+    strokeLine(Render.ctx, s, s.style || Schema.defaultLineStyle(), 1 / Render.cam.scale, ghost);
+    return;
+  }
   const geo = Shapes.resolve(App.project(), s);
   if (!geo) return;
   const ctx = Render.ctx, g = scene.grid.size, ox = scene.grid.offsetX + s.x, oy = scene.grid.offsetY + s.y;
   const px = 1 / Render.cam.scale, st = s.style;
   const a = ghost ? st.fillOpacity * 0.6 : st.fillOpacity;
   const def = st.texture ? Textures.get(st.texture) : null, mode = def ? def.mode : 'flat';
+  const rad = Shapes.normAngle(s.angle) * Math.PI / 180;
+  ctx.save();
+  if (rad) {   // 任意旋转：整个占格图形（填充 + 边框 + 文字）绕占格外接框中心一起转，阶梯状边缘跟着倾斜
+    const b = geo.bounds, cx = ox + (b.minX + b.maxX + 1) / 2 * g, cy = oy + (b.minY + b.maxY + 1) / 2 * g;
+    ctx.translate(cx, cy);
+    ctx.rotate(rad);
+    ctx.translate(-cx, -cy);
+  }
   if (a > 0) {
     const e = 0.5 * px;
     if (def && mode === 'block') drawReliefTerrain(ctx, def, st, geo, g, ox, oy, a, e);
@@ -492,6 +607,8 @@ function drawShape(scene, s, ghost) {
     ctx.stroke();
     ctx.lineCap = 'butt';
   }
+  if (!ghost && s.text) drawShapeText(ctx, geo, g, ox, oy, st, s.text);
+  ctx.restore();
 }
 
 // 放置形状前的预览
@@ -1138,10 +1255,47 @@ function drawDistanceMap(scene) {
   ctx.restore();
 }
 
+// 旋转把手：单选未锁定的形状时显示在虚线框上方（屏幕像素尺寸，不随缩放变化）
+Render.HANDLE_R = 6;        // 把手圆点半径
+Render.HANDLE_STEM = 18;    // 虚线框上沿到把手圆心的距离
+Render.HANDLE_HIT_R = 11;   // 把手可点击半径
+// 把手的地图坐标：位于旋转后的虚线框上方中点，随形状一起转
+Render.rotateHandleAt = function (f) {
+  const px = 1 / Render.cam.scale, b = f.geo.bounds;
+  const d = (f.oy + b.minY * f.g - 5 * px - Render.HANDLE_STEM * px) - f.cy;   // 相对中心的竖直偏移（向上为负）
+  return { x: f.cx - d * Math.sin(f.rad), y: f.cy + d * Math.cos(f.rad) };
+};
+// 线条选中：先描一道加宽的底色（锁定时灰色虚线），再把线条本身重画在上面；单选未锁定时显示两个端点手柄。
+Render.LINE_HANDLE_R = 5.5;
+Render.LINE_HANDLE_HIT_R = 10;
+function drawLineSelection(scene, s, single) {
+  const ctx = Render.ctx, px = 1 / Render.cam.scale, st = s.style || Schema.defaultLineStyle();
+  const w = Math.max(1, U.num(st.width, 2)) * px, x1 = s.x, y1 = s.y, x2 = s.x + (s.dx || 0), y2 = s.y + (s.dy || 0);
+  ctx.save();
+  ctx.lineCap = 'round';
+  if (s.locked) { ctx.setLineDash([6 * px, 4 * px]); ctx.strokeStyle = '#c3cbd8'; } else ctx.strokeStyle = '#ffd166';
+  ctx.lineWidth = w + 5 * px;
+  ctx.beginPath();
+  if (Math.hypot(x2 - x1, y2 - y1) < 1e-6) ctx.arc(x1, y1, (w + 5 * px) / 2, 0, Math.PI * 2);
+  else { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
+  ctx.stroke();
+  ctx.restore();
+  strokeLine(ctx, s, st, px, false);
+  if (single && !s.locked) {
+    [[x1, y1], [x2, y2]].forEach(function (q) {
+      ctx.beginPath(); ctx.arc(q[0], q[1], Render.LINE_HANDLE_R * px, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      ctx.lineWidth = 2 * px; ctx.strokeStyle = '#ffd166'; ctx.stroke();
+    });
+  }
+}
+
 function drawSelection(scene) {
   const refs = App.state.selected || [];
   if (!refs.length) return;
   const ctx = Render.ctx, px = 1 / Render.cam.scale;
+  // 把手只在选择工具下可拖动：其他工具里不画，避免出现“看得见却拖不动”的把手
+  const showHandles = Tools.currentId === 'select';
   refs.forEach(function (ref) {
     ctx.save();
     if (ref.type === 'token') {
@@ -1155,9 +1309,15 @@ function drawSelection(scene) {
       ctx.stroke();
     } else {
       const s = App.findShape(ref.id);
-      const geo = s && Shapes.resolve(App.project(), s);
-      if (!geo) { ctx.restore(); return; }
-      const g = scene.grid.size, ox = scene.grid.offsetX + s.x, oy = scene.grid.offsetY + s.y, E = geo.edges;
+      if (!s) { ctx.restore(); return; }
+      if (s.kind === 'line') { drawLineSelection(scene, s, refs.length === 1 && showHandles); ctx.restore(); return; }
+      const f = Shapes.frame(App.project(), scene, s);
+      if (!f) { ctx.restore(); return; }
+      const geo = f.geo, g = f.g, ox = f.ox, oy = f.oy, E = geo.edges;
+      ctx.save();
+      if (f.rad) {   // 选中框跟着形状一起转
+        ctx.translate(f.cx, f.cy); ctx.rotate(f.rad); ctx.translate(-f.cx, -f.cy);
+      }
       ctx.beginPath();
       for (let i = 0; i < E.length; i += 4) {
         ctx.moveTo(ox + E[i] * g, oy + E[i + 1] * g);
@@ -1171,6 +1331,17 @@ function drawSelection(scene) {
       ctx.setLineDash([5 * px, 4 * px]); ctx.lineWidth = px;
       ctx.strokeStyle = s.locked ? 'rgba(195,203,216,0.85)' : 'rgba(255,209,102,0.85)';
       ctx.strokeRect(ox + b.minX * g - 5 * px, oy + b.minY * g - 5 * px, (b.maxX - b.minX + 1) * g + 10 * px, (b.maxY - b.minY + 1) * g + 10 * px);
+      // 旋转把手：只在单选、未锁定的形状上显示；锁定时只有灰色虚线
+      if (showHandles && refs.length === 1 && !s.locked && s.kind === 'area') {
+        const top = oy + b.minY * g - 5 * px, hy = top - Render.HANDLE_STEM * px;
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1.5 * px; ctx.strokeStyle = '#ffd166';
+        ctx.beginPath(); ctx.moveTo(f.cx, top); ctx.lineTo(f.cx, hy); ctx.stroke();
+        ctx.beginPath(); ctx.arc(f.cx, hy, Render.HANDLE_R * px, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd166'; ctx.fill();
+        ctx.strokeStyle = '#111418'; ctx.stroke();
+      }
+      ctx.restore();
     }
     ctx.restore();
   });

@@ -29,7 +29,7 @@ function textInput(value, oninput, onchange, opts) {
 }
 function numInput(value, onchange, opts) {
   opts = opts || {};
-  return h('input', {type:'number', value: value === null || value === undefined ? '' : value, min: opts.min, max: opts.max, step: opts.step === undefined ? 'any' : opts.step, disabled: opts.disabled, onchange: onchange});
+  return h('input', {type:'number', id: opts.id, value: value === null || value === undefined ? '' : value, min: opts.min, max: opts.max, step: opts.step === undefined ? 'any' : opts.step, disabled: opts.disabled, onchange: onchange});
 }
 function colorInput(value, oninput) { return h('input', {type:'color', value: value, oninput: oninput}); }
 // “无色”切换按钮：按下时把填充设为透明或隐藏边框，再点一次恢复；与颜色输入并排显示
@@ -362,6 +362,13 @@ UI.renderToolOptions = function (force) {
       desc = ps.tpl.name + (geo ? '（' + geo.cols + '×' + geo.rows + '）' : '') + (ps.rotation ? ' · 旋转 ' + ps.rotation * 90 + '°' : '');
     }
     kids.push(h('span', {class:'muted'}, '当前模板：' + desc));
+  } else if (id === 'line') {
+    // 线条工具：当前预设（左侧“形状库 → 线条”切换）与新线条的吸附设置
+    const preset = Schema.LINE_PRESETS[ui.linePreset] || Schema.LINE_PRESETS.none;
+    const snapSel = selectInput(ui.lineSnap, Grid.SNAP_MODES, function (v) { ui.lineSnap = v; });
+    snapSel.id = 'line-snap'; snapSel.setAttribute('aria-label', '新线条的吸附设置');
+    kids.push(h('span', {class:'muted'}, '当前预设：' + preset.label),
+      h('label', {class:'hit-option', for:'line-snap'}, h('span', null, '吸附'), snapSel));
   } else if (id === 'measure') {
     kids.push(btn('清除测量线', function () { Tools.state.m = null; Render.requestDraw(); }, {cls:'small'}));
   } else if (id === 'terrain') {
@@ -823,7 +830,8 @@ UI.updateStatus = function (p) {
   }
   if (scene) {
     const nT = scene.shapes.filter(function (s) { return s.kind === 'terrain'; }).length;
-    $('status-info').textContent = scene.name + ' · 棋子 ' + scene.tokens.length + ' · 形状 ' + (scene.shapes.length - nT) + (nT ? ' · 地形 ' + nT : '') + ' · 缩放 ' + Math.round(Render.cam.scale * 100) + '%';
+    const nL = scene.shapes.filter(function (s) { return s.kind === 'line'; }).length;
+    $('status-info').textContent = scene.name + ' · 棋子 ' + scene.tokens.length + ' · 形状 ' + (scene.shapes.length - nT - nL) + (nL ? ' · 线条 ' + nL : '') + (nT ? ' · 地形 ' + nT : '') + ' · 缩放 ' + Math.round(Render.cam.scale * 100) + '%';
   }
 };
 
@@ -890,9 +898,28 @@ function shapeGroupItems(group) {
   const p = App.project();
   if (group === 'builtin') return Shapes.BUILTIN.filter(function (t) { return !t.hidden; }).map(builtinTplItem);
   if (group === 'terrain') return terrainSwatches();
+  if (group === 'line') return linePresetItems();
   if (!p.shapeLibrary.length) return [h('div', {class:'empty-note'}, '还没有自定义形状。点击“新建自定义形状”创建，保存后可在所有场景里重复使用。')];
   return p.shapeLibrary.map(customTplItem);
 }
+
+// 线条预设：点一下进入线条工具并预设两端箭头（直线 / 单向箭头 / 双向箭头）
+function linePresetItems() {
+  const cur = App.state.ui.linePreset;
+  return Object.keys(Schema.LINE_PRESETS).map(function (key) {
+    const p = Schema.LINE_PRESETS[key];
+    return h('button', {type:'button', class:'tex-swatch' + (key === cur ? ' active' : ''), 'data-line-preset': key,
+      title: p.label + '：进入线条工具并预设两端箭头', onclick: function () { UI.pickLinePreset(key); }}, h('span', {class:'name'}, p.label));
+  });
+}
+UI.pickLinePreset = function (key) {
+  if (!Schema.LINE_PRESETS[key]) key = 'none';
+  App.state.ui.linePreset = key;
+  UI.closeShapeMenu();
+  if (Tools.currentId !== 'line') Tools.set('line');
+  else { UI.renderToolOptions(true); UI.updateStatus(); }
+  Render.requestDraw();
+};
 
 // 地形库：按类别列出色板，点一下就选中这种纹理并进入地形工具
 function terrainSwatches() {
@@ -930,7 +957,7 @@ UI.renderShapeMenu = function () {
   const anchor = open && App.project() ? document.querySelector('#left .shape-menu-btn[data-group="' + open + '"]') : null;
   if (!anchor) { UI.shapeMenu.open = null; root.replaceChildren(); return; }
   const box = h('div', {class:'shape-submenu', role:'menu'},
-    h('div', {class:'shape-submenu-title'}, open === 'builtin' ? '内置形状' : open === 'custom' ? '自定义形状' : '地形'),
+    h('div', {class:'shape-submenu-title'}, open === 'builtin' ? '内置形状' : open === 'custom' ? '自定义形状' : open === 'line' ? '线条' : '地形'),
     shapeGroupItems(open));
   root.replaceChildren(box);
   // 定位：贴着左侧栏右缘、与一级按钮顶部对齐；超出窗口时收回窗口内
@@ -989,7 +1016,8 @@ UI.renderLeft = function () {
     h('div', {class:'shape-menu'},
       shapeMenuBtn('builtin', '内置形状', Shapes.BUILTIN.filter(function (t) { return !t.hidden; }).length),
       shapeMenuBtn('custom', '自定义形状', p.shapeLibrary.length),
-      shapeMenuBtn('terrain', '地形', Textures.defs.length))));
+      shapeMenuBtn('terrain', '地形', Textures.defs.length),
+      shapeMenuBtn('line', '线条', Object.keys(Schema.LINE_PRESETS).length))));
 
   const tokenAssets = Object.keys(p.assets).map(function (k) { return p.assets[k]; }).filter(function (a) { return a.kind === 'token'; });
   // 素材库不直接铺在侧栏里：侧栏只保留高频快捷按钮与“素材库（N）”入口，
@@ -1187,21 +1215,23 @@ UI.renderRight = function () {
   let els;
   if (selected.length > 1) els = renderMultiSelection(selected);
   else if (selected.length === 1 && selected[0].type === 'token') els = renderTokenPanel(scene, selected[0].item);
-  else if (selected.length === 1 && selected[0].type === 'shape') els = renderShapePanel(scene, selected[0].item);
+  else if (selected.length === 1 && selected[0].type === 'shape') els = selected[0].item.kind === 'line' ? renderLinePanel(scene, selected[0].item) : renderShapePanel(scene, selected[0].item);
   else els = renderScenePanel(scene);
   root.replaceChildren.apply(root, els);
 };
 
 function renderMultiSelection(selected) {
-  let tokens = 0, areas = 0, terrains = 0;
+  let tokens = 0, areas = 0, terrains = 0, lines = 0;
   selected.forEach(function (x) {
     if (x.type === 'token') tokens++;
     else if (x.item.kind === 'terrain') terrains++;
+    else if (x.item.kind === 'line') lines++;
     else areas++;
   });
   const parts = [];
   if (tokens) parts.push('棋子 ' + tokens);
   if (areas) parts.push('形状 ' + areas);
+  if (lines) parts.push('线条 ' + lines);
   if (terrains) parts.push('地形 ' + terrains);
   const lockedCount = selected.filter(function (x) { return App.itemLocked(x.type, x.item); }).length;
   const unlockedCount = selected.length - lockedCount;
@@ -1217,7 +1247,7 @@ function renderMultiSelection(selected) {
   return [
     section('选区', actions,
       h('div', {id:'multi-selection-summary', style:{marginBottom:'8px'}}, '已选 ' + selected.length + ' 个对象：' + parts.join('、')),
-      h('div', {class:'muted small-text'}, '整组移动时以鼠标抓住的对象为吸附基准；只要组内有锁定的对象，整组不会移动。')),
+      h('div', {class:'muted small-text'}, '整组移动时以鼠标抓住的对象为吸附基准；只要组内有锁定的对象或任意旋转的形状，整组不会移动。')),
     section('剪贴板与快捷键', null,
       h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+C 复制、Ctrl+X 剪切、Ctrl+V 粘贴、Ctrl+D 创建副本。'),
       h('div', {class:'muted small-text', style:{lineHeight:'1.8'}}, 'Ctrl+Z 撤销、Ctrl+Y 或 Ctrl+Shift+Z 重做。'),
@@ -1718,12 +1748,14 @@ function renderShapePanel(scene, s) {
   const id = s.id, st = s.style, terrain = s.kind === 'terrain', word = terrain ? '地形' : '形状';
   const tpl = terrain ? null : Shapes.getTemplate(App.project(), s.templateId);
   const gen = tpl && Shapes.GENERATORS[tpl.generator];
+  const free = !terrain && Shapes.isFreeAngle(s);   // 任意旋转（非轴对齐）：吸附不可用
+  const total = Shapes.totalAngle(s);
   const live = { left: false, right: false };
   const set = function (patch, label, flags) { Actions.updateShape(id, patch, label, flags || live); };
   const els = [];
 
   els.push(section(word,
-    [btn('旋转', function () { Actions.rotateShape(id); }, {cls:'small', title:'顺时针旋转 90°'}),
+    [btn('旋转', function () { Actions.rotateShape(id); }, {cls:'small', title: free ? '总角度加 90°（外接框中心不动，不重新对齐）' : '顺时针旋转 90°'}),
      btn('创建副本', function () { Actions.duplicateShape(id); }, {cls:'small', title:'立即向右下创建一个独立副本（Ctrl+D）'}),
      btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制到应用内剪贴板（Ctrl+C）'}),
      btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'剪切到剪贴板并移除原对象（Ctrl+X）'}),
@@ -1731,7 +1763,15 @@ function renderShapePanel(scene, s) {
     row(labeled('名称', textInput(s.name, function (ev) { set({ name: ev.target.value }, '修改' + word + '名称'); }))),
     h('div', {class:'muted small-text', style:{marginBottom: tpl && !tpl.builtIn ? '6px' : '0'}},
       (terrain ? '地形 · ' + (Textures.get(st.texture) || { name: '纯色' }).name + ' · ' + s.cols + '×' + s.rows + ' 格'
-        : '模板：' + (tpl ? tpl.name + (tpl.builtIn ? '（内置）' : '（自定义）') : '（缺失）')) + ' · 旋转 ' + (Shapes.normRotation(s.rotation) * 90) + '°' + (terrain ? Textures.modeLabel(Textures.get(st.texture)) : '')),
+        : '模板：' + (tpl ? tpl.name + (tpl.builtIn ? '（内置）' : '（自定义）') : '（缺失）')) + ' · 旋转 ' + (Shapes.normRotation(s.rotation) * 90) + '°'
+        + (terrain ? Textures.modeLabel(Textures.get(st.texture)) : free ? ' + 任意 ' + Shapes.normAngle(s.angle) + '°（总角度 ' + total + '°）' : '')),
+    // 任意角度：数字框（0–360°）与“取消任意旋转”（回到最近的整 90°）。锁定只阻止把手拖动，这里照常可用。
+    terrain ? null : row(labeled('角度（°）', numInput(total, function (ev) {
+        const v = U.parseNum(ev.target.value);
+        if (v === null || !Number.isInteger(v) || v < 0 || v > 360) { UI.renderRight(); return; }
+        Actions.setShapeAngle(id, v);
+      }, {min:0, max:360, step:1, id:'shape-angle'})),
+      btn('取消任意旋转', function () { Actions.clearShapeAngle(id); }, {id:'btn-clear-angle', cls:'small', disabled: !free, title:'回到最近的整 90°（恢复与网格对齐）'})),
     tpl && !tpl.builtIn ? row(btn('编辑模板', function () { UI.openShapeEditor({templateId: tpl.id, mode:'edit'}); }, {cls:'small'})) : null
   ));
 
@@ -1804,12 +1844,84 @@ function renderShapePanel(scene, s) {
         }, {min:1, max:12, step:1})))
   ));
 
+  // 形状文字：逐个实例保存。输入时只刷新画布、不重建面板（否则会丢焦点和光标位置）；连续输入合并成一条撤销。
+  if (!terrain) {
+    const tx = s.text || Schema.defaultShapeText();
+    const autoColor = !tx.color || tx.color === 'auto';
+    const textPatch = function (patch, label, flags) { set({ text: Object.assign({}, s.text || Schema.defaultShapeText(), patch) }, label, flags); };
+    const sizeSel = selectInput(tx.size ? String(tx.size) : 'auto',
+      [{id:'auto', label:'自动'}].concat(Schema.SHAPE_TEXT_SIZES.map(function (n) { return {id: String(n), label: String(n)}; })),
+      function (v) { textPatch({ size: v === 'auto' ? 0 : Number(v) }, '修改形状文字字号', { left: false }); });
+    sizeSel.id = 'shape-text-size'; sizeSel.setAttribute('aria-label', '文字字号');
+    els.push(section('文字', null,
+      h('textarea', {id:'shape-text', maxlength: Schema.LIMITS.shapeTextChars, rows: 3, placeholder:'输入文字（最多 ' + Schema.LIMITS.shapeTextChars + ' 字，Enter 换行）',
+        oninput: function (ev) { textPatch({ value: ev.target.value.slice(0, Schema.LIMITS.shapeTextChars) }, '修改形状文字'); }}, tx.value),
+      row(labeled('字号', sizeSel),
+          labeled('文字颜色', h('input', {type:'color', id:'shape-text-color', value: autoColor ? U.contrast(st.fill) : tx.color,
+            oninput: function (ev) { textPatch({ color: ev.target.value }, '修改形状文字颜色'); }})),
+          btn('自动', function () { textPatch({ color: 'auto' }, '文字颜色设为自动', { left: false }); },
+            {id:'btn-text-color-auto', cls:'small' + (autoColor ? ' active' : ''), title:'按填充色自动取黑或白'})),
+      h('div', {class:'muted small-text'}, '文字在形状内水平垂直居中，不参与点击判定；空白文本不显示。')
+    ));
+  }
+
+  // 任意旋转的形状不吸附：下拉框停在“不吸附”，另外两项灰显禁用，并说明原因
+  const snapSel = h('select', {id:'shape-snap', onchange: function (ev) { set({ snap: ev.target.value }, '修改吸附', { left: false }); }},
+    Grid.SNAP_MODES.map(function (o) {
+      return h('option', {value: o.id, disabled: free && o.id !== 'off', selected: o.id === (free ? 'off' : s.snap)}, o.label);
+    }));
+  snapSel.value = free ? 'off' : s.snap;
   els.push(section('图层与显示', null,
-    row(labeled('吸附', selectInput(s.snap, Grid.SNAP_MODES, function (v) { set({ snap: v }, '修改吸附', { left: false }); }))),
-    h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, '以形状左上角对齐所选位置'),
+    row(labeled('吸附', snapSel)),
+    h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, free ? '形状已任意旋转，吸附不可用；转回整直角后自动恢复原设置。' : '以形状左上角对齐所选位置'),
     h('div', {style:{marginBottom:'8px'}},
       checkbox('锁定', s.locked, function (v) { set({ locked: v }, v ? '锁定' + word : '解除锁定', { left: false }); }),
       checkbox('显示边框', st.border, function (v) { set({ style: { border: v } }, '修改边框显示', { left: false }); })),
+    row(btn('置顶', function () { Actions.reorder('shape', id, 'front'); }, {cls:'small'}),
+        btn('上移', function () { Actions.reorder('shape', id, 'up'); }, {cls:'small'}),
+        btn('下移', function () { Actions.reorder('shape', id, 'down'); }, {cls:'small'}),
+        btn('置底', function () { Actions.reorder('shape', id, 'back'); }, {cls:'small'}))
+  ));
+  return els;
+}
+
+// 线条面板：名称、只读的长度（格）与角度（°）、样式（颜色、粗细、两端箭头）、吸附 / 锁定 / 层级。
+// 线条没有“旋转 90°”（二期），也没有填充和边框。
+const LINE_ARROW_OPTIONS = [{ id: 'none', label: '无' }, { id: 'arrow', label: '箭头' }];
+function lineArrowSelect(id, on, onchange) {
+  const el = selectInput(on ? 'arrow' : 'none', LINE_ARROW_OPTIONS, onchange);
+  el.id = id;
+  return el;
+}
+function renderLinePanel(scene, s) {
+  const id = s.id, st = s.style, live = { left: false, right: false };
+  const set = function (patch, label, flags) { Actions.updateShape(id, patch, label, flags || live); };
+  const info = Shapes.lineInfo(s, scene.grid.size);
+  const els = [];
+  els.push(section('线条',
+    [btn('创建副本', function () { Actions.duplicateShape(id); }, {cls:'small', title:'立即向右下创建一个独立副本（Ctrl+D）'}),
+     btn('复制', function () { Clipboard.copySelection(); }, {cls:'small', title:'复制到应用内剪贴板（Ctrl+C）'}),
+     btn('剪切', function () { Clipboard.cutSelection(); }, {cls:'small', title:'剪切到剪贴板并移除原对象（Ctrl+X）'}),
+     btn('删除', function () { Actions.deleteShape(id); }, {cls:'small danger'})],
+    row(labeled('名称', textInput(s.name, function (ev) { set({ name: ev.target.value }, '修改线条名称'); }))),
+    row(labeled('长度（格）', h('input', {type:'text', id:'line-length', readonly: true, value: info.cells.toFixed(2)})),
+        labeled('角度（°）', h('input', {type:'text', id:'line-angle', readonly: true, value: info.deg.toFixed(1)})))
+  ));
+  els.push(section('样式', null,
+    row(labeled('线条颜色', colorInput(st.color, function (ev) { set({ style: { color: ev.target.value } }, '修改线条颜色'); }))),
+    row(labeled('线条粗细', numInput(st.width, function (ev) {
+      const v = U.parseNum(ev.target.value);
+      if (v === null) { UI.renderRight(); return; }
+      set({ style: { width: U.clamp(v, Schema.LINE_WIDTH_MIN, Schema.LINE_WIDTH_MAX) } }, '修改线条粗细', { left: false });
+    }, {min: Schema.LINE_WIDTH_MIN, max: Schema.LINE_WIDTH_MAX, step: 1, id:'line-width'}))),
+    row(labeled('起点箭头', lineArrowSelect('line-arrow-start', st.arrowStart, function (v) { set({ style: { arrowStart: v === 'arrow' } }, '修改起点箭头', { left: false }); })),
+        labeled('终点箭头', lineArrowSelect('line-arrow-end', st.arrowEnd, function (v) { set({ style: { arrowEnd: v === 'arrow' } }, '修改终点箭头', { left: false }); })))
+  ));
+  els.push(section('图层与显示', null,
+    row(labeled('吸附', selectInput(s.snap, Grid.SNAP_MODES, function (v) { set({ snap: v }, '修改吸附', { left: false }); }))),
+    h('div', {class:'muted small-text', style:{marginBottom:'8px'}}, '拖线身时以起点对齐所选位置；拖端点手柄时按同一设置对齐'),
+    h('div', {style:{marginBottom:'8px'}},
+      checkbox('锁定', s.locked, function (v) { set({ locked: v }, v ? '锁定线条' : '解除锁定', { left: false }); })),
     row(btn('置顶', function () { Actions.reorder('shape', id, 'front'); }, {cls:'small'}),
         btn('上移', function () { Actions.reorder('shape', id, 'up'); }, {cls:'small'}),
         btn('下移', function () { Actions.reorder('shape', id, 'down'); }, {cls:'small'}),
@@ -2469,21 +2581,26 @@ UI.buildMenu = function (hit) {
   if (hit && hit.type === 'shape') {
     const s = App.findShape(hit.id);
     if (!s) return [];
-    const word = s.kind === 'terrain' ? '地形' : '形状';
-    const tpl = Shapes.getTemplate(App.project(), s.templateId);
+    const line = s.kind === 'line';
+    const word = line ? '线条' : s.kind === 'terrain' ? '地形' : '形状';
+    const tpl = line ? null : Shapes.getTemplate(App.project(), s.templateId);
     const items = [
       {label:'创建副本', action: function () { Actions.duplicateShape(s.id); }},
       {label:'复制', action: function () { Clipboard.copySelection(); }},
       {label:'剪切', action: function () { Clipboard.cutSelection(); }},
-      {sep: true},
-      {label:'旋转' + word, action: function () { Actions.rotateShape(s.id); }},
+      {sep: true}
+    ];
+    // 线条没有“旋转 90°”（二期）；任意旋转的形状多一条“取消任意旋转”
+    if (!line) items.push({label:'旋转' + word, action: function () { Actions.rotateShape(s.id); }});
+    if (!line && s.kind === 'area' && Shapes.isFreeAngle(s)) items.push({label:'取消任意旋转', action: function () { Actions.clearShapeAngle(s.id); }});
+    items.push(
       {label: s.locked ? '解除锁定' : '锁定' + word, action: function () { Actions.updateShape(s.id, {locked: !s.locked}, s.locked ? '解除锁定' : '锁定' + word); }},
       {sep: true},
       {label:'置于顶层', action: function () { Actions.reorder('shape', s.id, 'front'); }},
       {label:'上移一层', action: function () { Actions.reorder('shape', s.id, 'up'); }},
       {label:'下移一层', action: function () { Actions.reorder('shape', s.id, 'down'); }},
       {label:'置于底层', action: function () { Actions.reorder('shape', s.id, 'back'); }}
-    ];
+    );
     if (tpl && !tpl.builtIn) items.push({sep: true}, {label:'编辑模板', action: function () { UI.openShapeEditor({templateId: tpl.id, mode:'edit'}); }});
     items.push({sep: true}, {label:'删除' + word, danger: true, action: function () { Actions.deleteShape(s.id); }});
     return items;

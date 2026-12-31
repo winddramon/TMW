@@ -6,6 +6,8 @@ App.state = {
     tableHeight: 232, tableManaOpen: false, tableResistOpen: false,
     pendingShape: { templateId: 'tpl_builtin_square' }, shapeParams: {}, shapeRotation: {}, tokenImageTarget: null,
     pendingTerrain: { texture: 'brick', tint: '#ffffff' },
+    linePreset: 'none', lineSnap: 'vertex',   // 线条工具的预设（两端箭头）与新线条的吸附设置；只是界面状态
+    snapMemo: {},   // 形状转成任意旋转前的吸附值：转回整直角时恢复；只在本次页面会话内有效，不写入工程
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off',
     hitValue: null, hitRange: 1,   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
     hitInitiator: '',   // 命中工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次工具会话有效
@@ -66,6 +68,11 @@ App.isDead = function (t) {
   return th !== null && U.isNum(t.data.hpCurrent) && t.data.hpCurrent <= -th;
 };
 
+// 线条点击容差：离线段不超过“线宽的一半”和“6 屏幕像素”中较大的一个
+App.lineContains = function (s, mx, my) {
+  const px = 1 / Render.cam.scale, tol = Math.max(U.num(s.style && s.style.width, 2) / 2, 6) * px;
+  return Shapes.lineDistance(s, mx, my) <= tol;
+};
 // 命中测试：先棋子（上层优先），再形状
 App.hitTest = function (mx, my) {
   const scene = App.scene();
@@ -82,11 +89,14 @@ App.hitTest = function (mx, my) {
     if (terrain ? scene.view.terrain === false : !scene.view.shapes) return null;
     const shapes = scene.shapes.filter(function (s) { return (s.kind === 'terrain') === terrain; }).sort(function (a, b) { return b.z - a.z; });
     for (const s of shapes) {
-      const geo = Shapes.resolve(App.project(), s);
-      if (!geo) continue;
-      const g = scene.grid;
-      const cx = Math.floor((mx - g.offsetX - s.x) / g.size), cy = Math.floor((my - g.offsetY - s.y) / g.size);
-      if (Shapes.has(geo, cx, cy)) return { type: 'shape', id: s.id };
+      if (s.kind === 'line') {   // 线条和形状共用同一个图层与层级，按 z 一起判断
+        if (App.lineContains(s, mx, my)) return { type: 'shape', id: s.id };
+        continue;
+      }
+      const f = Shapes.frame(App.project(), scene, s);
+      if (!f) continue;
+      const c = Shapes.cellAtPoint(f, mx, my);   // 任意旋转：先把点击位置反向转回占格坐标再查格
+      if (Shapes.has(f.geo, c.cx, c.cy)) return { type: 'shape', id: s.id };
     }
     return null;
   };
@@ -135,9 +145,9 @@ App.selectedItems = function () {
     return { type: it.type, id: it.id, item: it.type === 'token' ? App.findToken(it.id) : App.findShape(it.id) };
   }).filter(function (it) { return !!it.item; });
 };
-// 对象在画布上的轴对齐外接范围（地图坐标）；形状按旋转后的占格外接框计算。
+// 对象在画布上的轴对齐外接范围（地图坐标）；形状按旋转后的紧凑外接框计算，线条取两个端点。
 App.objectBounds = function (ref) {
-  const scene = App.scene(), g = scene && scene.grid;
+  const scene = App.scene();
   if (!scene || !ref) return null;
   if (ref.type === 'token') {
     const t = App.findToken(ref.id);
@@ -147,11 +157,12 @@ App.objectBounds = function (ref) {
   }
   const s = App.findShape(ref.id);
   if (!s) return null;
-  const geo = Shapes.resolve(App.project(), s), b = geo && geo.bounds;
-  if (!b) return null;
-  const ox = g.offsetX + s.x, oy = g.offsetY + s.y;
-  return { minX: ox + b.minX * g.size, minY: oy + b.minY * g.size,
-    maxX: ox + (b.maxX + 1) * g.size, maxY: oy + (b.maxY + 1) * g.size };
+  if (s.kind === 'line') {
+    const ex = s.x + (s.dx || 0), ey = s.y + (s.dy || 0);
+    return { minX: Math.min(s.x, ex), minY: Math.min(s.y, ey), maxX: Math.max(s.x, ex), maxY: Math.max(s.y, ey) };
+  }
+  const f = Shapes.frame(App.project(), scene, s);
+  return f ? Shapes.rotatedBounds(f) : null;
 };
 App.boundsOfItems = function (refs) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -359,6 +370,7 @@ App.openProject = async function (project, opts) {
   Render.clearImages();
   Shapes.invalidateAll();   // 几何缓存按模板 / 实例 ID 记，工程边界必须清空，否则同 ID 的另一份几何会被沿用
   UI.fillOpacityMemo = {};
+  App.state.ui.snapMemo = {};   // 吸附记忆按形状 ID 记，换工程后清空
   Render.invalidateFog();
   App.ensureValid();
   if (Tools.currentId !== 'select') Tools.set('select');
@@ -438,6 +450,9 @@ App.redo = function () {
   UI.toast('已重做：' + e.label);
 };
 
+// 历史标签里对对象的称呼：线条单独叫“线条”；形状和地形沿用原来的“形状”
+function objectWord(type, item) { return type === 'token' ? '棋子' : (item && item.kind === 'line' ? '线条' : '形状'); }
+
 App.commitMove = function (type, id, before) {
   const scene = App.scene();
   if (type === 'token') {
@@ -446,8 +461,8 @@ App.commitMove = function (type, id, before) {
     History.tx('移动棋子').replace(['scene:' + scene.id, 'token:' + id], before, t).commit();
   } else {
     const s = App.findShape(id);
-    if (!s || (s.x === before.x && s.y === before.y)) return;
-    History.tx('移动形状').replace(['scene:' + scene.id, 'shape:' + id], before, s).commit();
+    if (!s || (s.x === before.x && s.y === before.y && (s.dx || 0) === (before.dx || 0) && (s.dy || 0) === (before.dy || 0))) return;
+    History.tx('移动' + objectWord('shape', s)).replace(['scene:' + scene.id, 'shape:' + id], before, s).commit();
   }
   App.changed();
 };
@@ -463,7 +478,7 @@ App.commitSelectionMove = function (drag) {
       : item.x !== saved.before.x || item.y !== saved.before.y;
   });
   if (!changed.length) return;
-  const label = changed.length === 1 ? (changed[0].type === 'token' ? '移动棋子' : '移动形状') : '移动所选对象';
+  const label = changed.length === 1 ? (changed[0].type === 'token' ? '移动棋子' : '移动' + objectWord('shape', App.findShape(changed[0].id))) : '移动所选对象';
   const tx = History.tx(label);
   changed.forEach(function (saved) {
     const item = saved.type === 'token' ? App.findToken(saved.id) : App.findShape(saved.id);

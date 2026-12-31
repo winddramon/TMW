@@ -178,7 +178,7 @@ Clipboard.validate = function (snap) {
   const p = App.project();
   if (!snap || !p || snap.projectId !== p.id) return '剪贴板属于其他工程，不能粘贴';
   for (const s of snap.shapes) {
-    if (s.kind === 'terrain') continue;
+    if (s.kind === 'terrain' || s.kind === 'line') continue;   // 地形和线条都没有模板
     if (!Shapes.getTemplate(p, s.templateId)) return '形状“' + s.name + '”的模板已不存在，无法粘贴';
   }
   for (const t of snap.tokens) {

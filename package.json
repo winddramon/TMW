@@ -18,6 +18,7 @@
     "test:initiator": "node tests/initiator.js",
     "test:card-docx": "node tests/card-docx.js",
     "test:turns": "node tests/turns.js",
+    "test:shape-enhance": "node tests/shape-enhance.js",
     "test:render": "node tests/run-selective.mjs --all --render"
   },
   "devDependencies": {

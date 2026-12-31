@@ -285,6 +285,22 @@ Actions.updateGrid = function (patch, flags) {
     if (q.x !== t.base.x || q.y !== t.base.y) moves.push({ path: ['scene:' + scene.id, 'token:' + t.id, 'base'], q: q });
   });
   scene.shapes.forEach(function (s) {
+    if (s.kind === 'line') {
+      // 线条：两个端点各自按新网格重新对齐
+      if (s.snap === 'off') return;
+      const a = Grid.snapPoint(next, s.x, s.y, s.snap), b = Grid.snapPoint(next, s.x + (s.dx || 0), s.y + (s.dy || 0), s.snap);
+      const q = { x: a.x, y: a.y, dx: b.x - a.x, dy: b.y - a.y };
+      if (q.x !== s.x || q.y !== s.y || q.dx !== (s.dx || 0) || q.dy !== (s.dy || 0)) moves.push({ path: ['scene:' + scene.id, 'shape:' + s.id], q: q });
+      return;
+    }
+    if (s.kind === 'area' && Shapes.isFreeAngle(s)) {
+      // 任意旋转的形状：保持外接框中心不动（只改偏移时留在原地，改尺寸时中心不动），不参与左上角重新对齐
+      const f = Shapes.frame(App.project(), scene, s);
+      if (!f) return;
+      const q = { x: f.cx - next.offsetX - (f.cx - f.ox) / f.g * next.size, y: f.cy - next.offsetY - (f.cy - f.oy) / f.g * next.size };
+      if (q.x !== s.x || q.y !== s.y) moves.push({ path: ['scene:' + scene.id, 'shape:' + s.id], q: q });
+      return;
+    }
     if (s.snap === 'off') return;
     const q = Grid.snapPoint(next, s.x, s.y, s.snap);
     if (q.x !== s.x || q.y !== s.y) moves.push({ path: ['scene:' + scene.id, 'shape:' + s.id], q: q });
@@ -293,6 +309,10 @@ Actions.updateGrid = function (patch, flags) {
   moves.forEach(function (m) {
     tx.set(m.path.concat(['x']), m.q.x);
     tx.set(m.path.concat(['y']), m.q.y);
+    if (m.q.dx !== undefined) {
+      tx.set(m.path.concat(['dx']), m.q.dx);
+      tx.set(m.path.concat(['dy']), m.q.dy);
+    }
   });
   // 地图范围跟着格子尺寸变化；跟随图片时按新格子尺寸重新折算格数，迷雾随之调整
   if (scene.size.auto && scene.map) fitMapSizeTx(tx, scene, scene.map.w, scene.map.h, next.size);
@@ -301,7 +321,22 @@ Actions.updateGrid = function (patch, flags) {
   App.changed(flags);
 };
 
-function shapeWord(s) { return s && s.kind === 'terrain' ? '地形' : '形状'; }
+function shapeWord(s) { return s && s.kind === 'terrain' ? '地形' : s && s.kind === 'line' ? '线条' : '形状'; }
+
+// 吸附与任意旋转的联动：转成任意旋转的那一刻吸附改成“不吸附”，并记住原值（只在本次页面会话内有效，
+// 不写入工程）；转回整直角时恢复。角度、位置与吸附必须在同一个历史事务里一起写入。
+function syncSnapWithAngle(id, before, s) {
+  const memo = App.state.ui.snapMemo;
+  const wasFree = Shapes.isFreeAngle(before), isFree = Shapes.isFreeAngle(s);
+  if (wasFree === isFree) { if (isFree) s.snap = 'off'; return; }
+  if (isFree) {
+    if (before.snap !== 'off') memo[id] = before.snap;
+    s.snap = 'off';
+  } else {
+    if (memo[id]) s.snap = memo[id];
+    delete memo[id];
+  }
+}
 
 // ---------- 形状对象 ----------
 Actions.addShape = function (templateId, params, x, y, rotation) {
@@ -316,10 +351,20 @@ Actions.addShape = function (templateId, params, x, y, rotation) {
   return shape;
 };
 // 顺时针旋转 90°：绕外接框中心旋转，再按吸附设置重新对齐左上角（方形、圆形的位置不变）
+// 已经任意旋转的形状只加 90°：外接框中心不动，不重新对齐。
 Actions.rotateShape = function (id) {
   const scene = App.scene();
   const s = scene && scene.shapes.find(function (x) { return x.id === id; });
-  if (!s) return;
+  if (!s || s.kind === 'line') return;   // 线条的“旋转 90°”留到二期
+  if (s.kind === 'area' && Shapes.isFreeAngle(s)) {
+    const before = U.clone(s), patch = Shapes.anglePatch(App.project(), scene, s, Shapes.totalAngle(s) + 90);
+    if (!patch) return;
+    s.rotation = patch.rotation; s.angle = patch.angle; s.x = patch.x; s.y = patch.y;
+    History.tx('旋转形状').replace(['scene:' + scene.id, 'shape:' + id], before, s).commit();
+    App.changed();
+    UI.renderToolOptions(true);
+    return;
+  }
   const geo = Shapes.resolve(App.project(), s);
   if (!geo) return;
   const g = scene.grid.size;
@@ -331,6 +376,37 @@ Actions.rotateShape = function (id) {
   tx.commit();
   App.changed();
   UI.renderToolOptions(true);
+};
+// 旋转把手松手：角度、位置和吸附在同一事务里写入（撤销 / 重做一起恢复）；Esc 取消时由工具恢复原状。
+Actions.commitShapeRotate = function (id, before) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === id; });
+  if (!s || !before || s.kind !== 'area') return false;
+  syncSnapWithAngle(id, before, s);
+  const ok = History.tx('旋转形状').replace(['scene:' + scene.id, 'shape:' + id], before, s).commit();
+  if (ok) App.changed();
+  return ok;
+};
+// 把形状的总角度设为 total（0–360 的整数度；360 等同 0）：外接框中心不动，吸附按联动规则处理。
+Actions.setShapeAngle = function (id, total) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === id; });
+  if (!s || s.kind !== 'area' || !Number.isInteger(total) || total < 0 || total > 360) return false;
+  const patch = Shapes.anglePatch(App.project(), scene, s, total);
+  if (!patch) return false;
+  const before = U.clone(s);
+  s.rotation = patch.rotation; s.angle = patch.angle; s.x = patch.x; s.y = patch.y;
+  syncSnapWithAngle(id, before, s);
+  const ok = History.tx('旋转形状', 'shape:' + id).replace(['scene:' + scene.id, 'shape:' + id], before, s).commit();
+  if (ok) App.changed();
+  return ok;
+};
+// 取消任意旋转：回到离当前总角度最近的整 90°
+Actions.clearShapeAngle = function (id) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === id; });
+  if (!s || s.kind !== 'area' || !Shapes.isFreeAngle(s)) return false;
+  return Actions.setShapeAngle(id, Math.round(Shapes.totalAngle(s) / 90) * 90 % 360);
 };
 Actions.updateShape = function (id, patch, label, flags) {
   const scene = App.scene();
@@ -368,6 +444,28 @@ Actions.deleteShape = function (id) {
   App.ensureValid();
   App.changed();
   UI.toast('已删除' + shapeWord(s) + '（可撤销）');
+};
+
+// ---------- 线条对象 ----------
+// 线条和形状、地形存放在同一个集合里（用 kind 区分），共用选中、移动、复制、层级和撤销。
+Actions.addLine = function (o) {
+  const scene = App.scene();
+  if (!scene) return null;
+  const line = Schema.newLine(o);
+  line.z = maxZ(scene.shapes, function (s) { return s.z; }) + 1;
+  History.tx('绘制线条').insert(['scene:' + scene.id, 'shapes'], scene.shapes.length, line).commit();
+  App.select('shape', line.id);
+  App.changed();
+  return line;
+};
+// 拖端点手柄松手：每次拖动记一条历史；Esc 取消时由工具恢复原位。
+Actions.commitLineEdit = function (id, before, label) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === id; });
+  if (!s || !before || s.kind !== 'line' || U.deepEqual(before, s)) return false;
+  const ok = History.tx(label || '移动线条').replace(['scene:' + scene.id, 'shape:' + id], before, s).commit();
+  if (ok) App.changed();
+  return ok;
 };
 
 // ---------- 地形对象 ----------
