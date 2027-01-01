@@ -132,9 +132,12 @@ input[readonly] { color: var(--muted); background: #10141b; }
 .list-item .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .list-item .actions { display: flex; gap: 2px; }
 .icon-btn { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 1px 5px; color: var(--muted); font-size: 12px; }
-.icon-btn:hover { background: var(--panel-3); color: #fff; border-color: var(--border); }
-.icon-btn.reset:hover { background: #1f3a5c; color: #d7e8ff; border-color: #33527a; }
-.icon-btn.danger:hover { background: #5a2320; color: #ffd7d4; border-color: #7d322d; }
+.icon-btn:hover:not(:disabled) { background: var(--panel-3); color: #fff; border-color: var(--border); }
+.icon-btn.reset:hover:not(:disabled) { background: #1f3a5c; color: #d7e8ff; border-color: #33527a; }
+.icon-btn.enter:hover:not(:disabled) { background: #1f3a2c; color: #d7ffe4; border-color: #2f6b47; }
+.icon-btn.danger:hover:not(:disabled) { background: #5a2320; color: #ffd7d4; border-color: #7d322d; }
+.icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+input:disabled { opacity: .55; cursor: not-allowed; }
 
 .tpl-item { padding: 6px; background: var(--panel-2); border-radius: 5px; margin-bottom: 6px; }
 .tpl-head { display: flex; align-items: center; gap: 6px; }
@@ -265,6 +268,11 @@ body.table-resizing, body.table-resizing * { cursor: ns-resize !important; }
 .turn-chip button:hover { color: #fff; }
 .bottom-body { flex: 1; min-height: 0; overflow: auto; display: none; }
 #bottom.expanded .bottom-body { display: block; }
+/* 数据表区域作为容器查询的容器：窗口较窄、表格放不下三个操作按钮时，排序与操作列的按钮收紧内边距。 */
+.bottom-body { container-type: inline-size; }
+@container (max-width: 830px) {
+  table.data td.ops .icon-btn, table.data td.sort .icon-btn { padding-left: 2px; padding-right: 2px; }
+}
 table.data { width: 100%; min-width: 680px; border-collapse: collapse; table-layout: fixed; }
 table.data th, table.data td { border-bottom: 1px solid var(--border); padding: 2px 4px; text-align: left; vertical-align: middle; }
 table.data th { position: sticky; top: 0; background: var(--panel-2); z-index: 1; font-weight: 600; font-size: 12px; color: var(--muted); padding: 5px 6px; white-space: nowrap; }
@@ -295,6 +303,8 @@ table.data td.ops .icon-btn + .icon-btn { margin-left: 2px; }
 /* 抗性展开后列很多：收紧单元格内边距，让九项窄列和操作列在常用桌面宽度下仍可一屏看全。 */
 table.data.with-resist th, table.data.with-resist td { padding-left: 2px; padding-right: 2px; }
 table.data.with-resist td input[data-field^="res"] { padding-left: 3px; padding-right: 2px; font-size: 12px; }
+/* 抗性展开后列最多：排序与操作列的按钮收紧内边距，三个操作按钮仍留在单元格内。 */
+table.data.with-resist td.ops .icon-btn, table.data.with-resist td.sort .icon-btn { padding-left: 2px; padding-right: 2px; }
 
 #statusbar { display: flex; gap: 16px; align-items: center; padding: 3px 10px; background: var(--panel); border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; min-height: 24px; white-space: nowrap; overflow: hidden; }
 
@@ -389,7 +399,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.5.1 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.5.2 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -428,9 +438,10 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-map" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-token" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
+<input type="file" id="file-shape-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".docx,.doc,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.5.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.5.1（2027-01-01）\n--------------------------------\n\n· 命中与伤害默认只打“敌人”，伤害类型默认“物理（甲）”；切换工具后保留已填参数。\n\n版本 1.5.0（2026-12-31）\n--------------------------------\n\n· 形状可任意角度旋转并显示文字；新增可设两端箭头的纯线条。\n\n版本 1.4.1（2026-12-30）\n--------------------------------\n\n· 工具说明改为顶栏按钮的悬停气泡，不再占用工具选项条。\n\n版本 1.4.0（2026-12-29）\n--------------------------------\n\n· 数据表顶端新增回合与轮次控制条，可按先攻顺序推进阶段、跳过回合、安排突袭轮，并标记本轮已行动的角色。\n\n版本 1.3.6（2026-12-29）\n--------------------------------\n\n· 修复切换工程丢失未保存修改与几何缓存串用，加固工程导入校验。\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.5.2","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.5.2（2027-01-01）\n--------------------------------\n\n· 形状可导入图片作为背景，图片取代填充颜色并裁剪在形状轮廓内，可选铺满方式。\n· 数据表每行“操作”列新增“进回合”，可直接进入该角色的回合。\n\n版本 1.5.1（2027-01-01）\n--------------------------------\n\n· 命中与伤害默认只打“敌人”，伤害类型默认“物理（甲）”；切换工具后保留已填参数。\n\n版本 1.5.0（2026-12-31）\n--------------------------------\n\n· 形状可任意角度旋转并显示文字；新增可设两端箭头的纯线条。\n\n版本 1.4.1（2026-12-30）\n--------------------------------\n\n· 工具说明改为顶栏按钮的悬停气泡，不再占用工具选项条。\n\n版本 1.4.0（2026-12-29）\n--------------------------------\n\n· 数据表顶端新增回合与轮次控制条，可按先攻顺序推进阶段、跳过回合、安排突袭轮，并标记本轮已行动的角色。\n\n版本 1.3.6（2026-12-29）\n--------------------------------\n\n· 修复切换工程丢失未保存修改与几何缓存串用，加固工程导入校验。\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -1828,8 +1839,17 @@ Schema.cardUseCount = function (p, cardId) {
   return Schema.cardUsage(p, cardId).reduce(function (n, u) { return n + u.count; }, 0);
 };
 
+// 形状背景图（v1.5.2）：style.assetId 引用工程素材表里 kind 为 'shape' 的图片（没有图片时为 null），
+// style.imageFit 决定图片如何适配形状的外接框。图片取代填充颜色并裁剪在占格轮廓内；地形与线条不使用这两个字段。
+Schema.SHAPE_IMAGE_FITS = [
+  { id: 'contain', label: '等比居中' },
+  { id: 'stretch', label: '拉伸铺满' },
+  { id: 'cover', label: '等比裁剪铺满' }
+];
+Schema.DEFAULT_SHAPE_IMAGE_FIT = 'contain';
+Schema.isShapeImageFit = function (v) { return Schema.SHAPE_IMAGE_FITS.some(function (f) { return f.id === v; }); };
 Schema.defaultStyle = function () {
-  return { fill: '#e74c3c', fillOpacity: 0.35, border: true, borderColor: '#e74c3c', borderWidth: 2 };
+  return { fill: '#e74c3c', fillOpacity: 0.35, border: true, borderColor: '#e74c3c', borderWidth: 2, assetId: null, imageFit: Schema.DEFAULT_SHAPE_IMAGE_FIT };
 };
 // 地形的默认样式：不透明、深色描边；texture 为空时是纯色块
 Schema.defaultTerrainStyle = function () {
@@ -1990,6 +2010,15 @@ Schema.validate = function (p) {
             if (t.value !== undefined && (typeof t.value !== 'string' || t.value.length > L.shapeTextChars)) bad(at + ' 中有形状的文字格式不正确或超过上限（' + L.shapeTextChars + ' 字）');
             if (t.size !== undefined && t.size !== 0 && Schema.SHAPE_TEXT_SIZES.indexOf(t.size) < 0) bad(at + ' 中有形状的文字字号不正确');
             if (t.color !== undefined && t.color !== 'auto' && !/^#[0-9a-f]{6}$/i.test(t.color)) bad(at + ' 中有形状的文字颜色不正确');
+          }
+        }
+        // 背景图：引用只能是字符串或空，铺满方式必须是登记过的取值。
+        // 引用是否指向存在的素材不在这里拒绝（不因为一张图失效而拒绝整个工程），由 normalize 丢弃并计数。
+        if (sh.style !== undefined && sh.style !== null) {
+          if (typeof sh.style !== 'object' || Array.isArray(sh.style)) bad(at + ' 中有形状的样式格式不正确');
+          else {
+            if (sh.style.assetId !== undefined && sh.style.assetId !== null && typeof sh.style.assetId !== 'string') bad(at + ' 中有形状的背景图引用格式不正确');
+            if (sh.style.imageFit !== undefined && sh.style.imageFit !== null && !Schema.isShapeImageFit(sh.style.imageFit)) bad(at + ' 中有形状的背景图铺满方式不正确');
           }
         }
       }
@@ -2183,6 +2212,8 @@ Schema.normalize = function (p, report) {
         sh.style = Object.assign(Schema.defaultTerrainStyle(), sh.style || {});
         if (typeof sh.style.texture !== 'string' || !Textures.has(sh.style.texture)) sh.style.texture = null;
         if (!/^#[0-9a-f]{6}$/i.test(sh.style.tint)) sh.style.tint = '#ffffff';
+        delete sh.style.assetId;   // 地形没有背景图
+        delete sh.style.imageFit;
         delete sh.angle;   // 地形不参与任意旋转，也不带文字
         delete sh.text;
       } else if (sh.kind === 'line') {
@@ -2194,6 +2225,8 @@ Schema.normalize = function (p, report) {
         sh.dx = U.num(sh.dx, 0);
         sh.dy = U.num(sh.dy, 0);
         const ls = Object.assign(Schema.defaultLineStyle(), sh.style || {});
+        delete ls.assetId;   // 线条没有背景图
+        delete ls.imageFit;
         ls.width = U.clamp(U.num(ls.width, 2), Schema.LINE_WIDTH_MIN, Schema.LINE_WIDTH_MAX);
         ls.arrowStart = !!ls.arrowStart;
         ls.arrowEnd = !!ls.arrowEnd;
@@ -2202,6 +2235,13 @@ Schema.normalize = function (p, report) {
       } else {
         sh.kind = 'area';   // 旧工程没有 kind，按形状处理
         sh.style = Object.assign(Schema.defaultStyle(), sh.style || {});
+        // 背景图：引用必须指向素材表里存在的图片，否则丢弃引用（回到纯色填充）并计数；铺满方式非法时回到默认。
+        const imgId = sh.style.assetId;
+        if (imgId !== null && imgId !== undefined && (typeof imgId !== 'string' || !p.assets || !p.assets[imgId])) {
+          sh.style.assetId = null;
+          if (report) report.droppedShapeImages = (report.droppedShapeImages || 0) + 1;
+        }
+        if (!Schema.isShapeImageFit(sh.style.imageFit)) sh.style.imageFit = Schema.DEFAULT_SHAPE_IMAGE_FIT;
         if (sh.params === undefined) sh.params = null;
         // 形状文字：旧工程没有这个字段，补空文本、自动字号与自动颜色
         const tx = Object.assign(Schema.defaultShapeText(), sh.text && typeof sh.text === 'object' && !Array.isArray(sh.text) ? sh.text : {});
@@ -3873,6 +3913,7 @@ Render.ensureImagesReady = function (scene) {
   const addAsset = function (id) { if (!id || seen.has(id) || !p.assets[id]) return; seen.add(id); assets.push(p.assets[id]); };
   if (scene.map) addAsset(scene.map.assetId);
   if (scene.view.tokens) scene.tokens.forEach(function (t) { if (t.base.visible) addAsset(t.base.assetId); });
+  if (scene.view.shapes) scene.shapes.forEach(function (s) { if (s.kind === 'area' && s.style && s.style.assetId) addAsset(s.style.assetId); });
   return Promise.all(assets.map(function (asset) {
     const e = Render.image(asset);
     if (e.ready || e.error) return Promise.resolve();
@@ -4176,6 +4217,9 @@ function drawShape(scene, s, ghost) {
   const a = ghost ? st.fillOpacity * 0.6 : st.fillOpacity;
   const def = st.texture ? Textures.get(st.texture) : null, mode = def ? def.mode : 'flat';
   const rad = Shapes.normAngle(s.angle) * Math.PI / 180;
+  // 背景图：取代填充颜色，裁剪在占格轮廓内。放置前的预览没有图片；素材已不存在时退回纯色填充。
+  const imgAsset = !ghost && st.assetId ? App.project().assets[st.assetId] : null;
+  const imgEntry = imgAsset ? Render.image(imgAsset) : null;
   ctx.save();
   if (rad) {   // 任意旋转：整个占格图形（填充 + 边框）绕占格外接框中心一起转，阶梯状边缘跟着倾斜
     const b = geo.bounds, cx = ox + (b.minX + b.maxX + 1) / 2 * g, cy = oy + (b.minY + b.maxY + 1) / 2 * g;
@@ -4185,7 +4229,9 @@ function drawShape(scene, s, ghost) {
   }
   if (a > 0) {
     const e = 0.5 * px;
-    if (def && mode === 'block') drawReliefTerrain(ctx, def, st, geo, g, ox, oy, a, e);
+    if (imgEntry && imgEntry.ready) drawShapeImage(ctx, imgEntry, imgAsset, geo, g, ox, oy, a, e, st.imageFit, Shapes.normRotation(s.rotation));
+    else if (imgEntry && !imgEntry.error) { /* 图片还在解码：这一帧先不画，等解码完成后重绘 */ }
+    else if (def && mode === 'block') drawReliefTerrain(ctx, def, st, geo, g, ox, oy, a, e);
     else if (def && mode === 'overlay') drawOverlayTerrain(ctx, def, st, geo, g, ox, oy, a, e);
     else {
       cellPath(ctx, geo.cells, g, ox, oy, e);
@@ -4218,6 +4264,33 @@ function drawShape(scene, s, ghost) {
   }
   // 文字除了这里的余角，还会在 drawShapeText 里按 rotation 转过的直角数一起转（合计 = 总角度）
   if (!ghost && s.text) drawShapeText(ctx, geo, g, ox, oy, st, s.text, Shapes.normRotation(s.rotation));
+  ctx.restore();
+}
+
+// 形状背景图：按占格裁剪后画进外接框。fit = 'contain' 等比居中（放不满处留空）、'stretch' 拉伸铺满、
+// 'cover' 等比放大到铺满（超出部分被轮廓裁掉）。透明度沿用填充透明度；超大图用预缩小的副本绘制。
+// 图片固定在形状自己的占格方向上：先按形状自己方向上的宽高适配，再随 rotation 转过的直角数一起转
+// （与形状文字同一套规则），任意角度由外层的 rotate 负责。
+function drawShapeImage(ctx, entry, asset, geo, g, ox, oy, a, pad, fit, quarter) {
+  const b = geo.bounds, x = ox + b.minX * g, y = oy + b.minY * g;
+  const bw = (b.maxX - b.minX + 1) * g, bh = (b.maxY - b.minY + 1) * g;
+  const w = quarter % 2 ? bh : bw, h = quarter % 2 ? bw : bh;   // 形状自己方向上的宽高
+  let src = entry.img, sw = asset.w, sh = asset.h;
+  if (Math.max(asset.w, asset.h) > 2048) { src = smallImage(entry, asset); sw = src.width; sh = src.height; }
+  let dw = w, dh = h;
+  if (fit !== 'stretch') {
+    const k = fit === 'cover' ? Math.max(w / sw, h / sh) : Math.min(w / sw, h / sh);
+    dw = sw * k; dh = sh * k;
+  }
+  ctx.save();
+  cellPath(ctx, geo.cells, g, ox, oy, pad);
+  ctx.clip();
+  ctx.globalAlpha = a;
+  if (quarter) {
+    ctx.translate(x + bw / 2, y + bh / 2);
+    ctx.rotate(quarter * Math.PI / 2);
+    ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+  } else ctx.drawImage(src, x + (bw - dw) / 2, y + (bh - dh) / 2, dw, dh);
   ctx.restore();
 }
 
@@ -5680,7 +5753,7 @@ Actions.importProject = async function (file) {
     // 校验通过后再还原迷雾位图；文件中的迷雾数据损坏时明确提示，不影响当前工程
     try { project = Schema.deserialize(project); }
     catch (err) { UI.toast('导入失败：文件中的迷雾数据已损坏。当前工程未受影响。', 'error'); return; }
-    report = { renamedIds: 0, droppedBindings: 0 };
+    report = { renamedIds: 0, droppedBindings: 0, droppedShapeImages: 0 };
     Schema.normalize(project, report);
     if (App.state.index.some(function (e) { return e.id === project.id; })) {
       project.id = U.uid('proj');
@@ -5696,6 +5769,7 @@ Actions.importProject = async function (file) {
   let msg = '已导入工程“' + project.name + '”';
   if (report.renamedIds) msg += '（已自动修正 ' + report.renamedIds + ' 个重复 ID）';
   if (report.droppedBindings) msg += '（已忽略 ' + report.droppedBindings + ' 条无效视觉绑定）';
+  if (report.droppedShapeImages) msg += '（已忽略 ' + report.droppedShapeImages + ' 个失效的形状背景图引用）';
   UI.toast(msg, 'ok');
 };
 
@@ -5978,6 +6052,65 @@ Actions.updateShape = function (id, patch, label, flags) {
   });
   tx.commit();
   App.changed(flags);
+};
+
+// ---------- 形状背景图 ----------
+// 图片存进工程素材表（kind: 'shape'），形状样式只存引用：创建副本、复制粘贴、复制场景共用同一张图。
+// 移除或更换时，如果工程里没有别的形状还在用旧图，就在同一条历史里把旧素材一并删掉（撤销时一起恢复）。
+function shapeImageUsedBy(p, assetId, exceptId) {
+  return p.scenes.some(function (sc) {
+    return sc.shapes.some(function (x) { return x.id !== exceptId && x.style && x.style.assetId === assetId; });
+  });
+}
+function findAreaShape(shapeId) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === shapeId; });
+  return s && s.kind === 'area' ? { scene: scene, shape: s } : null;
+}
+// 导入或更换背景图（可撤销）。读取失败或形状已不存在时不修改工程。
+Actions.setShapeImage = async function (shapeId, file) {
+  const found = findAreaShape(shapeId);
+  if (!found) { UI.toast('目标形状已不存在', 'warn'); return { ok: false, reason: 'not-found' }; }
+  let asset;
+  try { asset = await App.readImageFile(file, 'shape'); }
+  catch (err) { UI.toast('图片导入失败：' + err.message, 'error'); return { ok: false, reason: 'import-failed' }; }
+  // 读文件是异步的：回来时形状可能已被删除，或工程已经切换
+  const p = App.project(), scene = p && p.scenes.find(function (s) { return s.id === found.scene.id; });
+  const s = scene && scene.shapes.find(function (x) { return x.id === shapeId; });
+  if (!s || s.kind !== 'area') { UI.toast('目标形状已不存在', 'warn'); return { ok: false, reason: 'not-found' }; }
+  const before = s.style.assetId || null;
+  const tx = History.tx(before ? '更换形状背景图' : '导入形状背景图');
+  tx.set(['assets', asset.id], asset);
+  tx.set(['scene:' + scene.id, 'shape:' + s.id, 'style', 'assetId'], asset.id);
+  if (before && !shapeImageUsedBy(p, before, s.id)) tx.set(['assets', before], undefined);
+  tx.commit();
+  App.changed();
+  UI.toast((before ? '已更换' : '已设置') + '“' + s.name + '”的背景图（可撤销）', 'ok');
+  return { ok: true, assetId: asset.id, name: s.name };
+};
+// 移除背景图（可撤销）：恢复为纯色填充；没有别的形状在用时一并删除素材。
+Actions.removeShapeImage = function (shapeId) {
+  const found = findAreaShape(shapeId);
+  if (!found) return { ok: false, reason: 'not-found' };
+  const p = App.project(), s = found.shape, before = s.style.assetId || null;
+  if (!before) return { ok: false, reason: 'no-image' };
+  const shared = shapeImageUsedBy(p, before, s.id);
+  const tx = History.tx('移除形状背景图');
+  tx.set(['scene:' + found.scene.id, 'shape:' + s.id, 'style', 'assetId'], null);
+  if (!shared) tx.set(['assets', before], undefined);
+  tx.commit();
+  App.changed();
+  UI.toast('已移除“' + s.name + '”的背景图（可撤销）');
+  return { ok: true, name: s.name, removedAsset: !shared };
+};
+// 铺满方式：contain（等比居中）/ stretch（拉伸铺满）/ cover（等比裁剪铺满）。没有背景图时不改任何东西。
+Actions.setShapeImageFit = function (shapeId, fit) {
+  if (!Schema.isShapeImageFit(fit)) return { ok: false, reason: 'invalid-fit' };
+  const found = findAreaShape(shapeId);
+  if (!found) return { ok: false, reason: 'not-found' };
+  if (!found.shape.style.assetId) return { ok: false, reason: 'no-image' };
+  Actions.updateShape(shapeId, { style: { imageFit: fit } }, '修改背景图铺满方式', { left: false });
+  return { ok: true, fit: fit };
 };
 Actions.duplicateShape = function (id) {
   const scene = App.scene(), i = scene.shapes.findIndex(function (x) { return x.id === id; });
@@ -7112,6 +7245,26 @@ Actions.combatBack = function () {
   combatCommit();
   return Actions.combatView(scene);
 };
+// “进回合”：把回合指针直接移到指定棋子并进入它的回合开始阶段。
+// 只移动指针：不记“本轮已行动”、不改轮次、不动任何标记（等价于连点“跳过 / 上一位”直达），也不写撤销历史。
+// 未开战、停在轮首尾提示、棋子已死亡、或突袭轮里点了其他阵营的棋子时拒绝。
+Actions.combatEnterToken = function (tokenId) {
+  const scene = App.scene();
+  if (!scene) return { ok: false, reason: 'no-scene' };
+  const c = combatOf(scene), v = Actions.combatView(scene);
+  if (!v.active) return { ok: false, reason: 'not-active' };
+  if (Schema.COMBAT_TURN_STEPS.indexOf(v.step) < 0) return { ok: false, reason: 'round-prompt', step: v.step };
+  const t = scene.tokens.find(function (x) { return x.id === tokenId; });
+  if (!t) return { ok: false, reason: 'not-found' };
+  if (App.isDead(t)) return { ok: false, reason: 'dead', token: t };
+  if (v.factionId && Schema.tokenFactionId(App.project(), t) !== v.factionId) return { ok: false, reason: 'surprise-faction', token: t, factionId: v.factionId };
+  if (v.tokenId === t.id) return { ok: false, reason: 'already', token: t };
+  combatSync(c, v);
+  combatEnter(c, t, 'turn-start');
+  combatCommit();
+  const view = Actions.combatView(scene);
+  return { ok: true, token: t, view: view, reentered: view.reentered };
+};
 // 当前回合角色已不在本轮顺序里（被删除、改了阵营等）时，把持久状态对齐到视图：顺延后的棋子或轮结束。
 // 只修状态、不改界面；调用方随后都会刷新界面（App.ensureValid 在删除 / 撤销 / 打开工程之后调用）。
 Actions.combatRepair = function () {
@@ -7402,6 +7555,7 @@ Clipboard.validate = function (snap) {
   for (const s of snap.shapes) {
     if (s.kind === 'terrain' || s.kind === 'line') continue;   // 地形和线条都没有模板
     if (!Shapes.getTemplate(p, s.templateId)) return '形状“' + s.name + '”的模板已不存在，无法粘贴';
+    if (s.style && s.style.assetId && !p.assets[s.style.assetId]) return '形状“' + s.name + '”的背景图素材已不存在，无法粘贴';
   }
   for (const t of snap.tokens) {
     if (t.base.assetId && !p.assets[t.base.assetId]) return '棋子“' + t.base.name + '”的图片素材已不存在，无法粘贴';
@@ -7776,7 +7930,7 @@ App.updateIndex = async function (p) {
   // 只有保存的是当前工程时才更新“最近工程”：迟到的旧工程保存不覆盖
   if (App.project() === p) await Store.setMeta('lastProjectId', p.id);
 };
-// 清理不再被引用（且不在历史记录中）的地图图片；棋子图片作为素材库保留
+// 清理不再被引用（且不在历史记录中）的地图图片和形状背景图；棋子图片作为素材库保留
 function collectAssetIds(v, out, depth) {
   if (!v || typeof v !== 'object' || depth > 14) return;
   if (Array.isArray(v)) { v.forEach(function (x) { collectAssetIds(x, out, depth + 1); }); return; }
@@ -7792,13 +7946,16 @@ App.pruneAssets = function () {
   collectAssetIds(p.scenes, used, 0);
   History.undoStack.concat(History.redoStack).forEach(function (e) {
     e.patches.forEach(function (patch) {
+      // 直接写过素材表的补丁（导入 / 移除背景图等）按路径记下素材 ID：撤销 / 重做还能恢复的素材不清理
+      if (patch.op === 'set' && Array.isArray(patch.path) && patch.path[0] === 'assets' && typeof patch.path[1] === 'string') used.add(patch.path[1]);
       collectAssetIds(patch.item, used, 0);
       collectAssetIds(patch.before, used, 0);
       collectAssetIds(patch.after, used, 0);
     });
   });
   Object.keys(p.assets).forEach(function (id) {
-    if (p.assets[id].kind === 'map' && !used.has(id)) delete p.assets[id];
+    const kind = p.assets[id].kind;
+    if ((kind === 'map' || kind === 'shape') && !used.has(id)) delete p.assets[id];
   });
 };
 
@@ -8317,8 +8474,8 @@ function btn(label, onclick, opts) {
   const attrs = Object.assign({type:'button', id: opts.id, class:'btn' + (opts.cls ? ' ' + opts.cls : ''), title: opts.title, disabled: opts.disabled, 'aria-label': opts.ariaLabel, onclick: onclick}, opts.attrs || {});
   return h('button', attrs, label);
 }
-function iconBtn(label, title, onclick, cls) {
-  return h('button', {type:'button', class:'icon-btn' + (cls ? ' ' + cls : ''), title: title, onclick: onclick}, label);
+function iconBtn(label, title, onclick, cls, disabled) {
+  return h('button', {type:'button', class:'icon-btn' + (cls ? ' ' + cls : ''), title: title, disabled: disabled, onclick: onclick}, label);
 }
 function row() { return h('div', {class:'row'}, Array.prototype.slice.call(arguments)); }
 function labeled(label, control, cls) {
@@ -8461,6 +8618,11 @@ UI.init = function () {
     const f = ev.target.files[0]; ev.target.value = '';
     const id = App.state.ui.tokenImageTarget; App.state.ui.tokenImageTarget = null;
     if (f && id) Actions.setTokenImage(id, f);
+  });
+  $('file-shape-image').addEventListener('change', function (ev) {
+    const f = ev.target.files[0]; ev.target.value = '';
+    const id = App.state.ui.shapeImageTarget; App.state.ui.shapeImageTarget = null;
+    if (f && id) Actions.setShapeImage(id, f);
   });
   $('file-project').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.importProject(f); });
   $('file-card').addEventListener('change', async function (ev) {
@@ -10138,8 +10300,14 @@ function renderShapePanel(scene, s) {
     set({ style: { fillOpacity: v } }, '修改填充透明度');
   }, function () { UI.renderRight(); }));
   opLabel.setLabel('填充透明度 ' + Math.round(st.fillOpacity * 100) + '%');
+  // 背景图（只有形状有）：图片取代填充颜色并裁剪在占格轮廓内；填充透明度与“无色”对图片同样生效。
+  const imgAsset = !terrain && st.assetId ? App.project().assets[st.assetId] : null;
+  const fillInput = colorInput(st.fill, function (ev) { set({ style: { fill: ev.target.value } }, '修改形状颜色'); });
+  if (imgAsset) { fillInput.disabled = true; fillInput.title = '已设置背景图，填充颜色不再绘制'; }
+  const fitSelect = selectInput(st.imageFit, Schema.SHAPE_IMAGE_FITS, function (v) { Actions.setShapeImageFit(id, v); });
+  fitSelect.id = 'shape-image-fit'; fitSelect.setAttribute('aria-label', '背景图铺满方式');
   els.push(section('样式', null,
-    row(labeled('填充颜色', colorInput(st.fill, function (ev) { set({ style: { fill: ev.target.value } }, '修改形状颜色'); })),
+    row(labeled('填充颜色', fillInput),
         colorNoneBtn('fill', fillNone, fillNone ? '当前填充无色，点击恢复填充' : '填充设为无色（透明）', toggleFillNone)),
     row(labeled('边框颜色', colorInput(st.borderColor, function (ev) { set({ style: { borderColor: ev.target.value } }, '修改边框颜色'); })),
         colorNoneBtn('border', borderNone, borderNone ? '当前边框无色，点击恢复边框' : '边框设为无色（透明）', toggleBorderNone)),
@@ -10148,7 +10316,15 @@ function renderShapePanel(scene, s) {
           const v = U.parseNum(ev.target.value);
           if (v === null) { UI.renderRight(); return; }
           set({ style: { borderWidth: U.clamp(v, 1, 12) } }, '修改边框粗细', { left: false });
-        }, {min:1, max:12, step:1})))
+        }, {min:1, max:12, step:1}))),
+    terrain ? null : h('div', {class:'shape-image', style:{marginTop:'8px'}},
+      h('div', {class:'muted small-text', style:{marginBottom:'6px'}},
+        imgAsset ? '背景图：' + imgAsset.name + '（' + imgAsset.w + '×' + imgAsset.h + ' 像素）' : '背景图：未设置。导入后图片取代填充颜色，并裁剪在形状轮廓内。'),
+      imgAsset ? h('img', {class:'asset-thumb', src: imgAsset.dataUrl, alt: '', style:{marginBottom:'6px'}}) : null,
+      row(btn(imgAsset ? '更换图片' : '导入图片', function () { App.state.ui.shapeImageTarget = id; $('file-shape-image').click(); }, {id:'btn-shape-image', cls:'small'}),
+          imgAsset ? btn('移除图片', function () { Actions.removeShapeImage(id); }, {id:'btn-shape-image-remove', cls:'small'}) : null),
+      imgAsset ? row(labeled('铺满方式', fitSelect)) : null,
+      imgAsset ? h('div', {class:'muted small-text'}, '填充透明度和“无色”对图片同样生效；文字画在图片上面。') : null)
   ));
 
   // 形状文字：逐个实例保存。输入时只刷新画布、不重建面板（否则会丢焦点和光标位置）；连续输入合并成一条撤销。
@@ -10326,6 +10502,12 @@ UI.TABLE_RESIST_WIDTHS = {
 // 先攻到回避的数值输入框按四位数字显示；抗性列与扩展字段不套用这个宽度。
 UI.TABLE_FOUR_DIGIT_FIELDS = ['initiative', 'hpCurrent', 'hpMax', 'shieldCurrent', 'armorCurrent',
   'mpCurrent', 'mpMax', 'spCurrent', 'spMax', 'evasion'];
+// “操作”列在参考宽度下要占的像素：重设 / 进回合 / 删除三个按钮约 132px，抗性展开时按钮收紧内边距约 110px。
+// 留几像素余量，百分比取整后仍放得下（窗口收窄到 1366 宽、按钮再收紧后也留有余量）。
+// 参考宽度 = 1440 宽窗口下数据表的宽度（1440 − 272 − 308）。
+UI.TABLE_OPS_WIDTH = 138;
+UI.TABLE_OPS_WIDTH_RESIST = 122;
+UI.TABLE_REFERENCE_WIDTH = 860;
 // 数据表上沿的拖动条：支持鼠标 / 触控拖动、方向键微调（↑ ↓），双击或 Home 恢复默认高度
 UI.initTableResizer = function () {
   const res = $('bottom-resizer'), bottom = $('bottom');
@@ -10449,6 +10631,25 @@ UI.combatStart = function () {
 UI.combatAdvance = function () { Actions.combatAdvance(); };
 UI.combatSkip = function () { Actions.combatSkip(); };
 UI.combatBack = function () { if (!Actions.combatBack()) UI.toast('没有上一位可回退', 'info'); };
+// 行内“进回合”：立刻进入该棋子的回合开始阶段，并顺带选中、在地图上定位（与点行内其他按钮一致）。
+UI.combatEnterToken = function (id) {
+  if (App.findToken(id)) App.select('token', id, { source: 'table' });
+  const r = Actions.combatEnterToken(id);
+  if (!r) return;
+  if (!r.ok) {
+    if (r.reason === 'not-active') UI.toast('还没有开始战斗，请先点“开始战斗”', 'warn');
+    else if (r.reason === 'round-prompt') UI.toast('现在停在轮次提示上，请先点“继续”', 'warn');
+    else if (r.reason === 'dead') UI.toast('“' + r.token.base.name + '”已死亡，本轮自动跳过', 'warn');
+    else if (r.reason === 'surprise-faction') {
+      const f = Schema.factionOf(App.project(), r.factionId);
+      UI.toast('当前是突袭轮·' + (f ? f.name : '未知阵营') + '，只有该阵营的角色行动', 'warn');
+    }
+    else if (r.reason === 'already') UI.toast('“' + r.token.base.name + '”已经在回合中', 'info');
+    else if (r.reason === 'not-found') UI.toast('目标棋子已不存在', 'warn');
+    return;
+  }
+  UI.toast('已进入“' + r.token.base.name + '”的回合（回合开始阶段）' + (r.reentered ? '；该角色本轮已行动过' : ''), 'ok');
+};
 UI.combatEnd = async function () {
   const ok = await UI.confirm('确定结束战斗吗？\n当前的轮次、回合进度和本轮行动标记都会清零。', { title: '结束战斗', okLabel: '结束战斗', danger: true });
   if (!ok) return;
@@ -10505,14 +10706,23 @@ UI.renderTable = function () {
     if (f.tableGroup === 'resistance') return '3.4%';
     return UI.TABLE_RESIST_WIDTHS[f.id] || f.tableWidth || ((f.width || 120) + 'px');
   };
+  // “操作”列要放下“重设 / 进回合 / 删除”三个按钮（约 132px；抗性展开时按钮收紧内边距，约 110px）。
+  // 表格按百分比分配列宽、不足 100% 时等比放大，所以这里按 1440 宽窗口下数据表 860px 的参考宽度
+  // 反推出“操作”列在当前布局里应占的百分比：默认布局与原来一致，展开 MP / SP 或抗性列时也不会被挤到放不下。
+  const opsPx = resistOpen ? UI.TABLE_OPS_WIDTH_RESIST : UI.TABLE_OPS_WIDTH;
+  const idxW = resistOpen ? '2.8%' : '4.2%', sortW = resistOpen ? '5.6%' : '7%';
+  const pctOf = function (w) { const m = /^([\d.]+)%$/.exec(String(w)); return m ? parseFloat(m[1]) : 0; };
+  const pctSum = pctOf(idxW) + pctOf(sortW) + fields.reduce(function (n, f) { return n + pctOf(widthOf(f)); }, 0);
+  const k = opsPx / UI.TABLE_REFERENCE_WIDTH;
+  const opsW = pctSum > 0 && k < 1 ? (Math.ceil(k * pctSum / (1 - k) * 10) / 10) + '%' : 'auto';
   const thead = h('thead', null, h('tr', null,
-    h('th', {style:{width:resistOpen ? '2.8%' : '4.2%'}}, '#'),
+    h('th', {style:{width:idxW}}, '#'),
     fields.map(function (f) {
       // 内置数值列用 short 缩写成 HP / MHP、MP / MMP、SP / MSP 节省表头宽度，悬浮时显示完整名称
       return h('th', {style:{width:widthOf(f)}, title:f.short ? f.label : null, 'data-field':f.id}, f.short || f.label);
     }),
-    h('th', {class:'sort', style:{width:resistOpen ? '5.6%' : '7%'}}, '排序'),
-    h('th', {style:{width:resistOpen ? '10.4%' : '12.2%'}}, '操作')));
+    h('th', {class:'sort', style:{width:sortW}}, '排序'),
+    h('th', {class:'ops', style:{width:opsW}}, '操作')));
   const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, App.isSelected('token', t.id), cv); }));
   body.replaceChildren(h('table', {class:'data' + (resistOpen ? ' with-resist' : '')}, thead, tbody));
   // 回合角色变化时把当前回合行滚动到可见：只在变化时滚，不打断正在编辑的行；选区不受影响
@@ -10580,11 +10790,23 @@ function renderTableRow(t, i, selected, cv) {
   tr.appendChild(h('td', {class:'sort'},
     iconBtn('↑', '上移一位', function () { Actions.moveOrder(t.id, -1); }),
     iconBtn('↓', '下移一位', function () { Actions.moveOrder(t.id, 1); })));
-  // “操作”列：重设（重新读取该棋子绑定的角色卡并重设数据）在前，删除在后
+  // “操作”列：重设（重新读取该棋子绑定的角色卡并重设数据）、进回合（立刻进入该棋子的回合开始阶段）、删除
+  const enter = turnEnterState(t, cv);
   tr.appendChild(h('td', {class:'ops'},
     iconBtn('重设', t.cardId ? '重新读取该棋子的角色卡并重设数据' : '该棋子未绑定角色卡', function () { UI.resetTokenByCard(t.id); }, 'reset'),
+    iconBtn('进回合', enter.title, function () { UI.combatEnterToken(t.id); }, 'enter', enter.disabled),
     iconBtn('删除', '删除棋子', function () { Actions.deleteToken(t.id); }, 'danger')));
   return tr;
+}
+
+// 行内“进回合”能不能点：未开战、停在轮首尾提示、已死亡、突袭轮里其他阵营的棋子都置灰；当前回合角色可以点（只提示已在回合中）。
+function turnEnterState(t, cv) {
+  if (!cv || !cv.active) return { disabled: true, title: '开始战斗后才能进回合' };
+  if (Schema.COMBAT_TURN_STEPS.indexOf(cv.step) < 0) return { disabled: true, title: '现在停在轮次提示上，先点“继续”' };
+  if (App.isDead(t)) return { disabled: true, title: '已死亡，本轮自动跳过' };
+  if (cv.factionId && Schema.tokenFactionId(App.project(), t) !== cv.factionId) return { disabled: true, title: '当前是突袭轮，只有该阵营的角色行动' };
+  if (cv.tokenId === t.id) return { disabled: false, title: '已经在回合中' };
+  return { disabled: false, title: '立刻进入该角色的回合（回合开始阶段），不记已行动、不改轮次' };
 }
 
 // 按角色卡重设：单枚棋子（行内“重设”）与当前场景全部已绑定角色卡的棋子（表头第一行“按角色卡全部重设”）

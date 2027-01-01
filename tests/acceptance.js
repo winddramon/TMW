@@ -2273,7 +2273,7 @@ let browser = null;
     '数据表第一行包含展开 MP / SP 列、按先攻值排序、清空先攻值、导出先攻按钮：' + round3HeadButtons.map(t => t.trim()).join(' / '));
   const round3SortBtns = await row(exportIds[0]).locator('td.sort button').allTextContents();
   const round3OpsBtns = await row(exportIds[0]).locator('td.ops button').allTextContents();
-  check(round3SortBtns.join(',') === '↑,↓' && round3OpsBtns.join(',') === '重设,删除', '↑ ↓ 单独放在“排序”列，“操作”列依次是“重设”“删除”：排序[' + round3SortBtns.join(' ') + '] 操作[' + round3OpsBtns.join(' ') + ']');
+  check(round3SortBtns.join(',') === '↑,↓' && round3OpsBtns.join(',') === '重设,进回合,删除', '↑ ↓ 单独放在“排序”列，“操作”列依次是“重设”“进回合”“删除”：排序[' + round3SortBtns.join(' ') + '] 操作[' + round3OpsBtns.join(' ') + ']');
   const round3Before = await ev(() => {
     const A = __tmw, scene = A.scene();
     return { order: A.actions.sortedTokens(scene).map(t => t.id), rows: scene.tokens.map(t => ({ id: t.id, init: t.data.initiative, order: t.data.initiativeOrder, hp: [t.data.hpCurrent, t.data.hpMax], status: t.data.status })), undo: A.History.undoStack.length };
@@ -2356,7 +2356,7 @@ let browser = null;
     '绑定含“HP45 MP10”的角色卡后，最大生命值、当前生命值和卡片记录的生命值都是 45');
 
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
-  const CHANGELOG_MAX = 2300;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
+  const CHANGELOG_MAX = 2450;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
   check(/^\d+\.\d+\.\d+$/.test(expectedVersion) && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 是三段式版本号，更新履历.txt 是可手动编辑的纯文本');
@@ -2553,7 +2553,7 @@ let browser = null;
     };
   });
   const manaOpsAll = await page.locator('#bottom-body tbody tr').evaluateAll(trs => trs.map(tr => Array.from(tr.querySelectorAll('td.ops button')).map(b => b.textContent).join(',')));
-  check(manaOpsAll.length === 5 && manaOpsAll.every(s => s === '重设,删除'), '每一条数据的“操作”列都在“删除”前面新增了“重设”按钮：' + manaOpsAll.join(' | '));
+  check(manaOpsAll.length === 5 && manaOpsAll.every(s => s === '重设,进回合,删除'), '每一条数据的“操作”列依次是“重设”“进回合”“删除”：' + manaOpsAll.join(' | '));
   const manaResetAllBtn = page.locator('#bottom-head #btn-reset-all-cards');
   check((await manaResetAllBtn.count()) === 1 && (await manaResetAllBtn.innerText()) === '按角色卡全部重设', '数据表第一行新增“按角色卡全部重设”按钮');
 

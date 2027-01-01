@@ -830,8 +830,17 @@ Schema.cardUseCount = function (p, cardId) {
   return Schema.cardUsage(p, cardId).reduce(function (n, u) { return n + u.count; }, 0);
 };
 
+// 形状背景图（v1.5.2）：style.assetId 引用工程素材表里 kind 为 'shape' 的图片（没有图片时为 null），
+// style.imageFit 决定图片如何适配形状的外接框。图片取代填充颜色并裁剪在占格轮廓内；地形与线条不使用这两个字段。
+Schema.SHAPE_IMAGE_FITS = [
+  { id: 'contain', label: '等比居中' },
+  { id: 'stretch', label: '拉伸铺满' },
+  { id: 'cover', label: '等比裁剪铺满' }
+];
+Schema.DEFAULT_SHAPE_IMAGE_FIT = 'contain';
+Schema.isShapeImageFit = function (v) { return Schema.SHAPE_IMAGE_FITS.some(function (f) { return f.id === v; }); };
 Schema.defaultStyle = function () {
-  return { fill: '#e74c3c', fillOpacity: 0.35, border: true, borderColor: '#e74c3c', borderWidth: 2 };
+  return { fill: '#e74c3c', fillOpacity: 0.35, border: true, borderColor: '#e74c3c', borderWidth: 2, assetId: null, imageFit: Schema.DEFAULT_SHAPE_IMAGE_FIT };
 };
 // 地形的默认样式：不透明、深色描边；texture 为空时是纯色块
 Schema.defaultTerrainStyle = function () {
@@ -992,6 +1001,15 @@ Schema.validate = function (p) {
             if (t.value !== undefined && (typeof t.value !== 'string' || t.value.length > L.shapeTextChars)) bad(at + ' 中有形状的文字格式不正确或超过上限（' + L.shapeTextChars + ' 字）');
             if (t.size !== undefined && t.size !== 0 && Schema.SHAPE_TEXT_SIZES.indexOf(t.size) < 0) bad(at + ' 中有形状的文字字号不正确');
             if (t.color !== undefined && t.color !== 'auto' && !/^#[0-9a-f]{6}$/i.test(t.color)) bad(at + ' 中有形状的文字颜色不正确');
+          }
+        }
+        // 背景图：引用只能是字符串或空，铺满方式必须是登记过的取值。
+        // 引用是否指向存在的素材不在这里拒绝（不因为一张图失效而拒绝整个工程），由 normalize 丢弃并计数。
+        if (sh.style !== undefined && sh.style !== null) {
+          if (typeof sh.style !== 'object' || Array.isArray(sh.style)) bad(at + ' 中有形状的样式格式不正确');
+          else {
+            if (sh.style.assetId !== undefined && sh.style.assetId !== null && typeof sh.style.assetId !== 'string') bad(at + ' 中有形状的背景图引用格式不正确');
+            if (sh.style.imageFit !== undefined && sh.style.imageFit !== null && !Schema.isShapeImageFit(sh.style.imageFit)) bad(at + ' 中有形状的背景图铺满方式不正确');
           }
         }
       }
@@ -1185,6 +1203,8 @@ Schema.normalize = function (p, report) {
         sh.style = Object.assign(Schema.defaultTerrainStyle(), sh.style || {});
         if (typeof sh.style.texture !== 'string' || !Textures.has(sh.style.texture)) sh.style.texture = null;
         if (!/^#[0-9a-f]{6}$/i.test(sh.style.tint)) sh.style.tint = '#ffffff';
+        delete sh.style.assetId;   // 地形没有背景图
+        delete sh.style.imageFit;
         delete sh.angle;   // 地形不参与任意旋转，也不带文字
         delete sh.text;
       } else if (sh.kind === 'line') {
@@ -1196,6 +1216,8 @@ Schema.normalize = function (p, report) {
         sh.dx = U.num(sh.dx, 0);
         sh.dy = U.num(sh.dy, 0);
         const ls = Object.assign(Schema.defaultLineStyle(), sh.style || {});
+        delete ls.assetId;   // 线条没有背景图
+        delete ls.imageFit;
         ls.width = U.clamp(U.num(ls.width, 2), Schema.LINE_WIDTH_MIN, Schema.LINE_WIDTH_MAX);
         ls.arrowStart = !!ls.arrowStart;
         ls.arrowEnd = !!ls.arrowEnd;
@@ -1204,6 +1226,13 @@ Schema.normalize = function (p, report) {
       } else {
         sh.kind = 'area';   // 旧工程没有 kind，按形状处理
         sh.style = Object.assign(Schema.defaultStyle(), sh.style || {});
+        // 背景图：引用必须指向素材表里存在的图片，否则丢弃引用（回到纯色填充）并计数；铺满方式非法时回到默认。
+        const imgId = sh.style.assetId;
+        if (imgId !== null && imgId !== undefined && (typeof imgId !== 'string' || !p.assets || !p.assets[imgId])) {
+          sh.style.assetId = null;
+          if (report) report.droppedShapeImages = (report.droppedShapeImages || 0) + 1;
+        }
+        if (!Schema.isShapeImageFit(sh.style.imageFit)) sh.style.imageFit = Schema.DEFAULT_SHAPE_IMAGE_FIT;
         if (sh.params === undefined) sh.params = null;
         // 形状文字：旧工程没有这个字段，补空文本、自动字号与自动颜色
         const tx = Object.assign(Schema.defaultShapeText(), sh.text && typeof sh.text === 'object' && !Array.isArray(sh.text) ? sh.text : {});

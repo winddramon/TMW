@@ -180,6 +180,7 @@ Clipboard.validate = function (snap) {
   for (const s of snap.shapes) {
     if (s.kind === 'terrain' || s.kind === 'line') continue;   // 地形和线条都没有模板
     if (!Shapes.getTemplate(p, s.templateId)) return '形状“' + s.name + '”的模板已不存在，无法粘贴';
+    if (s.style && s.style.assetId && !p.assets[s.style.assetId]) return '形状“' + s.name + '”的背景图素材已不存在，无法粘贴';
   }
   for (const t of snap.tokens) {
     if (t.base.assetId && !p.assets[t.base.assetId]) return '棋子“' + t.base.name + '”的图片素材已不存在，无法粘贴';

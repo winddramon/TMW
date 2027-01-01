@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 条件验收执行器：按 git 改动（或显式 --files）选择要跑的套件。
 //
-//   node tests/run-selective.mjs --all                 全量 1656 项（十二个默认套件）
+//   node tests/run-selective.mjs --all                 全量 1696 项（十二个默认套件）
 //   node tests/run-selective.mjs --changed             按工作区相对 HEAD 的改动选择套件
 //   node tests/run-selective.mjs --changed --base HEAD~1   按相对某个提交的改动选择
 //   node tests/run-selective.mjs --changed --render    同时生成可选视觉快照（tests/tmp/visual/）
@@ -32,9 +32,9 @@ const SUITES = {
   faction: { file: 'tests/faction.js', label: '阵营 / 阵营设置 / 命中 · 伤害目标过滤器（75 项）' },
   initiator: { file: 'tests/initiator.js', label: '命中 / 伤害发起者、右键发起与命中两行工具条（40 项）' },
   'card-docx': { file: 'tests/card-docx.js', label: '角色卡 DOCX 读取 / 旧版 DOC 另存提示 / 错误分支（22 项）' },
-  turns: { file: 'tests/turns.js', label: '回合 / 轮次追踪 / 突袭轮 / 本轮行动标记（55 项）' },
-  'shape-enhance': { file: 'tests/shape-enhance.js', label: '形状任意旋转 / 纯线条 / 形状文字（137 项）' },
-  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1656 项）' },
+  turns: { file: 'tests/turns.js', label: '回合 / 轮次追踪 / 突袭轮 / 本轮行动标记 / 行内进回合（71 项）' },
+  'shape-enhance': { file: 'tests/shape-enhance.js', label: '形状任意旋转 / 纯线条 / 形状文字 / 形状背景图（161 项）' },
+  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1696 项）' },
 };
 const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit', 'damage', 'pools', 'faction', 'initiator', 'card-docx', 'turns', 'shape-enhance'];
 const ALL = ORDER.slice();

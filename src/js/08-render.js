@@ -269,6 +269,7 @@ Render.ensureImagesReady = function (scene) {
   const addAsset = function (id) { if (!id || seen.has(id) || !p.assets[id]) return; seen.add(id); assets.push(p.assets[id]); };
   if (scene.map) addAsset(scene.map.assetId);
   if (scene.view.tokens) scene.tokens.forEach(function (t) { if (t.base.visible) addAsset(t.base.assetId); });
+  if (scene.view.shapes) scene.shapes.forEach(function (s) { if (s.kind === 'area' && s.style && s.style.assetId) addAsset(s.style.assetId); });
   return Promise.all(assets.map(function (asset) {
     const e = Render.image(asset);
     if (e.ready || e.error) return Promise.resolve();
@@ -572,6 +573,9 @@ function drawShape(scene, s, ghost) {
   const a = ghost ? st.fillOpacity * 0.6 : st.fillOpacity;
   const def = st.texture ? Textures.get(st.texture) : null, mode = def ? def.mode : 'flat';
   const rad = Shapes.normAngle(s.angle) * Math.PI / 180;
+  // 背景图：取代填充颜色，裁剪在占格轮廓内。放置前的预览没有图片；素材已不存在时退回纯色填充。
+  const imgAsset = !ghost && st.assetId ? App.project().assets[st.assetId] : null;
+  const imgEntry = imgAsset ? Render.image(imgAsset) : null;
   ctx.save();
   if (rad) {   // 任意旋转：整个占格图形（填充 + 边框）绕占格外接框中心一起转，阶梯状边缘跟着倾斜
     const b = geo.bounds, cx = ox + (b.minX + b.maxX + 1) / 2 * g, cy = oy + (b.minY + b.maxY + 1) / 2 * g;
@@ -581,7 +585,9 @@ function drawShape(scene, s, ghost) {
   }
   if (a > 0) {
     const e = 0.5 * px;
-    if (def && mode === 'block') drawReliefTerrain(ctx, def, st, geo, g, ox, oy, a, e);
+    if (imgEntry && imgEntry.ready) drawShapeImage(ctx, imgEntry, imgAsset, geo, g, ox, oy, a, e, st.imageFit, Shapes.normRotation(s.rotation));
+    else if (imgEntry && !imgEntry.error) { /* 图片还在解码：这一帧先不画，等解码完成后重绘 */ }
+    else if (def && mode === 'block') drawReliefTerrain(ctx, def, st, geo, g, ox, oy, a, e);
     else if (def && mode === 'overlay') drawOverlayTerrain(ctx, def, st, geo, g, ox, oy, a, e);
     else {
       cellPath(ctx, geo.cells, g, ox, oy, e);
@@ -614,6 +620,33 @@ function drawShape(scene, s, ghost) {
   }
   // 文字除了这里的余角，还会在 drawShapeText 里按 rotation 转过的直角数一起转（合计 = 总角度）
   if (!ghost && s.text) drawShapeText(ctx, geo, g, ox, oy, st, s.text, Shapes.normRotation(s.rotation));
+  ctx.restore();
+}
+
+// 形状背景图：按占格裁剪后画进外接框。fit = 'contain' 等比居中（放不满处留空）、'stretch' 拉伸铺满、
+// 'cover' 等比放大到铺满（超出部分被轮廓裁掉）。透明度沿用填充透明度；超大图用预缩小的副本绘制。
+// 图片固定在形状自己的占格方向上：先按形状自己方向上的宽高适配，再随 rotation 转过的直角数一起转
+// （与形状文字同一套规则），任意角度由外层的 rotate 负责。
+function drawShapeImage(ctx, entry, asset, geo, g, ox, oy, a, pad, fit, quarter) {
+  const b = geo.bounds, x = ox + b.minX * g, y = oy + b.minY * g;
+  const bw = (b.maxX - b.minX + 1) * g, bh = (b.maxY - b.minY + 1) * g;
+  const w = quarter % 2 ? bh : bw, h = quarter % 2 ? bw : bh;   // 形状自己方向上的宽高
+  let src = entry.img, sw = asset.w, sh = asset.h;
+  if (Math.max(asset.w, asset.h) > 2048) { src = smallImage(entry, asset); sw = src.width; sh = src.height; }
+  let dw = w, dh = h;
+  if (fit !== 'stretch') {
+    const k = fit === 'cover' ? Math.max(w / sw, h / sh) : Math.min(w / sw, h / sh);
+    dw = sw * k; dh = sh * k;
+  }
+  ctx.save();
+  cellPath(ctx, geo.cells, g, ox, oy, pad);
+  ctx.clip();
+  ctx.globalAlpha = a;
+  if (quarter) {
+    ctx.translate(x + bw / 2, y + bh / 2);
+    ctx.rotate(quarter * Math.PI / 2);
+    ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+  } else ctx.drawImage(src, x + (bw - dw) / 2, y + (bh - dh) / 2, dw, dh);
   ctx.restore();
 }
 

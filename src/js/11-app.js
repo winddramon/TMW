@@ -308,7 +308,7 @@ App.updateIndex = async function (p) {
   // 只有保存的是当前工程时才更新“最近工程”：迟到的旧工程保存不覆盖
   if (App.project() === p) await Store.setMeta('lastProjectId', p.id);
 };
-// 清理不再被引用（且不在历史记录中）的地图图片；棋子图片作为素材库保留
+// 清理不再被引用（且不在历史记录中）的地图图片和形状背景图；棋子图片作为素材库保留
 function collectAssetIds(v, out, depth) {
   if (!v || typeof v !== 'object' || depth > 14) return;
   if (Array.isArray(v)) { v.forEach(function (x) { collectAssetIds(x, out, depth + 1); }); return; }
@@ -324,13 +324,16 @@ App.pruneAssets = function () {
   collectAssetIds(p.scenes, used, 0);
   History.undoStack.concat(History.redoStack).forEach(function (e) {
     e.patches.forEach(function (patch) {
+      // 直接写过素材表的补丁（导入 / 移除背景图等）按路径记下素材 ID：撤销 / 重做还能恢复的素材不清理
+      if (patch.op === 'set' && Array.isArray(patch.path) && patch.path[0] === 'assets' && typeof patch.path[1] === 'string') used.add(patch.path[1]);
       collectAssetIds(patch.item, used, 0);
       collectAssetIds(patch.before, used, 0);
       collectAssetIds(patch.after, used, 0);
     });
   });
   Object.keys(p.assets).forEach(function (id) {
-    if (p.assets[id].kind === 'map' && !used.has(id)) delete p.assets[id];
+    const kind = p.assets[id].kind;
+    if ((kind === 'map' || kind === 'shape') && !used.has(id)) delete p.assets[id];
   });
 };
 

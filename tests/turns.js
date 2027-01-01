@@ -461,6 +461,141 @@ let browser = null;
   await click('btn-toggle-resistance');
   check(!resist.tableScroll && resist.cols === 20 && (await idxFit()), '展开九项抗性（20 列）后行标记仍不溢出单元格、表格不横向滚动');
 
+  // ---------------------------------------------------------------
+  step('行内“进回合”：直接跳到指定角色的回合');
+  const fx4 = await ev(() => {
+    const A = __tmw, a = A.actions;
+    a.addScene();
+    const s = A.scene(), g = s.grid, ids = {};
+    const mk = (key, name, col, init, faction, hp) => {
+      const t = a.addToken({ name: name, x: g.offsetX + (col + 0.5) * g.size, y: g.offsetY + 0.5 * g.size });
+      a.updateToken(t.id, 'data', { initiative: init, hpCurrent: hp === undefined ? 20 : hp, hpMax: 20 }, '测试准备');
+      if (faction) a.setTokenFaction(t.id, faction);
+      ids[key] = t.id;
+    };
+    mk('hero', '勇者', 1, 18, 'fac_ally');
+    mk('goblin', '哥布林', 2, 15, 'fac_enemy');
+    mk('skeleton', '骷髅', 3, 12, 'fac_enemy');
+    mk('mage', '法师', 4, 9, 'fac_ally');
+    mk('dead', '亡者', 5, 6, 'fac_enemy', -20);   // 生命值 -20 / 最大 20：死阈 10，已死亡
+    a.sortByInitiative();
+    A.History.clear();
+    A.changed();
+    return { ids: ids, sceneId: s.id };
+  });
+  const I = fx4.ids;
+  const enterBtn = (id) => page.locator('#bottom-body tr[data-id="' + id + '"] td.ops button:text-is("进回合")');
+  const enterState = async (id) => { const b = enterBtn(id); return { disabled: await b.isDisabled(), title: await b.getAttribute('title') }; };
+  const opsTexts = () => page.locator('#bottom-body tbody tr').evaluateAll(trs => trs.map(tr => Array.from(tr.querySelectorAll('td.ops button')).map(b => b.textContent).join(',')));
+  const sel = () => ev(() => __tmw.state.selected.map(r => r.type + ':' + r.id).join(','));
+  const reasonOf = (id) => ev(id => { const r = __tmw.actions.combatEnterToken(id); return r ? r.reason : null; }, id);
+  const offscreen = (id) => ev(id => { const A = __tmw, t = A.findToken(id), s = A.Render.toScreen(t.base.x, t.base.y); return s.x < 0 || s.y < 0 || s.x > A.Render.width || s.y > A.Render.height; }, id);
+
+  const tIdle = [];
+  for (const k of ['hero', 'goblin', 'skeleton', 'mage', 'dead']) tIdle.push(await enterState(I[k]));
+  const tOps4 = await opsTexts();
+  check(tOps4.length === 5 && tOps4.every(t => t === '重设,进回合,删除') && tIdle.every(s => s.disabled && s.title === '开始战斗后才能进回合'),
+    '每行“操作”列依次是“重设 / 进回合 / 删除”；未开战时“进回合”全部置灰，悬浮说明“开始战斗后才能进回合”');
+
+  await click('btn-turn-start');
+  const tRs = await enterState(I.hero);
+  check(tRs.disabled && tRs.title.includes('先点“继续”') && (await view()).step === 'round-start' && (await reasonOf(I.hero)) === 'round-prompt',
+    '开战后的“第1轮开始”提示上“进回合”置灰（需先点“继续”）；直接调用动作层同样被拒绝');
+
+  await click('btn-turn-next');   // 第 1 轮第一位：勇者
+  const tH0 = await history();
+  await enterBtn(I.mage).click(); await frames();
+  const tV1 = await view(), tB1 = await bar(), tR1 = await rows();
+  check(tV1.step === 'turn-start' && tV1.round === 1 && tV1.tokenId === I.mage && tV1.acted.length === 0 && tV1.entered.join() === I.hero + ',' + I.mage
+    && tB1.token === '法师' && tB1.phase === '回合开始阶段：' && rowOf(tR1, I.mage).now && rowOf(tR1, I.mage).cls.includes('current-turn') && rowOf(tR1, I.hero).mark === '未',
+    '点法师的“进回合”：立刻进入法师的回合开始阶段；被跳过的勇者仍是“未”，没有任何“已行动”标记，轮次不变');
+  check((await history()).undo.length === tH0.undo.length && (await sel()) === 'token:' + I.mage && (await toastText()).includes('已进入“法师”的回合'),
+    '跳转不写撤销历史；顺带选中法师并给出提示');
+
+  await enterBtn(I.goblin).click(); await frames();
+  const tV2 = await view(), tB2 = await bar();
+  check(tV2.step === 'turn-start' && tV2.round === 1 && tV2.tokenId === I.goblin && tV2.acted.length === 0 && tB2.token === '哥布林',
+    '再点排在后面的哥布林（往回跳）：同样直接进入，轮次和标记都不变');
+
+  await enterBtn(I.goblin).click(); await frames();
+  const tV3 = await view();
+  check(tV3.tokenId === I.goblin && tV3.step === 'turn-start' && (await toastText()).includes('已经在回合中'), '点当前回合角色自己的“进回合”：状态不变，只提示“已经在回合中”');
+
+  await next(3);   // 哥布林：开始 → 过程 → 结束 → 完成回合，进入下一位
+  const tV4 = await view();
+  await enterBtn(I.goblin).click(); await frames();
+  const tV5 = await view(), tB5 = await bar();
+  check(tV4.tokenId === I.skeleton && tV4.acted.join() === I.goblin && tV5.tokenId === I.goblin && tV5.reentered && tV5.acted.join() === I.goblin && tB5.hint === '哥布林 本轮已行动过',
+    '哥布林走完回合后再点它的“进回合”：回到它的回合开始阶段，只提示“本轮已行动过”，已行动标记不重复、不清空');
+
+  const tDead = await enterState(I.dead);
+  check(tDead.disabled && tDead.title === '已死亡，本轮自动跳过' && (await reasonOf(I.dead)) === 'dead', '死亡棋子的“进回合”置灰；直接调用返回 dead');
+
+  await click('btn-turn-skip');   // 哥布林 → 骷髅
+  await click('btn-turn-skip');   // 骷髅 → 法师
+  await click('btn-turn-skip');   // 法师 → 轮结束（亡者已死亡，自动跳过）
+  const tV6 = await view(), tRe = await enterState(I.hero);
+  check(tV6.step === 'round-end' && tV6.round === 1 && tRe.disabled && tRe.title.includes('先点“继续”') && (await reasonOf(I.hero)) === 'round-prompt',
+    '“第1轮结束”提示上“进回合”同样置灰，不会绕过轮尾提示直接跳到下一轮');
+
+  await click('btn-turn-next');   // 第 2 轮开始
+  await click('btn-turn-next');   // 第 2 轮第一位
+  await enterBtn(I.mage).click(); await frames();
+  const tV7 = await view();
+  check(tV7.round === 2 && tV7.step === 'turn-start' && tV7.tokenId === I.mage && tV7.acted.length === 0 && tV7.entered.join() === I.hero + ',' + I.mage,
+    '第 2 轮里点法师的“进回合”：进入法师的回合，本轮标记按新的一轮重新计');
+
+  await ev(ids => __tmw.setSelection(ids.map(id => ({ type: 'token', id: id })), { source: 'canvas' }), [I.hero, I.goblin]);
+  await ev(() => __tmw.Render.centerOn(-4000, -4000));   // 把镜头移开，让骷髅在画面外
+  const tOffBefore = await offscreen(I.skeleton);
+  await enterBtn(I.skeleton).click(); await frames();
+  const tOffAfter = await offscreen(I.skeleton);
+  check(tOffBefore && !tOffAfter && (await sel()) === 'token:' + I.skeleton && (await view()).tokenId === I.skeleton,
+    '点“进回合”会顺带选中该棋子（原来的多选被替换）；棋子不在画面内时镜头移过去');
+
+  await ev(() => { const a = __tmw.actions; a.combatEnd(); a.combatAddSurprise('fac_enemy'); a.combatStart(); });
+  await click('btn-turn-next');   // 突袭轮第一位：哥布林
+  const tAlly = await enterState(I.hero), tEnemy = await enterState(I.skeleton), tMage = await enterState(I.mage);
+  await enterBtn(I.skeleton).click(); await frames();
+  const tV8 = await view();
+  check(tAlly.disabled && tMage.disabled && tAlly.title.includes('突袭轮') && !tEnemy.disabled && tV8.surpriseIndex === 0 && tV8.tokenId === I.skeleton && (await reasonOf(I.hero)) === 'surprise-faction',
+    '突袭轮里只有该阵营的“进回合”可点：点骷髅直接进入；其他阵营的棋子置灰，直接调用返回 surprise-faction');
+
+  await ev(id => __tmw.actions.setTokenField(id, 'status', '中毒', { left: false, right: false }), I.hero);
+  await enterBtn(I.goblin).click(); await frames();
+  await page.keyboard.press('Control+z'); await frames();
+  const tV9 = await view(), tSt9 = await ev(id => __tmw.findToken(id).data.status, I.hero);
+  check(tV9.tokenId === I.goblin && tSt9 === '', '“进回合”不进撤销历史：Ctrl+Z 只撤销了棋子数据修改，回合角色没有回退');
+
+  await ev(() => __tmw.flushSave());
+  await page.reload();
+  await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
+  await page.waitForTimeout(300);
+  const tV10 = await view();
+  check(tV10.active && tV10.surpriseIndex === 0 && tV10.tokenId === I.goblin && tV10.step === 'turn-start', '刷新后仍停在“进回合”指定的位置');
+
+  const opsFitAll = () => ev(() => {
+    const body = document.getElementById('bottom-body'), table = body.querySelector('table.data');
+    return { scroll: body.scrollWidth > body.clientWidth + 1, fit: Array.from(table.querySelectorAll('td.ops')).every(td => td.scrollWidth <= td.clientWidth + 1),
+      cols: table.querySelectorAll('thead th').length, texts: Array.from(table.querySelectorAll('tbody tr:first-child td.ops button')).map(b => b.textContent).join(',') };
+  });
+  const tL0 = await opsFitAll();
+  await click('btn-toggle-mana'); const tL1 = await opsFitAll();
+  await click('btn-toggle-resistance'); const tL2 = await opsFitAll();
+  await click('btn-toggle-mana'); const tL3 = await opsFitAll();
+  await click('btn-toggle-resistance');
+  check(tL0.cols === 11 && tL1.cols === 15 && tL2.cols === 24 && tL3.cols === 20 && [tL0, tL1, tL2, tL3].every(l => !l.scroll && l.fit && l.texts === '重设,进回合,删除'),
+    '1440×900 下四种列布局（11 / 15 / 24 / 20 列）“操作”列都放得下三个按钮，表格不横向滚动');
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await frames();
+  const tN0 = await opsFitAll();
+  await click('btn-toggle-resistance'); const tN1 = await opsFitAll();
+  await click('btn-toggle-resistance');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await frames();
+  check(tN0.cols === 11 && tN1.cols === 20 && !tN0.scroll && !tN1.scroll && tN0.fit && tN1.fit && tN0.texts === '重设,进回合,删除',
+    '窗口收窄到 1366 宽时排序与操作按钮自动收紧内边距，默认布局与展开抗性都不横向滚动');
+
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');
   await browser.close();

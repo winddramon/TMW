@@ -124,7 +124,7 @@ Actions.importProject = async function (file) {
     // 校验通过后再还原迷雾位图；文件中的迷雾数据损坏时明确提示，不影响当前工程
     try { project = Schema.deserialize(project); }
     catch (err) { UI.toast('导入失败：文件中的迷雾数据已损坏。当前工程未受影响。', 'error'); return; }
-    report = { renamedIds: 0, droppedBindings: 0 };
+    report = { renamedIds: 0, droppedBindings: 0, droppedShapeImages: 0 };
     Schema.normalize(project, report);
     if (App.state.index.some(function (e) { return e.id === project.id; })) {
       project.id = U.uid('proj');
@@ -140,6 +140,7 @@ Actions.importProject = async function (file) {
   let msg = '已导入工程“' + project.name + '”';
   if (report.renamedIds) msg += '（已自动修正 ' + report.renamedIds + ' 个重复 ID）';
   if (report.droppedBindings) msg += '（已忽略 ' + report.droppedBindings + ' 条无效视觉绑定）';
+  if (report.droppedShapeImages) msg += '（已忽略 ' + report.droppedShapeImages + ' 个失效的形状背景图引用）';
   UI.toast(msg, 'ok');
 };
 
@@ -422,6 +423,65 @@ Actions.updateShape = function (id, patch, label, flags) {
   });
   tx.commit();
   App.changed(flags);
+};
+
+// ---------- 形状背景图 ----------
+// 图片存进工程素材表（kind: 'shape'），形状样式只存引用：创建副本、复制粘贴、复制场景共用同一张图。
+// 移除或更换时，如果工程里没有别的形状还在用旧图，就在同一条历史里把旧素材一并删掉（撤销时一起恢复）。
+function shapeImageUsedBy(p, assetId, exceptId) {
+  return p.scenes.some(function (sc) {
+    return sc.shapes.some(function (x) { return x.id !== exceptId && x.style && x.style.assetId === assetId; });
+  });
+}
+function findAreaShape(shapeId) {
+  const scene = App.scene();
+  const s = scene && scene.shapes.find(function (x) { return x.id === shapeId; });
+  return s && s.kind === 'area' ? { scene: scene, shape: s } : null;
+}
+// 导入或更换背景图（可撤销）。读取失败或形状已不存在时不修改工程。
+Actions.setShapeImage = async function (shapeId, file) {
+  const found = findAreaShape(shapeId);
+  if (!found) { UI.toast('目标形状已不存在', 'warn'); return { ok: false, reason: 'not-found' }; }
+  let asset;
+  try { asset = await App.readImageFile(file, 'shape'); }
+  catch (err) { UI.toast('图片导入失败：' + err.message, 'error'); return { ok: false, reason: 'import-failed' }; }
+  // 读文件是异步的：回来时形状可能已被删除，或工程已经切换
+  const p = App.project(), scene = p && p.scenes.find(function (s) { return s.id === found.scene.id; });
+  const s = scene && scene.shapes.find(function (x) { return x.id === shapeId; });
+  if (!s || s.kind !== 'area') { UI.toast('目标形状已不存在', 'warn'); return { ok: false, reason: 'not-found' }; }
+  const before = s.style.assetId || null;
+  const tx = History.tx(before ? '更换形状背景图' : '导入形状背景图');
+  tx.set(['assets', asset.id], asset);
+  tx.set(['scene:' + scene.id, 'shape:' + s.id, 'style', 'assetId'], asset.id);
+  if (before && !shapeImageUsedBy(p, before, s.id)) tx.set(['assets', before], undefined);
+  tx.commit();
+  App.changed();
+  UI.toast((before ? '已更换' : '已设置') + '“' + s.name + '”的背景图（可撤销）', 'ok');
+  return { ok: true, assetId: asset.id, name: s.name };
+};
+// 移除背景图（可撤销）：恢复为纯色填充；没有别的形状在用时一并删除素材。
+Actions.removeShapeImage = function (shapeId) {
+  const found = findAreaShape(shapeId);
+  if (!found) return { ok: false, reason: 'not-found' };
+  const p = App.project(), s = found.shape, before = s.style.assetId || null;
+  if (!before) return { ok: false, reason: 'no-image' };
+  const shared = shapeImageUsedBy(p, before, s.id);
+  const tx = History.tx('移除形状背景图');
+  tx.set(['scene:' + found.scene.id, 'shape:' + s.id, 'style', 'assetId'], null);
+  if (!shared) tx.set(['assets', before], undefined);
+  tx.commit();
+  App.changed();
+  UI.toast('已移除“' + s.name + '”的背景图（可撤销）');
+  return { ok: true, name: s.name, removedAsset: !shared };
+};
+// 铺满方式：contain（等比居中）/ stretch（拉伸铺满）/ cover（等比裁剪铺满）。没有背景图时不改任何东西。
+Actions.setShapeImageFit = function (shapeId, fit) {
+  if (!Schema.isShapeImageFit(fit)) return { ok: false, reason: 'invalid-fit' };
+  const found = findAreaShape(shapeId);
+  if (!found) return { ok: false, reason: 'not-found' };
+  if (!found.shape.style.assetId) return { ok: false, reason: 'no-image' };
+  Actions.updateShape(shapeId, { style: { imageFit: fit } }, '修改背景图铺满方式', { left: false });
+  return { ok: true, fit: fit };
 };
 Actions.duplicateShape = function (id) {
   const scene = App.scene(), i = scene.shapes.findIndex(function (x) { return x.id === id; });
@@ -1555,6 +1615,26 @@ Actions.combatBack = function () {
   combatEnter(c, prev.token, 'turn-start');
   combatCommit();
   return Actions.combatView(scene);
+};
+// “进回合”：把回合指针直接移到指定棋子并进入它的回合开始阶段。
+// 只移动指针：不记“本轮已行动”、不改轮次、不动任何标记（等价于连点“跳过 / 上一位”直达），也不写撤销历史。
+// 未开战、停在轮首尾提示、棋子已死亡、或突袭轮里点了其他阵营的棋子时拒绝。
+Actions.combatEnterToken = function (tokenId) {
+  const scene = App.scene();
+  if (!scene) return { ok: false, reason: 'no-scene' };
+  const c = combatOf(scene), v = Actions.combatView(scene);
+  if (!v.active) return { ok: false, reason: 'not-active' };
+  if (Schema.COMBAT_TURN_STEPS.indexOf(v.step) < 0) return { ok: false, reason: 'round-prompt', step: v.step };
+  const t = scene.tokens.find(function (x) { return x.id === tokenId; });
+  if (!t) return { ok: false, reason: 'not-found' };
+  if (App.isDead(t)) return { ok: false, reason: 'dead', token: t };
+  if (v.factionId && Schema.tokenFactionId(App.project(), t) !== v.factionId) return { ok: false, reason: 'surprise-faction', token: t, factionId: v.factionId };
+  if (v.tokenId === t.id) return { ok: false, reason: 'already', token: t };
+  combatSync(c, v);
+  combatEnter(c, t, 'turn-start');
+  combatCommit();
+  const view = Actions.combatView(scene);
+  return { ok: true, token: t, view: view, reentered: view.reentered };
 };
 // 当前回合角色已不在本轮顺序里（被删除、改了阵营等）时，把持久状态对齐到视图：顺延后的棋子或轮结束。
 // 只修状态、不改界面；调用方随后都会刷新界面（App.ensureValid 在删除 / 撤销 / 打开工程之后调用）。

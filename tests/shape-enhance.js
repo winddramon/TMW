@@ -2,8 +2,11 @@
 // 运行方式与 acceptance.js / selection.js 相同（Playwright 驱动 Chromium，读取构建好的 dist/）。
 const { chromium } = require('playwright');
 const path = require('path');
+const fs = require('fs');
 
 const FILE = 'file://' + path.resolve(__dirname, '../dist/tabletop-map-workbench.html');
+const TMP = path.resolve(__dirname, 'tmp');
+fs.mkdirSync(TMP, { recursive: true });
 let passed = 0;
 const check = (cond, msg) => {
   if (!cond) throw new Error('断言失败：' + msg);
@@ -747,6 +750,221 @@ let browser = null;
   await frames();
   const reloaded = await ev(id => { const A = __tmw, sh = A.findShape(id); return sh ? { text: sh.text, angle: sh.angle, rotation: sh.rotation } : null; }, C);
   check(reloaded && reloaded.text.value === '居中文字' && reloaded.angle === 0 && reloaded.rotation === 1, '文字、角度随工程保存，刷新后仍在');
+
+  // ===============================================================
+  console.log('\n形状背景图：导入、铺满方式、裁剪、透明度、旋转、撤销与持久化');
+  const imBlue = c => c[2] > 180 && c[0] < 110 && c[1] < 110;                                        // 图片的蓝边 #0000ff
+  const imBg = c => Math.abs(c[0] - 32) < 6 && Math.abs(c[1] - 36) < 6 && Math.abs(c[2] - 46) < 6;   // 场景底色 #20242e
+  const imGreen = c => c[1] > 180 && c[0] < 110 && c[2] < 110;                                       // 形状填充 #00ff00
+  const imYellow = c => c[0] > 230 && c[1] > 200 && c[2] < 80;                                       // 纯黄图片 #ffe000
+  // 在页面里画一张测试图并取回 PNG 字节：bands = 蓝 | 红 | 蓝 三条竖带（40×20），否则是纯色
+  const imMakePng = (w, h, paint) => ev(([w, h, paint]) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    if (paint === 'bands') { x.fillStyle = '#0000ff'; x.fillRect(0, 0, w, h); x.fillStyle = '#ff0000'; x.fillRect(w / 4, 0, w / 2, h); }
+    else { x.fillStyle = paint; x.fillRect(0, 0, w, h); }
+    return c.toDataURL('image/png').split(',')[1];
+  }, [w, h, paint]);
+  // 走真实入口：点面板里的“导入图片 / 更换图片”，在弹出的文件选择框里选图
+  const imImport = async (name, b64) => {
+    const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btn-shape-image')]);
+    await fc.setFiles({ name: name, mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
+  };
+  const imReady = (id) => page.waitForFunction(id => {
+    const A = __tmw, s = A.findShape(id), a = s && s.style.assetId && A.project().assets[s.style.assetId];
+    return !!(a && A.Render.image(a).ready);
+  }, id, { timeout: 5000 });
+  // 新场景：3×3 方形（640,512）与半径 1 的圆形（896,512），纯绿不透明填充、无边框，隐藏网格
+  const imG = await ev(() => {
+    const A = __tmw, a = A.actions;
+    a.addScene();
+    const s = A.scene(), g = s.grid;
+    a.updateGrid({ visible: false });
+    a.addShape('tpl_builtin_square', { size: 3 }, g.offsetX + 640, g.offsetY + 512, 0);
+    const sq = s.shapes[0];
+    a.updateShape(sq.id, { style: { fill: '#00ff00', fillOpacity: 1, border: false } }, '设置样式');
+    a.addShape('tpl_builtin_circle', { radius: 1 }, g.offsetX + 896, g.offsetY + 512, 0);
+    const ci = s.shapes[1];
+    a.updateShape(ci.id, { style: { fill: '#00ff00', fillOpacity: 1, border: false } }, '设置样式');
+    A.History.clear();
+    A.select('shape', sq.id, { source: 'canvas' });
+    A.changed();
+    A.Render.resetZoom(); A.Render.centerOn(g.offsetX + 800, g.offsetY + 608);
+    return { sq: sq.id, ci: ci.id, sceneId: s.id };
+  });
+  await frames();
+  const imBands = await imMakePng(40, 20, 'bands'), imYellowPng = await imMakePng(20, 20, '#ffe000');
+  let imS = await shape(imG.sq);
+  const imPanel0 = await ev(() => ({
+    importBtn: document.getElementById('btn-shape-image') ? document.getElementById('btn-shape-image').textContent : null,
+    fit: !!document.getElementById('shape-image-fit'), remove: !!document.getElementById('btn-shape-image-remove'),
+    fillDisabled: document.querySelector('#right input[type="color"]').disabled,
+    note: document.querySelector('#right .shape-image').innerText
+  }));
+  check(imS.style.assetId === null && imS.style.imageFit === 'contain' && imPanel0.importBtn === '导入图片' && !imPanel0.fit && !imPanel0.remove && !imPanel0.fillDisabled && imPanel0.note.includes('未设置'),
+    '新形状没有背景图：样式里 assetId 为空、铺满方式默认“等比居中”；面板只有“导入图片”，填充颜色照常可用');
+
+  await imImport('bg.png', imBands);
+  await imReady(imG.sq);
+  await frames();
+  imS = await shape(imG.sq);
+  const imAssetA = await ev(id => { const A = __tmw, a = A.project().assets[A.findShape(id).style.assetId]; return a ? { kind: a.kind, w: a.w, h: a.h, name: a.name } : null; }, imG.sq);
+  const imPanel1 = await ev(() => ({
+    importBtn: document.getElementById('btn-shape-image').textContent, fit: document.getElementById('shape-image-fit').value,
+    fitOptions: Array.from(document.getElementById('shape-image-fit').options).map(o => o.textContent).join('|'),
+    remove: !!document.getElementById('btn-shape-image-remove'), fillDisabled: document.querySelector('#right input[type="color"]').disabled,
+    thumb: (function () { const i = document.querySelector('#right .shape-image img.asset-thumb'); return !!i && i.complete && i.naturalWidth === 40 && i.naturalHeight === 20; })(),
+    note: document.querySelector('#right .shape-image').innerText, label: __tmw.History.undoLabel()
+  }));
+  check(!!imS.style.assetId && !!imAssetA && imAssetA.kind === 'shape' && imAssetA.w === 40 && imAssetA.h === 20 && imAssetA.name === 'bg' && imPanel1.label === '导入形状背景图',
+    '点“导入图片”选一张 PNG：图片存进工程素材表（kind 为 shape，40×20），形状样式只存引用，历史记为“导入形状背景图”');
+  check(imPanel1.importBtn === '更换图片' && imPanel1.remove && imPanel1.fit === 'contain' && imPanel1.fitOptions === '等比居中|拉伸铺满|等比裁剪铺满' && imPanel1.fillDisabled && imPanel1.thumb && imPanel1.note.includes('40×20'),
+    '面板出现缩略图、“更换图片 / 移除图片”和“铺满方式”下拉（默认等比居中），填充颜色置灰');
+
+  // 图片 2:1，形状 3×3 格（192×192）。取样点：上沿 (736,530)、左中 (650,608)、正中 (736,608)、右中 (822,608)
+  let imQ1 = await px(736, 530), imQ2 = await px(650, 608), imQ3 = await px(736, 608), imQ4 = await px(822, 608);
+  check(imBg(imQ1) && imBlue(imQ2) && isRed(imQ3) && imBlue(imQ4),
+    '等比居中：图片不变形、不裁剪，放不满的上下两条露出场景底色；左右两侧是图片的蓝边，中间是红色');
+  await page.selectOption('#shape-image-fit', 'stretch'); await frames();
+  imS = await shape(imG.sq);
+  const imH1 = await hist();
+  const imQ5 = await px(650, 530);
+  imQ2 = await px(650, 608); imQ3 = await px(736, 608); imQ4 = await px(822, 608);
+  check(imS.style.imageFit === 'stretch' && imBlue(imQ5) && imBlue(imQ2) && isRed(imQ3) && imBlue(imQ4) && imH1.undo[imH1.undo.length - 1] === '修改背景图铺满方式',
+    '拉伸铺满：图片拉满整个外接框（上沿也是图片），左右两侧仍是蓝边、中间红色；记一条“修改背景图铺满方式”');
+  await page.selectOption('#shape-image-fit', 'cover'); await frames();
+  imQ1 = await px(736, 530); imQ2 = await px(650, 608); imQ3 = await px(736, 608); imQ4 = await px(822, 608);
+  check(isRed(imQ1) && isRed(imQ2) && isRed(imQ3) && isRed(imQ4),
+    '等比裁剪铺满：图片放大到盖满外接框，左右两条蓝边被裁掉，整个形状都是红色');
+
+  // 圆形：按占格裁剪，缺角的那一格没有图片
+  await select([['shape', imG.ci]]); await frames();
+  await imImport('bg.png', imBands); await imReady(imG.ci); await frames();
+  await page.selectOption('#shape-image-fit', 'stretch'); await frames();
+  const imC1 = await px(928, 544), imC2 = await px(992, 608);
+  check(imBg(imC1) && isRed(imC2), '圆形（半径 1）：图片裁剪在占格轮廓内，缺角的那一格露出底色，中心是图片');
+
+  // 填充透明度与“无色”作用于图片
+  await select([['shape', imG.sq]]); await frames();
+  await page.selectOption('#shape-image-fit', 'stretch'); await frames();
+  await ev(id => __tmw.actions.updateShape(id, { style: { fillOpacity: 0.5 } }, '测试'), imG.sq); await frames();
+  const imHalf = await px(736, 608);
+  check(imHalf[0] > 120 && imHalf[0] < 165 && imHalf[1] < 40 && imHalf[2] < 45, '填充透明度 50%：图片半透明，与场景底色混合');
+  await page.click('#right [data-none="fill"]'); await frames();
+  const imNone = await px(736, 608);
+  await page.click('#right [data-none="fill"]'); await frames();
+  const imBack = await px(736, 608);
+  check(imBg(imNone) && imBack[0] > 120 && imBack[0] < 165 && (await shape(imG.sq)).style.fillOpacity === 0.5, '“无色”把图片也隐藏（只剩底色），再点一次恢复到上次的透明度');
+  await ev(id => __tmw.actions.updateShape(id, { style: { fillOpacity: 1 } }, '测试'), imG.sq); await frames();
+
+  // 旋转：图片固定在形状自己的占格方向上，跟着转
+  await setAngle(90); await frames();
+  imS = await shape(imG.sq);
+  const imR1 = await px(650, 608), imR2 = await px(736, 530);
+  check(imS.total === 90 && imS.rotation === 1 && isRed(imR1) && imBlue(imR2), '转 90°：图片跟着形状转（原来在左右两侧的蓝边转到了上下）');
+  await setAngle(0); await frames();
+
+  // 更换：旧图没有别的形状在用就一并删除
+  const imOld = (await shape(imG.sq)).style.assetId;
+  await imImport('yellow.png', imYellowPng); await imReady(imG.sq); await frames();
+  imS = await shape(imG.sq);
+  const imNew = imS.style.assetId;
+  const imReplaced = await ev(([id, old]) => { const A = __tmw, p = A.project(); return { hasOld: !!p.assets[old], hasNew: !!p.assets[id], label: A.History.undoLabel() }; }, [imNew, imOld]);
+  check(imNew !== imOld && !imReplaced.hasOld && imReplaced.hasNew && imReplaced.label === '更换形状背景图' && imYellow(await px(736, 608)),
+    '“更换图片”：样式改指向新图，旧图没有别的形状在用就一并删除；记一条“更换形状背景图”');
+
+  // 创建副本共用同一张图；移除时只有最后一个使用者才会删掉素材
+  await ev(id => __tmw.actions.duplicateShape(id), imG.sq); await frames();
+  const imCopy = await ev(() => __tmw.state.selection.id);
+  const imShared = await ev(([a, b]) => __tmw.findShape(a).style.assetId === __tmw.findShape(b).style.assetId, [imG.sq, imCopy]);
+  await select([['shape', imG.sq]]); await frames();
+  await page.click('#btn-shape-image-remove'); await frames();
+  const imAfter1 = await ev(([a, id]) => { const A = __tmw; return { orig: A.findShape(a).style.assetId, has: !!A.project().assets[id], label: A.History.undoLabel() }; }, [imG.sq, imNew]);
+  check(imShared && imAfter1.orig === null && imAfter1.has && imAfter1.label === '移除形状背景图' && imYellow(await px(800, 672)),
+    '创建副本与原形状共用同一张图：给原形状“移除图片”后素材仍在，副本照常显示图片');
+  await select([['shape', imCopy]]); await frames();
+  await page.click('#btn-shape-image-remove'); await frames();
+  const imAfter2 = await ev(id => { const A = __tmw; return { has: !!A.project().assets[id], n: Object.keys(A.project().assets).length }; }, imNew);
+  check(!imAfter2.has && imAfter2.n === 1 && imGreen(await px(800, 672)), '最后一个使用者移除图片：素材一并删除，形状恢复为纯色填充');
+  await page.click('#btn-undo'); await page.click('#btn-undo'); await frames();
+  const imUndone = await ev(([a, b, id]) => { const A = __tmw; return { orig: A.findShape(a).style.assetId, copy: A.findShape(b).style.assetId, has: !!A.project().assets[id] }; }, [imG.sq, imCopy, imNew]);
+  check(imUndone.orig === imNew && imUndone.copy === imNew && imUndone.has, '撤销两次“移除形状背景图”：两枚形状的图片引用和素材一起恢复');
+  await page.click('#btn-redo'); await frames();
+  const imRedone = await ev(([a, b, id]) => { const A = __tmw; return { orig: A.findShape(a).style.assetId, copy: A.findShape(b).style.assetId, has: !!A.project().assets[id] }; }, [imG.sq, imCopy, imNew]);
+  check(imRedone.orig === null && imRedone.copy === imNew && imRedone.has, '重做一次：只有后一次移除被重放，原形状的图片和素材仍在');
+  await page.click('#btn-undo'); await frames();   // 把原形状的图片也恢复回来，再删掉副本（素材仍被原形状引用）
+  await ev(id => __tmw.actions.deleteShape(id), imCopy); await frames();
+
+  // 持久化
+  await ev(() => __tmw.flushSave());
+  await page.reload();
+  await page.waitForFunction(() => window.__tmw && window.__tmw.state.project, null, { timeout: 10000 });
+  await ev(() => { __tmw.Render.resetZoom(); __tmw.Render.centerOn(800, 608); });
+  await imReady(imG.sq); await frames();
+  const imReloaded = await ev(([id, assetId]) => { const A = __tmw, s = A.findShape(id), a = s && A.project().assets[assetId]; return s && a ? { assetId: s.style.assetId, fit: s.style.imageFit, kind: a.kind, ok: a.dataUrl.indexOf('data:image/png') === 0 } : null; }, [imG.sq, imNew]);
+  check(!!imReloaded && imReloaded.assetId === imNew && imReloaded.fit === 'stretch' && imReloaded.kind === 'shape' && imReloaded.ok && imYellow(await px(736, 608)),
+    '背景图随工程保存：刷新后引用、铺满方式和图片数据都在，画布照常显示');
+
+  // 整场截图
+  const imCap = await ev(async () => {
+    const r = await __tmw.Render.renderCapture(), c = r.canvas, x = c.getContext('2d');
+    const at = (mx, my) => { const d = x.getImageData(Math.round((mx - r.plan.bounds.x) * r.plan.scale * r.plan.dpr), Math.round((my - r.plan.bounds.y) * r.plan.scale * r.plan.dpr), 1, 1).data; return [d[0], d[1], d[2]]; };
+    return { center: at(736, 608) };
+  });
+  check(imYellow(imCap.center), '整场截图包含形状背景图');
+
+  // 剪贴板：快照里的形状引用的素材已不存在时拒绝粘贴
+  await select([['shape', imG.sq]]); await frames();
+  const imPasted = await ev(id => { const A = __tmw; A.Clipboard.copySelection(); A.actions.removeShapeImage(id); return A.Clipboard.paste(); }, imG.sq);
+  check(imPasted === false && (await toasts()).some(t => t.includes('背景图素材已不存在')), '复制带背景图的形状后又移除了唯一的素材：粘贴被拒绝并说明原因');
+  await page.click('#btn-undo'); await frames();
+
+  // 素材清理
+  const imPruned = await ev(id => {
+    const A = __tmw, p = A.project();
+    p.assets.as_dummy = { id: 'as_dummy', name: 'x', mime: 'image/png', w: 1, h: 1, dataUrl: 'data:image/png;base64,AA==', kind: 'shape' };
+    A.pruneAssets();
+    return { dummy: !!p.assets.as_dummy, used: !!p.assets[id] };
+  }, imNew);
+  check(!imPruned.dummy && imPruned.used, '保存时清理没人引用的形状背景图，仍被引用的保留');
+
+  // 校验与归一化
+  const imVal = await ev(() => {
+    const A = __tmw, S = A.Schema, p = A.project();
+    const withStyle = (style) => { const q = A.util.clone(p); q.scenes[0].shapes.find(x => x.kind === 'area').style = style; return S.validate(q); };
+    const q = A.util.clone(p);
+    const area = q.scenes[0].shapes.find(x => x.kind === 'area'), terrain = q.scenes[0].shapes.find(x => x.kind === 'terrain');
+    area.style.assetId = 'as_missing';
+    terrain.style.assetId = 'as_missing'; terrain.style.imageFit = 'cover';
+    const errs = S.validate(q), rep = { renamedIds: 0, droppedBindings: 0, droppedShapeImages: 0 };
+    S.normalize(q, rep);
+    return { badFit: withStyle({ imageFit: 'fill' }), badId: withStyle({ assetId: 7 }), badStyle: withStyle('x'), missingErrs: errs.length,
+      dropped: rep.droppedShapeImages, after: area.style.assetId, fit: area.style.imageFit, terrainAsset: terrain.style.assetId, terrainFit: terrain.style.imageFit };
+  });
+  check(imVal.badFit.length === 1 && imVal.badFit[0].includes('铺满方式') && imVal.badId.length === 1 && imVal.badId[0].includes('背景图引用') && imVal.badStyle.length === 1,
+    '校验：铺满方式非法、背景图引用不是字符串、样式不是对象都会报“工程数据异常”');
+  check(imVal.missingErrs === 0 && imVal.dropped === 1 && imVal.after === null && imVal.fit === 'contain' && imVal.terrainAsset === undefined && imVal.terrainFit === undefined,
+    '归一化：背景图引用指向不存在的素材时丢弃引用（回到纯色）并计数，不拒绝整个工程；地形样式里的背景图字段被移除');
+
+  // 地形没有背景图入口
+  await ev(id => __tmw.switchScene(id), F.scene); await frames();
+  await select([['shape', F.te]]); await frames();
+  const imTerrain = await ev(() => ({ btn: !!document.getElementById('btn-shape-image'), word: document.querySelector('#right .section-title span').textContent }));
+  check(!imTerrain.btn && imTerrain.word === '地形', '地形面板没有“背景图”入口（本期只做形状）');
+
+  // 导出与导入
+  await ev(id => __tmw.switchScene(id), imG.sceneId); await frames();
+  const [imDownload] = await Promise.all([page.waitForEvent('download'), page.locator('#left button:text-is("导出工程")').click()]);
+  const imExportPath = path.join(TMP, 'shape-image-export.json');
+  await imDownload.saveAs(imExportPath);
+  const imExported = JSON.parse(fs.readFileSync(imExportPath, 'utf8'));
+  const imExAsset = imExported.project.assets[imNew], imExShape = imExported.project.scenes.find(s => s.id === imG.sceneId).shapes.find(x => x.id === imG.sq);
+  check(imExported.format === 'tabletop-map-workbench' && !!imExAsset && imExAsset.kind === 'shape' && imExShape.style.assetId === imNew && imExShape.style.imageFit === 'stretch',
+    '导出文件包含形状背景图素材和引用');
+  await page.setInputFiles('#file-project', imExportPath);
+  await page.waitForFunction(() => __tmw.state.project.name.indexOf('（导入）') > 0, null, { timeout: 8000 });
+  const imImported = await ev(id => { const A = __tmw, s = A.findShape(id), a = s && A.project().assets[s.style.assetId]; return s && a ? { assetId: s.style.assetId, kind: a.kind } : null; }, imG.sq);
+  check(!!imImported && imImported.assetId === imNew && imImported.kind === 'shape', '导入后形状的背景图引用和素材原样恢复');
 
   check(errors.length === 0, '全程无控制台错误');
   console.log('\n全部通过：' + passed + ' 项断言');

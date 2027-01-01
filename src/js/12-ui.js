@@ -13,8 +13,8 @@ function btn(label, onclick, opts) {
   const attrs = Object.assign({type:'button', id: opts.id, class:'btn' + (opts.cls ? ' ' + opts.cls : ''), title: opts.title, disabled: opts.disabled, 'aria-label': opts.ariaLabel, onclick: onclick}, opts.attrs || {});
   return h('button', attrs, label);
 }
-function iconBtn(label, title, onclick, cls) {
-  return h('button', {type:'button', class:'icon-btn' + (cls ? ' ' + cls : ''), title: title, onclick: onclick}, label);
+function iconBtn(label, title, onclick, cls, disabled) {
+  return h('button', {type:'button', class:'icon-btn' + (cls ? ' ' + cls : ''), title: title, disabled: disabled, onclick: onclick}, label);
 }
 function row() { return h('div', {class:'row'}, Array.prototype.slice.call(arguments)); }
 function labeled(label, control, cls) {
@@ -157,6 +157,11 @@ UI.init = function () {
     const f = ev.target.files[0]; ev.target.value = '';
     const id = App.state.ui.tokenImageTarget; App.state.ui.tokenImageTarget = null;
     if (f && id) Actions.setTokenImage(id, f);
+  });
+  $('file-shape-image').addEventListener('change', function (ev) {
+    const f = ev.target.files[0]; ev.target.value = '';
+    const id = App.state.ui.shapeImageTarget; App.state.ui.shapeImageTarget = null;
+    if (f && id) Actions.setShapeImage(id, f);
   });
   $('file-project').addEventListener('change', function (ev) { const f = ev.target.files[0]; ev.target.value = ''; if (f) Actions.importProject(f); });
   $('file-card').addEventListener('change', async function (ev) {
@@ -1834,8 +1839,14 @@ function renderShapePanel(scene, s) {
     set({ style: { fillOpacity: v } }, '修改填充透明度');
   }, function () { UI.renderRight(); }));
   opLabel.setLabel('填充透明度 ' + Math.round(st.fillOpacity * 100) + '%');
+  // 背景图（只有形状有）：图片取代填充颜色并裁剪在占格轮廓内；填充透明度与“无色”对图片同样生效。
+  const imgAsset = !terrain && st.assetId ? App.project().assets[st.assetId] : null;
+  const fillInput = colorInput(st.fill, function (ev) { set({ style: { fill: ev.target.value } }, '修改形状颜色'); });
+  if (imgAsset) { fillInput.disabled = true; fillInput.title = '已设置背景图，填充颜色不再绘制'; }
+  const fitSelect = selectInput(st.imageFit, Schema.SHAPE_IMAGE_FITS, function (v) { Actions.setShapeImageFit(id, v); });
+  fitSelect.id = 'shape-image-fit'; fitSelect.setAttribute('aria-label', '背景图铺满方式');
   els.push(section('样式', null,
-    row(labeled('填充颜色', colorInput(st.fill, function (ev) { set({ style: { fill: ev.target.value } }, '修改形状颜色'); })),
+    row(labeled('填充颜色', fillInput),
         colorNoneBtn('fill', fillNone, fillNone ? '当前填充无色，点击恢复填充' : '填充设为无色（透明）', toggleFillNone)),
     row(labeled('边框颜色', colorInput(st.borderColor, function (ev) { set({ style: { borderColor: ev.target.value } }, '修改边框颜色'); })),
         colorNoneBtn('border', borderNone, borderNone ? '当前边框无色，点击恢复边框' : '边框设为无色（透明）', toggleBorderNone)),
@@ -1844,7 +1855,15 @@ function renderShapePanel(scene, s) {
           const v = U.parseNum(ev.target.value);
           if (v === null) { UI.renderRight(); return; }
           set({ style: { borderWidth: U.clamp(v, 1, 12) } }, '修改边框粗细', { left: false });
-        }, {min:1, max:12, step:1})))
+        }, {min:1, max:12, step:1}))),
+    terrain ? null : h('div', {class:'shape-image', style:{marginTop:'8px'}},
+      h('div', {class:'muted small-text', style:{marginBottom:'6px'}},
+        imgAsset ? '背景图：' + imgAsset.name + '（' + imgAsset.w + '×' + imgAsset.h + ' 像素）' : '背景图：未设置。导入后图片取代填充颜色，并裁剪在形状轮廓内。'),
+      imgAsset ? h('img', {class:'asset-thumb', src: imgAsset.dataUrl, alt: '', style:{marginBottom:'6px'}}) : null,
+      row(btn(imgAsset ? '更换图片' : '导入图片', function () { App.state.ui.shapeImageTarget = id; $('file-shape-image').click(); }, {id:'btn-shape-image', cls:'small'}),
+          imgAsset ? btn('移除图片', function () { Actions.removeShapeImage(id); }, {id:'btn-shape-image-remove', cls:'small'}) : null),
+      imgAsset ? row(labeled('铺满方式', fitSelect)) : null,
+      imgAsset ? h('div', {class:'muted small-text'}, '填充透明度和“无色”对图片同样生效；文字画在图片上面。') : null)
   ));
 
   // 形状文字：逐个实例保存。输入时只刷新画布、不重建面板（否则会丢焦点和光标位置）；连续输入合并成一条撤销。
@@ -2022,6 +2041,12 @@ UI.TABLE_RESIST_WIDTHS = {
 // 先攻到回避的数值输入框按四位数字显示；抗性列与扩展字段不套用这个宽度。
 UI.TABLE_FOUR_DIGIT_FIELDS = ['initiative', 'hpCurrent', 'hpMax', 'shieldCurrent', 'armorCurrent',
   'mpCurrent', 'mpMax', 'spCurrent', 'spMax', 'evasion'];
+// “操作”列在参考宽度下要占的像素：重设 / 进回合 / 删除三个按钮约 132px，抗性展开时按钮收紧内边距约 110px。
+// 留几像素余量，百分比取整后仍放得下（窗口收窄到 1366 宽、按钮再收紧后也留有余量）。
+// 参考宽度 = 1440 宽窗口下数据表的宽度（1440 − 272 − 308）。
+UI.TABLE_OPS_WIDTH = 138;
+UI.TABLE_OPS_WIDTH_RESIST = 122;
+UI.TABLE_REFERENCE_WIDTH = 860;
 // 数据表上沿的拖动条：支持鼠标 / 触控拖动、方向键微调（↑ ↓），双击或 Home 恢复默认高度
 UI.initTableResizer = function () {
   const res = $('bottom-resizer'), bottom = $('bottom');
@@ -2145,6 +2170,25 @@ UI.combatStart = function () {
 UI.combatAdvance = function () { Actions.combatAdvance(); };
 UI.combatSkip = function () { Actions.combatSkip(); };
 UI.combatBack = function () { if (!Actions.combatBack()) UI.toast('没有上一位可回退', 'info'); };
+// 行内“进回合”：立刻进入该棋子的回合开始阶段，并顺带选中、在地图上定位（与点行内其他按钮一致）。
+UI.combatEnterToken = function (id) {
+  if (App.findToken(id)) App.select('token', id, { source: 'table' });
+  const r = Actions.combatEnterToken(id);
+  if (!r) return;
+  if (!r.ok) {
+    if (r.reason === 'not-active') UI.toast('还没有开始战斗，请先点“开始战斗”', 'warn');
+    else if (r.reason === 'round-prompt') UI.toast('现在停在轮次提示上，请先点“继续”', 'warn');
+    else if (r.reason === 'dead') UI.toast('“' + r.token.base.name + '”已死亡，本轮自动跳过', 'warn');
+    else if (r.reason === 'surprise-faction') {
+      const f = Schema.factionOf(App.project(), r.factionId);
+      UI.toast('当前是突袭轮·' + (f ? f.name : '未知阵营') + '，只有该阵营的角色行动', 'warn');
+    }
+    else if (r.reason === 'already') UI.toast('“' + r.token.base.name + '”已经在回合中', 'info');
+    else if (r.reason === 'not-found') UI.toast('目标棋子已不存在', 'warn');
+    return;
+  }
+  UI.toast('已进入“' + r.token.base.name + '”的回合（回合开始阶段）' + (r.reentered ? '；该角色本轮已行动过' : ''), 'ok');
+};
 UI.combatEnd = async function () {
   const ok = await UI.confirm('确定结束战斗吗？\n当前的轮次、回合进度和本轮行动标记都会清零。', { title: '结束战斗', okLabel: '结束战斗', danger: true });
   if (!ok) return;
@@ -2201,14 +2245,23 @@ UI.renderTable = function () {
     if (f.tableGroup === 'resistance') return '3.4%';
     return UI.TABLE_RESIST_WIDTHS[f.id] || f.tableWidth || ((f.width || 120) + 'px');
   };
+  // “操作”列要放下“重设 / 进回合 / 删除”三个按钮（约 132px；抗性展开时按钮收紧内边距，约 110px）。
+  // 表格按百分比分配列宽、不足 100% 时等比放大，所以这里按 1440 宽窗口下数据表 860px 的参考宽度
+  // 反推出“操作”列在当前布局里应占的百分比：默认布局与原来一致，展开 MP / SP 或抗性列时也不会被挤到放不下。
+  const opsPx = resistOpen ? UI.TABLE_OPS_WIDTH_RESIST : UI.TABLE_OPS_WIDTH;
+  const idxW = resistOpen ? '2.8%' : '4.2%', sortW = resistOpen ? '5.6%' : '7%';
+  const pctOf = function (w) { const m = /^([\d.]+)%$/.exec(String(w)); return m ? parseFloat(m[1]) : 0; };
+  const pctSum = pctOf(idxW) + pctOf(sortW) + fields.reduce(function (n, f) { return n + pctOf(widthOf(f)); }, 0);
+  const k = opsPx / UI.TABLE_REFERENCE_WIDTH;
+  const opsW = pctSum > 0 && k < 1 ? (Math.ceil(k * pctSum / (1 - k) * 10) / 10) + '%' : 'auto';
   const thead = h('thead', null, h('tr', null,
-    h('th', {style:{width:resistOpen ? '2.8%' : '4.2%'}}, '#'),
+    h('th', {style:{width:idxW}}, '#'),
     fields.map(function (f) {
       // 内置数值列用 short 缩写成 HP / MHP、MP / MMP、SP / MSP 节省表头宽度，悬浮时显示完整名称
       return h('th', {style:{width:widthOf(f)}, title:f.short ? f.label : null, 'data-field':f.id}, f.short || f.label);
     }),
-    h('th', {class:'sort', style:{width:resistOpen ? '5.6%' : '7%'}}, '排序'),
-    h('th', {style:{width:resistOpen ? '10.4%' : '12.2%'}}, '操作')));
+    h('th', {class:'sort', style:{width:sortW}}, '排序'),
+    h('th', {class:'ops', style:{width:opsW}}, '操作')));
   const tbody = h('tbody', null, rows.map(function (t, i) { return renderTableRow(t, i, App.isSelected('token', t.id), cv); }));
   body.replaceChildren(h('table', {class:'data' + (resistOpen ? ' with-resist' : '')}, thead, tbody));
   // 回合角色变化时把当前回合行滚动到可见：只在变化时滚，不打断正在编辑的行；选区不受影响
@@ -2276,11 +2329,23 @@ function renderTableRow(t, i, selected, cv) {
   tr.appendChild(h('td', {class:'sort'},
     iconBtn('↑', '上移一位', function () { Actions.moveOrder(t.id, -1); }),
     iconBtn('↓', '下移一位', function () { Actions.moveOrder(t.id, 1); })));
-  // “操作”列：重设（重新读取该棋子绑定的角色卡并重设数据）在前，删除在后
+  // “操作”列：重设（重新读取该棋子绑定的角色卡并重设数据）、进回合（立刻进入该棋子的回合开始阶段）、删除
+  const enter = turnEnterState(t, cv);
   tr.appendChild(h('td', {class:'ops'},
     iconBtn('重设', t.cardId ? '重新读取该棋子的角色卡并重设数据' : '该棋子未绑定角色卡', function () { UI.resetTokenByCard(t.id); }, 'reset'),
+    iconBtn('进回合', enter.title, function () { UI.combatEnterToken(t.id); }, 'enter', enter.disabled),
     iconBtn('删除', '删除棋子', function () { Actions.deleteToken(t.id); }, 'danger')));
   return tr;
+}
+
+// 行内“进回合”能不能点：未开战、停在轮首尾提示、已死亡、突袭轮里其他阵营的棋子都置灰；当前回合角色可以点（只提示已在回合中）。
+function turnEnterState(t, cv) {
+  if (!cv || !cv.active) return { disabled: true, title: '开始战斗后才能进回合' };
+  if (Schema.COMBAT_TURN_STEPS.indexOf(cv.step) < 0) return { disabled: true, title: '现在停在轮次提示上，先点“继续”' };
+  if (App.isDead(t)) return { disabled: true, title: '已死亡，本轮自动跳过' };
+  if (cv.factionId && Schema.tokenFactionId(App.project(), t) !== cv.factionId) return { disabled: true, title: '当前是突袭轮，只有该阵营的角色行动' };
+  if (cv.tokenId === t.id) return { disabled: false, title: '已经在回合中' };
+  return { disabled: false, title: '立刻进入该角色的回合（回合开始阶段），不记已行动、不改轮次' };
 }
 
 // 按角色卡重设：单枚棋子（行内“重设”）与当前场景全部已绑定角色卡的棋子（表头第一行“按角色卡全部重设”）

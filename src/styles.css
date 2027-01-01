@@ -126,9 +126,12 @@ input[readonly] { color: var(--muted); background: #10141b; }
 .list-item .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .list-item .actions { display: flex; gap: 2px; }
 .icon-btn { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 1px 5px; color: var(--muted); font-size: 12px; }
-.icon-btn:hover { background: var(--panel-3); color: #fff; border-color: var(--border); }
-.icon-btn.reset:hover { background: #1f3a5c; color: #d7e8ff; border-color: #33527a; }
-.icon-btn.danger:hover { background: #5a2320; color: #ffd7d4; border-color: #7d322d; }
+.icon-btn:hover:not(:disabled) { background: var(--panel-3); color: #fff; border-color: var(--border); }
+.icon-btn.reset:hover:not(:disabled) { background: #1f3a5c; color: #d7e8ff; border-color: #33527a; }
+.icon-btn.enter:hover:not(:disabled) { background: #1f3a2c; color: #d7ffe4; border-color: #2f6b47; }
+.icon-btn.danger:hover:not(:disabled) { background: #5a2320; color: #ffd7d4; border-color: #7d322d; }
+.icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+input:disabled { opacity: .55; cursor: not-allowed; }
 
 .tpl-item { padding: 6px; background: var(--panel-2); border-radius: 5px; margin-bottom: 6px; }
 .tpl-head { display: flex; align-items: center; gap: 6px; }
@@ -259,6 +262,11 @@ body.table-resizing, body.table-resizing * { cursor: ns-resize !important; }
 .turn-chip button:hover { color: #fff; }
 .bottom-body { flex: 1; min-height: 0; overflow: auto; display: none; }
 #bottom.expanded .bottom-body { display: block; }
+/* 数据表区域作为容器查询的容器：窗口较窄、表格放不下三个操作按钮时，排序与操作列的按钮收紧内边距。 */
+.bottom-body { container-type: inline-size; }
+@container (max-width: 830px) {
+  table.data td.ops .icon-btn, table.data td.sort .icon-btn { padding-left: 2px; padding-right: 2px; }
+}
 table.data { width: 100%; min-width: 680px; border-collapse: collapse; table-layout: fixed; }
 table.data th, table.data td { border-bottom: 1px solid var(--border); padding: 2px 4px; text-align: left; vertical-align: middle; }
 table.data th { position: sticky; top: 0; background: var(--panel-2); z-index: 1; font-weight: 600; font-size: 12px; color: var(--muted); padding: 5px 6px; white-space: nowrap; }
@@ -289,6 +297,8 @@ table.data td.ops .icon-btn + .icon-btn { margin-left: 2px; }
 /* 抗性展开后列很多：收紧单元格内边距，让九项窄列和操作列在常用桌面宽度下仍可一屏看全。 */
 table.data.with-resist th, table.data.with-resist td { padding-left: 2px; padding-right: 2px; }
 table.data.with-resist td input[data-field^="res"] { padding-left: 3px; padding-right: 2px; font-size: 12px; }
+/* 抗性展开后列最多：排序与操作列的按钮收紧内边距，三个操作按钮仍留在单元格内。 */
+table.data.with-resist td.ops .icon-btn, table.data.with-resist td.sort .icon-btn { padding-left: 2px; padding-right: 2px; }
 
 #statusbar { display: flex; gap: 16px; align-items: center; padding: 3px 10px; background: var(--panel); border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; min-height: 24px; white-space: nowrap; overflow: hidden; }
 
