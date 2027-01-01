@@ -136,8 +136,8 @@ let browser = null;
   });
   check(hitTip.title === '命中' && hitTip.body.startsWith('填写 d20＋加值') && hitTip.body.includes('只重新判定范围内的棋子'),
     '命中工具的说明改为顶栏“命中”按钮的悬停气泡：标题是“命中”，正文说明填写命中值、选择范围并点击地图');
-  check(hitInfo.hitValue === null && hitInfo.hitRange === 1 && hitInfo.faction === '' && hitInfo.invert === false,
-    '加入发起者后，命中值、范围、阵营过滤器的原有默认值不变');
+  check(hitInfo.hitValue === null && hitInfo.hitRange === 1 && hitInfo.faction === 'fac_enemy' && hitInfo.invert === false,
+    '加入发起者后，命中值、范围的原有默认值不变；阵营过滤器默认“敌人”、不反转');
 
   const beforeSelect = { project: await projectSnapshot(), history: await historyInfo(), marks: await marks() };
   await page.locator('#hit-initiator').selectOption(fx.hidden);
@@ -156,6 +156,7 @@ let browser = null;
   await page.locator('#hit-initiator').selectOption(fx.visible);
   await page.locator('#hit-value').fill('10');
   await page.locator('#hit-range').selectOption('1');
+  await page.locator('#hit-faction').selectOption('');   // 1.5.1 起目标阵营默认“敌人”：这枚棋子是“无”阵营，先回到“全部阵营”
   const center = await tokenCenter(fx.visible);
   const beforeSelfHit = await historyInfo();
   await clickMap(center.x, center.y);
@@ -165,16 +166,16 @@ let browser = null;
     '发起者可以作为目标：发起者是勇者时，以 1 格范围点击它所在格仍按回避值正常标 HIT! 并记一条命中判定历史');
 
   // ---------------------------------------------------------------
-  step('复位、独立状态与伤害工具');
+  step('切换工具后保留、独立状态与伤害工具');
   await tool('select');
   await tool('hit');
   await frames();
   const reHit = await ev(ids => ({ origin: __tmw.state.ui.hitInitiator, value: document.getElementById('hit-initiator').value,
     hitValue: __tmw.state.ui.hitValue, range: __tmw.state.ui.hitRange, faction: __tmw.state.ui.hitFaction, invert: __tmw.state.ui.hitFactionInvert,
     mark: __tmw.findToken(ids.visible).data.hitMark }), fx);
-  check(reHit.origin === '' && reHit.value === '' && reHit.hitValue === null && reHit.range === 1 && reHit.faction === '' && reHit.invert === false,
-    '退出命中工具再进入：发起者回到“不指定”，命中值 / 范围 / 阵营过滤器也按原规则复位');
-  check(reHit.mark === 'hit', '重新进入工具只复位临时参数，不清除既有命中标记');
+  check(reHit.origin === fx.visible && reHit.value === fx.visible && reHit.hitValue === 10 && reHit.range === 1 && reHit.faction === '' && reHit.invert === false,
+    '退出命中工具再进入：发起者、命中值 10、范围与阵营过滤器原样保留（阵营过滤器是判定发起者时选的“全部阵营”）');
+  check(reHit.mark === 'hit', '重新进入工具只保留临时参数，不清除既有命中标记');
 
   await page.locator('#hit-initiator').selectOption(fx.hidden);
   await tool('damage');
@@ -189,7 +190,7 @@ let browser = null;
       twoRows: box.classList.contains('two-rows'), height: Math.round(box.getBoundingClientRect().height), overflow: box.scrollWidth > box.clientWidth + 1 };
   });
   check(damageInfo.value === '' && damageInfo.state === '' && damageInfo.options.join('|') === expectedOptions && damageInfo.hitMemory === fx.hidden,
-    '伤害工具另有独立发起者：进入时默认“不指定”，选项同样来自当前场景全部棋子，不继承命中工具尚未重进的临时值');
+    '伤害工具另有独立发起者：首次进入仍是默认“不指定”，选项同样来自当前场景全部棋子；命中工具的发起者独立保留');
   check(damageInfo.twoRows && damageInfo.rowControls.length === 2
     && JSON.stringify(damageInfo.rowControls[0]) === JSON.stringify(['damage-initiator', 'damage-value', 'damage-type', 'damage-type2', 'damage-range'])
     && JSON.stringify(damageInfo.rowControls[1]) === JSON.stringify(['damage-faction', 'damage-faction-invert',
@@ -230,9 +231,9 @@ let browser = null;
   }, fx);
   check(fromMenuHit.tool === 'hit' && fromMenuHit.origin === fx.visible && fromMenuHit.value === fx.visible,
     '点击“发起命中”切换到命中工具，并把被右键点击的勇者填入发起者');
-  check(fromMenuHit.hitValue === null && fromMenuHit.range === 1 && fromMenuHit.faction === '' && fromMenuHit.invert === false
+  check(fromMenuHit.hitValue === 10 && fromMenuHit.range === 1 && fromMenuHit.faction === '' && fromMenuHit.invert === false
     && fromMenuHit.damageOrigin === fx.dead,
-    '从其他工具通过右键进入命中时只填发起者：不填命中值、不选范围 / 阵营，不改伤害工具的独立状态');
+    '从其他工具通过右键进入命中时只换发起者：已填的命中值 10、范围与阵营过滤器保留，伤害工具的独立状态不变');
   check(fromMenuHit.project === beforeMenu.project && JSON.stringify(fromMenuHit.marks) === JSON.stringify(beforeMenu.marks)
     && JSON.stringify({ undo: fromMenuHit.history.undo, redo: fromMenuHit.history.redo, label: fromMenuHit.history.label }) === JSON.stringify(beforeMenu.history),
     '右键发起命中不判定、不写标记或数值、不新增历史记录');
@@ -264,9 +265,9 @@ let browser = null;
     marks: __tmw.scene().tokens.map(t => ({ id: t.id, hit: t.data.hitMark, damage: t.data.damageMark, queue: __tmw.Schema.damageQueueOf(t).length })) }; }, fx);
   check(fromMenuDamage.tool === 'damage' && fromMenuDamage.origin === fx.visible && fromMenuDamage.select === fx.visible,
     '从命中工具右键另一枚棋子并“发起伤害”：切换到伤害工具，自动填写被右键的勇者为发起者');
-  check(fromMenuDamage.value === null && fromMenuDamage.type === '' && fromMenuDamage.type2 === '' && fromMenuDamage.range === 1
-    && fromMenuDamage.ignore === false && fromMenuDamage.ignoreValue === null && fromMenuDamage.faction === '' && fromMenuDamage.invert === false,
-    '右键进入伤害工具时只填发起者，不填伤害值 / 类型 / 范围 / 忽视抗性或阵营过滤器');
+  check(fromMenuDamage.value === 8 && fromMenuDamage.type === 'fire' && fromMenuDamage.type2 === '' && fromMenuDamage.range === 3
+    && fromMenuDamage.ignore === false && fromMenuDamage.ignoreValue === null && fromMenuDamage.faction === 'fac_enemy' && fromMenuDamage.invert === false,
+    '右键进入伤害工具时只换发起者：已填的伤害值 8、类型“火焰”与范围 3 保留，忽视抗性与阵营过滤器仍是默认值（目标阵营默认“敌人”）');
   check(fromMenuDamage.project === beforeDamageMenu.project && JSON.stringify(fromMenuDamage.marks) === JSON.stringify(beforeDamageMenu.marks)
     && JSON.stringify({ undo: fromMenuDamage.history.undo, redo: fromMenuDamage.history.redo, label: fromMenuDamage.history.label }) === JSON.stringify(beforeDamageMenu.history),
     '右键发起伤害不结算、不写首条 / 队列或数值、不新增历史记录');

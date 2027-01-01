@@ -9,16 +9,16 @@ App.state = {
     linePreset: 'none', lineSnap: 'vertex',   // 线条工具的预设（两端箭头）与新线条的吸附设置；只是界面状态
     snapMemo: {},   // 形状转成任意旋转前的吸附值：转回整直角时恢复；只在本次页面会话内有效，不写入工程
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off',
-    hitValue: null, hitRange: 1,   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
-    hitInitiator: '',   // 命中工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次工具会话有效
-    hitFaction: '', hitFactionInvert: false,   // 命中工具的阵营目标过滤器：空字符串表示不过滤
-    damageValue: null, damageType: '', damageType2: '', damageRange: 1,   // 伤害判定的临时参数：重选工具或刷新后复位
-    damageAttackPreset: '1', damageAttackMultiplier: 1,   // 攻击倍率：抗性前；自定义时 preset 为 custom，数值只存在本次工具会话
+    hitValue: null, hitRange: 1,   // 命中工具的临时参数：切换工具保留，刷新后恢复为空 / 1
+    hitInitiator: '',   // 命中工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次页面会话有效
+    hitFaction: Schema.ENEMY_FACTION_ID, hitFactionInvert: false,   // 命中工具的阵营目标过滤器：默认只打“敌人”；空字符串表示不过滤
+    damageValue: null, damageType: Schema.DEFAULT_DAMAGE_TYPE, damageType2: '', damageRange: 1,   // 伤害判定的临时参数：切换工具保留，刷新后复位；类型默认“物理”
+    damageAttackPreset: '1', damageAttackMultiplier: 1,   // 攻击倍率：抗性前；自定义时 preset 为 custom，数值只存在本次页面会话
     damageDefensePreset: '1', damageDefenseMultiplier: 1, // 防御倍率：抗性后、护盾 / 装甲前
     damageRounding: 'floor',   // 两侧倍率共用的小数取整方式：floor 向下 / ceil 向上
-    damageInitiator: '',   // 伤害工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次工具会话有效
-    damageIgnore: false, damageIgnoreValue: null,   // “忽视抗性”勾选与数值：同样只是本次工具会话的临时参数
-    damageFaction: '', damageFactionInvert: false   // 伤害工具的阵营目标过滤器：空字符串表示不过滤
+    damageInitiator: '',   // 伤害工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次页面会话有效
+    damageIgnore: false, damageIgnoreValue: null,   // “忽视抗性”勾选与数值：同样只是本次页面会话的临时参数
+    damageFaction: Schema.ENEMY_FACTION_ID, damageFactionInvert: false   // 伤害工具的阵营目标过滤器：默认只打“敌人”；空字符串表示不过滤
   }
 };
 App.pings = [];

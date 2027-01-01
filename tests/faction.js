@@ -448,14 +448,30 @@ let browser = null;
   };
   await tool('hit');
   const optDefault = await ev(() => ({ f: __tmw.state.ui.hitFaction, inv: __tmw.state.ui.hitFactionInvert, sel: document.getElementById('hit-faction').value, chk: document.getElementById('hit-faction-invert').checked }));
-  check(optDefault.f === '' && optDefault.inv === false && optDefault.sel === '' && optDefault.chk === false, '进入命中工具时，过滤器默认是“全部阵营”、不反转');
+  check(optDefault.f === 'fac_enemy' && optDefault.inv === false && optDefault.sel === 'fac_enemy' && optDefault.chk === false, '进入命中工具时，过滤器默认是“敌人”、不反转');
+
+  // 1.5.1：默认“敌人”直接生效——不碰阵营下拉框，只填命中值点击。
+  await setHitMarks('miss');
+  await page.locator('#hit-value').fill('15');
+  await page.locator('#hit-range').selectOption('5');
+  await frames();
+  await clearToasts();
+  await clickMap(center.mx, center.my);
+  let mk = await hitMarks();
+  let toast = await toastText();
+  check(mk['敌'] === 'hit' && mk['友'] === 'miss' && mk['无'] === 'miss' && mk['三'] === 'miss' && mk['空'] === 'miss'
+    && toast.includes('HIT! 1 枚，MISS 0 枚') && toast.includes('已按阵营过滤 4 枚'),
+    '默认“敌人”直接生效：只填命中值就点击，范围内只有“敌人”被重新判定，其余棋子保留原标记');
+  await page.click('#btn-undo');   // 撤销这次默认判定并清空标记，再验证“不过滤”
+  await frames();
+  await setHitMarks(null);
 
   await prepareHit(15, 5, '', false);
   await clearToasts();
   const hitDataBefore = await dataWithout(['hitMark']);
   await clickMap(center.mx, center.my);
-  let mk = await hitMarks();
-  let toast = await toastText();
+  mk = await hitMarks();
+  toast = await toastText();
   check(mk['友'] === 'hit' && mk['敌'] === 'hit' && mk['无'] === 'hit' && mk['三'] === 'miss' && mk['空'] === null,
     '不过滤：范围内四个有回避值的棋子全部判定（15 ≥ 10 命中，20 未命中），没有回避值的不标');
   check(toast.includes('HIT! 3 枚，MISS 1 枚') && toast.includes('空 的回避值为空') && !toast.includes('已按阵营过滤'),
@@ -566,12 +582,32 @@ let browser = null;
     await page.locator('#damage-faction-invert').setChecked(!!invert);
     await frames();
   };
-  await prepareDamage(10, 'fire', 5, 'fac_ally', false);
+  // 1.5.1：伤害工具的目标阵营默认“敌人”、类型默认“物理（甲）”；不碰这两个下拉框，只填伤害值点击即可生效。
+  await tool('damage');
+  await frames();
+  const dmgDefault = await ev(() => ({ f: __tmw.state.ui.damageFaction, inv: __tmw.state.ui.damageFactionInvert, t: __tmw.state.ui.damageType,
+    sel: document.getElementById('damage-faction').value, chk: document.getElementById('damage-faction-invert').checked, type: document.getElementById('damage-type').value }));
+  check(dmgDefault.f === 'fac_enemy' && dmgDefault.inv === false && dmgDefault.sel === 'fac_enemy' && dmgDefault.chk === false && dmgDefault.t === 'physical' && dmgDefault.type === 'physical',
+    '进入伤害工具时，过滤器默认是“敌人”、不反转，类型默认是“物理（甲）”');
+  await page.locator('#damage-value').fill('10');
+  await page.locator('#damage-range').selectOption('5');
+  await frames();
   await clearToasts();
   const dmgDataBefore = await dataWithout(['damageMark', 'damageQueue']);
   await clickMap(center2.mx, center2.my);
   let dm = await dmgMarks();
   let dq = await dmgQueues();
+  toast = await toastText();
+  check(dm['敌'] === 7 && dq['敌'].join('|') === '10:physical:0' && dm['友'] === 7 && dq['友'].length === 0 && dm['无'] === null && dm['三'] === null
+    && toast.includes('入队 1 枚') && toast.includes('已按阵营过滤 3 枚'),
+    '默认“敌人”直接生效：只填伤害值就点击，范围内唯一的“敌人”按物理入队一条（已有首条 -7），其余三个阵营被过滤且原标记不变');
+  await page.click('#btn-undo');   // 撤销这次默认判定，恢复到没有队列项的状态再验证“只对盟友生效”
+  await frames();
+  await prepareDamage(10, 'fire', 5, 'fac_ally', false);
+  await clearToasts();
+  await clickMap(center2.mx, center2.my);
+  dm = await dmgMarks();
+  dq = await dmgQueues();
   toast = await toastText();
   check(dm['友'] === 7 && dq['友'].join('|') === '10:fire:0' && dm['敌'] === 7 && dq['敌'].length === 0 && dm['无'] === null && dm['三'] === null,
     '只对“盟友”生效：友已有首条 -7，10 点火焰改为入队（首条不变）；被过滤的敌、无、三既不写首条也不入队');

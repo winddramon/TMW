@@ -474,14 +474,12 @@ Tools.register({
 });
 
 // 命中判定：仅填写 / 选择临时工具参数，左键点击地图时标记范围内的棋子。
-// 重选工具时命中值恢复为空、范围恢复为 1、发起者恢复为“不指定”；不写工程、历史和剪贴板。
+// 参数只存在 App.state.ui：切换工具后原样保留，只有刷新页面才回到默认（命中值空、范围 1、发起者“不指定”、目标阵营“敌人”）；
+// 不写工程、历史和剪贴板。
 Tools.register({
   id: 'hit', label: '命中', cursor: 'crosshair',
-  hint: '填写 d20＋加值后的命中值并选择方形范围；左键点击地图只重新判定范围内的棋子，不修改数值。',
+  hint: '填写 d20＋加值后的命中值并选择方形范围；左键点击地图只重新判定范围内的棋子，不修改数值。目标阵营默认“敌人”。',
   enter: function () {
-    const ui = App.state.ui;
-    ui.hitValue = null; ui.hitRange = 1; ui.hitInitiator = '';
-    ui.hitFaction = ''; ui.hitFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };
   },
   move: function (p) {
@@ -513,22 +511,16 @@ Tools.register({
 });
 
 // 伤害判定：输入减免前的伤害值，选择一种或两种不同的伤害类型与方形范围。
-// 与命中判定一样，浮动预览和判定参数只存在界面状态。点击时：没有首条的棋子按当前有效抗性算出净值写进 damageMark（冻结），
+// 与命中判定一样，浮动预览和判定参数只存在界面状态，切换工具后保留、刷新页面才回到默认
+// （伤害值空、类型“物理”、目标阵营“敌人”、倍率 ×1 / 向下、不忽视抗性、发起者“不指定”）。
+// 点击时：没有首条的棋子按当前有效抗性算出净值写进 damageMark（冻结），
 // 已有首条的棋子把原始值、类型、本次忽视抗性以及倍率快照追加进 damageQueue（结算时才算抗性）。
-// 攻击倍率在抗性前、防御倍率在抗性后，两侧可以同时生效；自定义与取整方式都只存在本次工具会话。
+// 攻击倍率在抗性前、防御倍率在抗性后，两侧可以同时生效；自定义与取整方式都只存在本次页面会话。
 // 有效抗性包含本体与余额为正的护盾 / 装甲附带抗性；这里只写标记或入队，护盾、装甲和生命值等到“处理伤害”才变化。
 Tools.register({
   id: 'damage', label: '伤害', cursor: 'crosshair',
-  hint: '填值选类型点地图；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
+  hint: '填值选类型点地图，目标阵营默认“敌人”；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
   enter: function () {
-    const ui = App.state.ui;
-    ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
-    ui.damageAttackPreset = '1'; ui.damageAttackMultiplier = 1;
-    ui.damageDefensePreset = '1'; ui.damageDefenseMultiplier = 1;
-    ui.damageRounding = 'floor';
-    ui.damageInitiator = '';
-    ui.damageIgnore = false; ui.damageIgnoreValue = null;
-    ui.damageFaction = ''; ui.damageFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };
   },
   move: function (p) {

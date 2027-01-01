@@ -110,12 +110,18 @@ let browser = null;
   const rightInput = label => page.locator('#right label.field:has(span.field-label:text-is("' + label + '"))').locator('input, textarea, select');
   const prepareDamage = async (value, type1, type2, range, ignore, ignoreValue) => {
     if ((await ev(() => __tmw.Tools.currentId)) !== 'damage') await tool('damage');
-    await typeInput().selectOption(type1 || '');
+    await typeInput().selectOption(type1);
     await type2Input().selectOption(type2 || '');
     await valueInput().fill(value === null ? '' : String(value));
     await rangeInput().selectOption(String(range || 1));
     await ignoreInput().setChecked(!!ignore);
     await ignoreValueInput().fill(ignoreValue === undefined || ignoreValue === null ? '' : String(ignoreValue));
+    // 1.5.1 起参数在切换工具后保留、目标阵营默认“敌人”：判定用例一律显式回到“全部阵营”、不反转、倍率 ×1 / ×1。
+    await page.locator('#damage-faction').selectOption('');
+    await page.locator('#damage-faction-invert').setChecked(false);
+    await setMultiplier('attack', '1');
+    await setMultiplier('defense', '1');
+    await ev(() => { __tmw.state.ui.damageRounding = 'floor'; });   // 两侧都是整数倍率时取整框收起，直接把隐藏的会话状态归位
     await frames();
   };
   const setMultiplier = async (side, value, custom) => {
@@ -196,6 +202,7 @@ let browser = null;
       input: { id: 'damage-value', type: document.getElementById('damage-value').type, min: document.getElementById('damage-value').getAttribute('min'),
         step: document.getElementById('damage-value').getAttribute('step'), value: document.getElementById('damage-value').value },
       typeOptions: Array.from(document.querySelectorAll('#damage-type option')).map(o => o.value + ':' + o.textContent),
+      typeSelected: document.getElementById('damage-type').value,
       type2Options: Array.from(document.querySelectorAll('#damage-type2 option')).map(o => o.value + ':' + o.textContent),
       rangeOptions: Array.from(document.querySelectorAll('#damage-range option')).map(o => o.value + ':' + o.textContent),
       buttons: Array.from(box.querySelectorAll('button')).map(b => b.textContent),
@@ -231,12 +238,12 @@ let browser = null;
     const tip = document.querySelector('#tip-root .tip');
     return { title: (tip.querySelector('.tip-title') || {}).textContent || '', body: Array.from(tip.querySelectorAll('.tip-line')).map(x => x.textContent).join('\n') };
   });
-  check(options.tool === 'damage' && options.value === null && options.type === '' && options.type2 === '' && options.range === 1
+  check(options.tool === 'damage' && options.value === null && options.type === 'physical' && options.type2 === '' && options.range === 1
     && options.input.type === 'number' && options.input.min === '0' && options.input.step === '1' && options.input.value === '',
-    '选中伤害判定后：伤害值、主类型、第二类型、范围均复位，伤害值输入从空开始，step=1 且不接受负步进');
-  check(options.typeOptions.join('|') === ':请选择|physical:物理（甲）|magic:法术（法）|fire:火焰（火）|cold:寒冷（冰）|lightning:雷电（雷）|radiant:光耀（光）|necrotic:暗蚀（暗）|acid:酸（酸）|poison:毒（毒）'
-    && options.type2Options[0] === ':无（单属性）' && options.type2Options.length === 10,
-    '第一个类型必须明确选择，第二个类型默认“无（单属性）”且可任选一种不同属性');
+    '选中伤害判定后：伤害值为空、类型默认“物理（甲）”、第二类型“无”、范围 1，伤害值输入从空开始，step=1 且不接受负步进');
+  check(options.typeOptions.join('|') === 'physical:物理（甲）|magic:法术（法）|fire:火焰（火）|cold:寒冷（冰）|lightning:雷电（雷）|radiant:光耀（光）|necrotic:暗蚀（暗）|acid:酸（酸）|poison:毒（毒）'
+    && options.typeSelected === 'physical' && options.type2Options[0] === ':无（单属性）' && options.type2Options.length === 10,
+    '类型下拉已取消“请选择”：直接列出九种类型并默认选中“物理（甲）”；第二个类型默认“无（单属性）”且可任选一种不同属性');
   check(options.rangeOptions.join('|') === '1:1 格|2:2 格|3:3 格|4:4 格|5:5 格'
     && JSON.stringify(options.buttons) === JSON.stringify(['处理伤害', '清除伤害标记', '处理明细', '退出伤害工具'])
     && options.optionsTop >= options.topbarBottom - 1,
@@ -252,11 +259,11 @@ let browser = null;
   check(options.ignore && options.ignore.type === 'checkbox' && options.ignore.checked === false && options.ignore.numType === 'number'
     && options.ignore.min === '0' && options.ignore.step === '1' && options.ignore.value === '' && options.ignore.aria === '忽视抗性值' && options.ignore.inBox
     && options.hint === '' && damageTip.title === '伤害'
-    && damageTip.body === '填值选类型点地图；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
-    '伤害工具条提供默认不勾选的“忽视抗性”复选框和对应的非负整数数值框（初始为空、step=1）；选项条里不再有提示语，顶栏“伤害”按钮的悬停气泡说明“已有首条则入队；处理时先扣首条，再按当时抗性逐条结算”');
-  check(options.filter && options.filter.label === '目标阵营' && options.filter.value === '' && options.filter.checked === false && options.filter.inBox && options.filter.group
+    && damageTip.body === '填值选类型点地图，目标阵营默认“敌人”；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
+    '伤害工具条提供默认不勾选的“忽视抗性”复选框和对应的非负整数数值框（初始为空、step=1）；选项条里不再有提示语，顶栏“伤害”按钮的悬停气泡说明目标阵营默认“敌人”与“已有首条则入队；处理时先扣首条，再按当时抗性逐条结算”');
+  check(options.filter && options.filter.label === '目标阵营' && options.filter.value === 'fac_enemy' && options.filter.checked === false && options.filter.inBox && options.filter.group
     && options.filter.options.join('|') === ':全部阵营|fac_none:无|fac_ally:盟友|fac_enemy:敌人|fac_third:第三方',
-    '伤害工具条的“目标阵营”下拉框默认“全部阵营”（不过滤）并列出四个内置阵营，“反转”复选框默认不勾选');
+    '伤害工具条的“目标阵营”下拉框默认“敌人”（仍可选“全部阵营”不过滤）并列出四个内置阵营，“反转”复选框默认不勾选');
   check(options.optionsHeight < 100 && options.rowCount === 2 && !options.overflow,
     '1440×900 下伤害工具条分成两行：第一行是判定参数，第二行是阵营过滤器、忽视抗性、处理 / 清除与退出（高 ' + options.optionsHeight + 'px），不横向溢出');
   await page.setViewportSize({ width: 1920, height: 900 });
@@ -580,7 +587,7 @@ let browser = null;
     '已有抗性字段（即使手动为 0）的棋子再次归一化时不会被卡文自动覆盖');
 
   // ---------------------------------------------------------------
-  step('工具预览、参数临时状态与重新进入复位');
+  step('工具预览、参数临时状态、切换工具后保留与刷新复位');
   await newProject();
   await ev(() => {
     const A = __tmw;
@@ -637,17 +644,17 @@ let browser = null;
     '阵营过滤器选“敌人”并勾选“反转”后，工具状态与下拉框 / 复选框保持一致');
   await tool('pan');
   await tool('damage');
-  const resetReselect = await ev(() => ({ ui: [__tmw.state.ui.damageValue, __tmw.state.ui.damageType, __tmw.state.ui.damageType2, __tmw.state.ui.damageRange],
+  const keptReselect = await ev(() => ({ ui: [__tmw.state.ui.damageValue, __tmw.state.ui.damageType, __tmw.state.ui.damageType2, __tmw.state.ui.damageRange],
     dom: [document.getElementById('damage-value').value, document.getElementById('damage-type').value, document.getElementById('damage-type2').value, document.getElementById('damage-range').value],
     ignUi: [__tmw.state.ui.damageIgnore, __tmw.state.ui.damageIgnoreValue], ignDom: [document.getElementById('damage-ignore').checked, document.getElementById('damage-ignore-value').value],
     facUi: [__tmw.state.ui.damageFaction, __tmw.state.ui.damageFactionInvert], facDom: [document.getElementById('damage-faction').value, document.getElementById('damage-faction-invert').checked],
     cursor: __tmw.Tools.state.cursor }));
-  check(JSON.stringify(resetReselect.ui) === JSON.stringify([null, '', '', 1]) && JSON.stringify(resetReselect.dom) === JSON.stringify(['', '', '', '1']) && resetReselect.cursor === null,
-    '退出后重新进入伤害判定，伤害值、两种类型、范围与悬浮位置全部复位');
-  check(JSON.stringify(resetReselect.ignUi) === JSON.stringify([false, null]) && JSON.stringify(resetReselect.ignDom) === JSON.stringify([false, '']),
-    '重新进入伤害工具时，忽视抗性的勾选与数值也恢复为未勾选、空值');
-  check(JSON.stringify(resetReselect.facUi) === JSON.stringify(['', false]) && JSON.stringify(resetReselect.facDom) === JSON.stringify(['', false]),
-    '重新进入伤害工具时，阵营过滤器也恢复为“全部阵营”、不反转');
+  check(JSON.stringify(keptReselect.ui) === JSON.stringify([17, 'fire', 'cold', 5]) && JSON.stringify(keptReselect.dom) === JSON.stringify(['17', 'fire', 'cold', '5']) && keptReselect.cursor === null,
+    '切换到其他工具再回到伤害判定：伤害值、两种类型、范围原样保留，只有悬浮位置清除');
+  check(JSON.stringify(keptReselect.ignUi) === JSON.stringify([true, 7]) && JSON.stringify(keptReselect.ignDom) === JSON.stringify([true, '7']),
+    '重新进入伤害工具时，忽视抗性的勾选与数值同样保留');
+  check(JSON.stringify(keptReselect.facUi) === JSON.stringify(['fac_enemy', true]) && JSON.stringify(keptReselect.facDom) === JSON.stringify(['fac_enemy', true]),
+    '重新进入伤害工具时，阵营过滤器仍是“敌人”＋“反转”，没有被重置');
   await prepareDamage(23, 'radiant', 'necrotic', 4, true, 5);
   await page.locator('#damage-faction').selectOption('fac_ally');
   await page.locator('#damage-faction-invert').check();
@@ -661,12 +668,12 @@ let browser = null;
     dom: [document.getElementById('damage-value').value, document.getElementById('damage-type').value, document.getElementById('damage-type2').value, document.getElementById('damage-range').value],
     ignUi: [__tmw.state.ui.damageIgnore, __tmw.state.ui.damageIgnoreValue], ignDom: [document.getElementById('damage-ignore').checked, document.getElementById('damage-ignore-value').value],
     facUi: [__tmw.state.ui.damageFaction, __tmw.state.ui.damageFactionInvert], facDom: [document.getElementById('damage-faction').value, document.getElementById('damage-faction-invert').checked] }));
-  check(JSON.stringify(resetReload.ui) === JSON.stringify([null, '', '', 1]) && JSON.stringify(resetReload.dom) === JSON.stringify(['', '', '', '1']),
-    '刷新页面后伤害判定参数同样复位；它们不随工程保存');
+  check(JSON.stringify(resetReload.ui) === JSON.stringify([null, 'physical', '', 1]) && JSON.stringify(resetReload.dom) === JSON.stringify(['', 'physical', '', '1']),
+    '刷新页面后伤害判定参数才回到默认（伤害值空、类型“物理（甲）”、范围 1）；它们不随工程保存');
   check(JSON.stringify(resetReload.ignUi) === JSON.stringify([false, null]) && JSON.stringify(resetReload.ignDom) === JSON.stringify([false, '']),
     '刷新后忽视抗性的勾选与数值同样复位，不随工程保存或导出');
-  check(JSON.stringify(resetReload.facUi) === JSON.stringify(['', false]) && JSON.stringify(resetReload.facDom) === JSON.stringify(['', false]),
-    '刷新后阵营过滤器同样复位为“全部阵营”、不反转，不随工程保存或导出');
+  check(JSON.stringify(resetReload.facUi) === JSON.stringify(['fac_enemy', false]) && JSON.stringify(resetReload.facDom) === JSON.stringify(['fac_enemy', false]),
+    '刷新后阵营过滤器回到默认“敌人”、不反转，不随工程保存或导出');
 
   // ---------------------------------------------------------------
   step('判定：首条按当时抗性冻结、双属性取较小值、范围外不受影响');
@@ -792,13 +799,13 @@ let browser = null;
   const invalidDecimal = await toastText();
   await valueInput().fill('-1'); await clearToasts(); await clickMap(center.mx, center.my);
   const invalidNegative = await toastText();
-  await prepareDamage(10, '', '', 3); await clearToasts(); await clickMap(center.mx, center.my);
-  const invalidMissingType = await toastText();
+  // 类型下拉已没有空项：缺主类型只会出现在动作层调用里，界面无法再产生。
+  const invalidMissingType = await ev(([mx, my]) => __tmw.actions.judgeDamage(10, [], __tmw.Tools.hitSquare(__tmw.scene(), 3, mx, my)).reason, [center.mx, center.my]);
   await prepareDamage(10, 'fire', 'fire', 3); await clearToasts(); await clickMap(center.mx, center.my);
   const invalidDuplicate = await toastText();
   check(invalidEmpty.includes('非负整数伤害值') && invalidDecimal.includes('非负整数伤害值') && invalidNegative.includes('非负整数伤害值')
-    && invalidMissingType.includes('请先选择一种伤害类型') && invalidDuplicate.includes('不能相同'),
-    '空值、小数、负数伤害与缺失 / 重复伤害类型分别提示，不进行判定');
+    && invalidMissingType === 'invalid-type' && invalidDuplicate.includes('不能相同'),
+    '空值、小数、负数伤害与重复伤害类型分别提示，不进行判定；动作层仍拒绝缺主类型的调用（invalid-type）');
   check(JSON.stringify({ m: await marks(), q: await queues() }) === dataBeforeInvalid && JSON.stringify(await historyInfo()) === JSON.stringify(histBeforeInvalid),
     '上述无效点击既不覆盖已有首条，也不往队列里追加条目，也不新增历史');
   await prepareDamage(999, 'fire', '', 5);
@@ -1184,8 +1191,8 @@ let browser = null;
   check(JSON.stringify(afterReload.marks) === JSON.stringify(beforeReload.marks) && JSON.stringify(afterReload.res) === JSON.stringify(beforeReload.res)
     && JSON.stringify(afterReload.hits) === JSON.stringify(beforeReload.hits) && JSON.stringify(afterReload.queues) === JSON.stringify(beforeReload.queues),
     '自动保存并刷新后，首条、伤害队列、抗性、命中标记全部保留');
-  check(JSON.stringify(afterReload.params) === JSON.stringify([null, '', '', 1, '']),
-    '刷新后伤害判定的伤害值、类型、范围与输入控件恢复默认，标记仍在棋子上');
+  check(JSON.stringify(afterReload.params) === JSON.stringify([null, 'physical', '', 1, '']),
+    '刷新后伤害判定的伤害值、类型（回到“物理”）、范围与输入控件恢复默认，标记仍在棋子上');
   const round = await ev(() => {
     const A = __tmw, S = A.Schema, q = S.normalize(S.deserialize(JSON.parse(JSON.stringify(S.serialize(A.project())))));
     return q.scenes.find(s => s.id === q.activeSceneId).tokens.map(t => [t.data.damageMark, t.data.hitMark,
@@ -1783,11 +1790,13 @@ let browser = null;
   await ev(() => __tmw.Tools.set('select'));
   await tool('damage');
   await frames();
-  const scaleReset = await ev(() => ({ a: __tmw.state.ui.damageAttackMultiplier, d: __tmw.state.ui.damageDefenseMultiplier, r: __tmw.state.ui.damageRounding,
+  const scaleKept = await ev(() => ({ a: __tmw.state.ui.damageAttackMultiplier, d: __tmw.state.ui.damageDefenseMultiplier, r: __tmw.state.ui.damageRounding,
     ap: __tmw.state.ui.damageAttackPreset, dp: __tmw.state.ui.damageDefensePreset, custom: !!document.querySelector('.damage-multiplier-custom'),
+    ac: document.getElementById('damage-attack-custom').value, dc: document.getElementById('damage-defense-custom').value,
     rounding: !!document.getElementById('damage-rounding') }));
-  check(scaleReset.a === 1 && scaleReset.d === 1 && scaleReset.r === 'floor' && scaleReset.ap === '1' && scaleReset.dp === '1'
-    && !scaleReset.custom && !scaleReset.rounding, '离开伤害工具再进入，两枚倍率、自定义状态与取整方式全部复位为 ×1 / 向下');
+  check(scaleKept.a === 3 && scaleKept.d === 2 && scaleKept.r === 'ceil' && scaleKept.ap === 'custom' && scaleKept.dp === 'custom'
+    && scaleKept.custom && scaleKept.ac === '3' && scaleKept.dc === '2' && !scaleKept.rounding,
+    '离开伤害工具再进入，两枚倍率、自定义输入与取整方式原样保留（两侧都是整数倍率，取整框仍收起）');
 
   // ---------------------------------------------------------------
   step('v1.3.2 倍率在首条、队列快照、处理明细与刷新中的行为');
@@ -1829,15 +1838,15 @@ let browser = null;
     '“处理伤害”按冻结的首条 4 扣生命值 30→26，不改写倍率输入；伤害工具参数与其他值一样，处理完成后仍留在工具条上');
 
   // 新首条：7 × 2 − 2 = 12；随后 0.5 / 0.5 / 向上取整的 9 进入队列。
+  await prepareDamage(7, 'fire', '', 1);
   await setMultiplier('attack', '2');
   await setMultiplier('defense', '1');
-  await prepareDamage(7, 'fire', '', 1);
   await clickMap(mxCell(4, 3).mx, mxCell(4, 3).my);
   const mxHead12 = await ev(id => __tmw.findToken(id).data.damageMark, mxIds[0]);
+  await prepareDamage(9, 'fire', '', 1);
   await setMultiplier('attack', '0.5');
   await setMultiplier('defense', '0.5');
   await setRounding('ceil');
-  await prepareDamage(9, 'fire', '', 1);
   await clearToasts();
   await clickMap(mxCell(4, 3).mx, mxCell(4, 3).my);
   const mxQueued = await ev(id => {
@@ -1926,8 +1935,8 @@ let browser = null;
   await frames();
   const mxResetAfter = await ev(() => ({ a: __tmw.state.ui.damageAttackMultiplier, d: __tmw.state.ui.damageDefenseMultiplier,
     r: __tmw.state.ui.damageRounding, shown: !!document.getElementById('damage-rounding') }));
-  check(mxResetAfter.a === 1 && mxResetAfter.d === 1 && mxResetAfter.r === 'floor' && !mxResetAfter.shown,
-    '处理后再切换工具，倍率与取整恢复默认；已处理完的状态不受影响');
+  check(mxResetAfter.a === 10 && mxResetAfter.d === 10 && mxResetAfter.r === 'floor' && !mxResetAfter.shown,
+    '处理后再切换工具，倍率与取整仍保留在工具条上；已处理完的状态不受影响');
 
   // 防御倍率位于抗性之后、扣护盾之前：10 × 0.5 = 5，由护盾 6 全吸收，生命值不动。
   await ev(() => __tmw.Tools.set('select'));

@@ -389,7 +389,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.5.0 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.5.1 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -430,7 +430,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-token-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".docx,.doc,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.5.0","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.5.0（2026-12-31）\n--------------------------------\n\n· 形状可任意角度旋转并显示文字；新增可设两端箭头的纯线条。\n\n版本 1.4.1（2026-12-30）\n--------------------------------\n\n· 工具说明改为顶栏按钮的悬停气泡，不再占用工具选项条。\n\n版本 1.4.0（2026-12-29）\n--------------------------------\n\n· 数据表顶端新增回合与轮次控制条，可按先攻顺序推进阶段、跳过回合、安排突袭轮，并标记本轮已行动的角色。\n\n版本 1.3.6（2026-12-29）\n--------------------------------\n\n· 修复切换工程丢失未保存修改与几何缓存串用，加固工程导入校验。\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.5.1","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.5.1（2027-01-01）\n--------------------------------\n\n· 命中与伤害默认只打“敌人”，伤害类型默认“物理（甲）”；切换工具后保留已填参数。\n\n版本 1.5.0（2026-12-31）\n--------------------------------\n\n· 形状可任意角度旋转并显示文字；新增可设两端箭头的纯线条。\n\n版本 1.4.1（2026-12-30）\n--------------------------------\n\n· 工具说明改为顶栏按钮的悬停气泡，不再占用工具选项条。\n\n版本 1.4.0（2026-12-29）\n--------------------------------\n\n· 数据表顶端新增回合与轮次控制条，可按先攻顺序推进阶段、跳过回合、安排突袭轮，并标记本轮已行动的角色。\n\n版本 1.3.6（2026-12-29）\n--------------------------------\n\n· 修复切换工程丢失未保存修改与几何缓存串用，加固工程导入校验。\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -1050,6 +1050,8 @@ Schema.RESISTANCE_TYPES = [
 ];
 Schema.RESISTANCE_TYPE_MAP = {};
 Schema.RESISTANCE_TYPES.forEach(function (t) { Schema.RESISTANCE_TYPE_MAP[t.id] = t; });
+// 伤害工具“类型”的默认选项（物理 / 甲）。类型下拉没有空项，状态里出现空值或非法值时也回到这一项。
+Schema.DEFAULT_DAMAGE_TYPE = 'physical';
 Schema.defaultResistances = function () {
   const out = {};
   Schema.RESISTANCE_TYPES.forEach(function (t) { out[t.id] = 0; });
@@ -1343,6 +1345,7 @@ Schema.FACTION_BUILTINS = [
   { id: 'fac_third', name: '第三方', shape: 'cut', borderColor: '#f1c40f' }
 ];
 Schema.DEFAULT_FACTION_ID = 'fac_none';   // 新棋子和旧工程缺字段时使用的默认阵营
+Schema.ENEMY_FACTION_ID = 'fac_enemy';    // 伤害工具“目标阵营”的默认选择：内置阵营，固定 id、不能删除
 Schema.FACTION_NAME_MAX = 20;             // 阵营名称最多字数
 Schema.NEW_FACTION_APPEARANCE = { shape: 'square', borderColor: '#7f8c8d' };
 Schema.isFactionShape = function (shape) {
@@ -5473,14 +5476,12 @@ Tools.register({
 });
 
 // 命中判定：仅填写 / 选择临时工具参数，左键点击地图时标记范围内的棋子。
-// 重选工具时命中值恢复为空、范围恢复为 1、发起者恢复为“不指定”；不写工程、历史和剪贴板。
+// 参数只存在 App.state.ui：切换工具后原样保留，只有刷新页面才回到默认（命中值空、范围 1、发起者“不指定”、目标阵营“敌人”）；
+// 不写工程、历史和剪贴板。
 Tools.register({
   id: 'hit', label: '命中', cursor: 'crosshair',
-  hint: '填写 d20＋加值后的命中值并选择方形范围；左键点击地图只重新判定范围内的棋子，不修改数值。',
+  hint: '填写 d20＋加值后的命中值并选择方形范围；左键点击地图只重新判定范围内的棋子，不修改数值。目标阵营默认“敌人”。',
   enter: function () {
-    const ui = App.state.ui;
-    ui.hitValue = null; ui.hitRange = 1; ui.hitInitiator = '';
-    ui.hitFaction = ''; ui.hitFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };
   },
   move: function (p) {
@@ -5512,22 +5513,16 @@ Tools.register({
 });
 
 // 伤害判定：输入减免前的伤害值，选择一种或两种不同的伤害类型与方形范围。
-// 与命中判定一样，浮动预览和判定参数只存在界面状态。点击时：没有首条的棋子按当前有效抗性算出净值写进 damageMark（冻结），
+// 与命中判定一样，浮动预览和判定参数只存在界面状态，切换工具后保留、刷新页面才回到默认
+// （伤害值空、类型“物理”、目标阵营“敌人”、倍率 ×1 / 向下、不忽视抗性、发起者“不指定”）。
+// 点击时：没有首条的棋子按当前有效抗性算出净值写进 damageMark（冻结），
 // 已有首条的棋子把原始值、类型、本次忽视抗性以及倍率快照追加进 damageQueue（结算时才算抗性）。
-// 攻击倍率在抗性前、防御倍率在抗性后，两侧可以同时生效；自定义与取整方式都只存在本次工具会话。
+// 攻击倍率在抗性前、防御倍率在抗性后，两侧可以同时生效；自定义与取整方式都只存在本次页面会话。
 // 有效抗性包含本体与余额为正的护盾 / 装甲附带抗性；这里只写标记或入队，护盾、装甲和生命值等到“处理伤害”才变化。
 Tools.register({
   id: 'damage', label: '伤害', cursor: 'crosshair',
-  hint: '填值选类型点地图；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
+  hint: '填值选类型点地图，目标阵营默认“敌人”；已有首条则入队；处理时先扣首条，再按当时抗性逐条结算。',
   enter: function () {
-    const ui = App.state.ui;
-    ui.damageValue = null; ui.damageType = ''; ui.damageType2 = ''; ui.damageRange = 1;
-    ui.damageAttackPreset = '1'; ui.damageAttackMultiplier = 1;
-    ui.damageDefensePreset = '1'; ui.damageDefenseMultiplier = 1;
-    ui.damageRounding = 'floor';
-    ui.damageInitiator = '';
-    ui.damageIgnore = false; ui.damageIgnoreValue = null;
-    ui.damageFaction = ''; ui.damageFactionInvert = false;   // 阵营目标过滤器：重进工具时回到“不过滤”
     Tools.state = { cursor: null };
   },
   move: function (p) {
@@ -7482,16 +7477,16 @@ App.state = {
     linePreset: 'none', lineSnap: 'vertex',   // 线条工具的预设（两端箭头）与新线条的吸附设置；只是界面状态
     snapMemo: {},   // 形状转成任意旋转前的吸附值：转回整直角时恢复；只在本次页面会话内有效，不写入工程
     marqueeFilter: { token: true, area: true, terrain: false }, distanceMap: 'off',
-    hitValue: null, hitRange: 1,   // 命中工具的临时参数：重选工具或刷新后恢复为空 / 1
-    hitInitiator: '',   // 命中工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次工具会话有效
-    hitFaction: '', hitFactionInvert: false,   // 命中工具的阵营目标过滤器：空字符串表示不过滤
-    damageValue: null, damageType: '', damageType2: '', damageRange: 1,   // 伤害判定的临时参数：重选工具或刷新后复位
-    damageAttackPreset: '1', damageAttackMultiplier: 1,   // 攻击倍率：抗性前；自定义时 preset 为 custom，数值只存在本次工具会话
+    hitValue: null, hitRange: 1,   // 命中工具的临时参数：切换工具保留，刷新后恢复为空 / 1
+    hitInitiator: '',   // 命中工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次页面会话有效
+    hitFaction: Schema.ENEMY_FACTION_ID, hitFactionInvert: false,   // 命中工具的阵营目标过滤器：默认只打“敌人”；空字符串表示不过滤
+    damageValue: null, damageType: Schema.DEFAULT_DAMAGE_TYPE, damageType2: '', damageRange: 1,   // 伤害判定的临时参数：切换工具保留，刷新后复位；类型默认“物理”
+    damageAttackPreset: '1', damageAttackMultiplier: 1,   // 攻击倍率：抗性前；自定义时 preset 为 custom，数值只存在本次页面会话
     damageDefensePreset: '1', damageDefenseMultiplier: 1, // 防御倍率：抗性后、护盾 / 装甲前
     damageRounding: 'floor',   // 两侧倍率共用的小数取整方式：floor 向下 / ceil 向上
-    damageInitiator: '',   // 伤害工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次工具会话有效
-    damageIgnore: false, damageIgnoreValue: null,   // “忽视抗性”勾选与数值：同样只是本次工具会话的临时参数
-    damageFaction: '', damageFactionInvert: false   // 伤害工具的阵营目标过滤器：空字符串表示不过滤
+    damageInitiator: '',   // 伤害工具的发起者：当前场景棋子 id；空字符串表示“不指定”，仅本次页面会话有效
+    damageIgnore: false, damageIgnoreValue: null,   // “忽视抗性”勾选与数值：同样只是本次页面会话的临时参数
+    damageFaction: Schema.ENEMY_FACTION_ID, damageFactionInvert: false   // 伤害工具的阵营目标过滤器：默认只打“敌人”；空字符串表示不过滤
   }
 };
 App.pings = [];
@@ -8542,7 +8537,7 @@ function toolOptionsSignature(id) {
   const tokenSig = scene ? scene.tokens.map(function (t) { return t.id + '\u0001' + (t.base.name || ''); }).join('\u0002') : '';
   return factionSignature() + '\u0003' + (scene ? scene.id : '') + '\u0003' + tokenSig;
 }
-// 发起者只是本次工具会话的标识：选项是当前场景的全部棋子（含隐藏、死亡与地图范围外），
+// 发起者只是本次页面会话的标识：选项是当前场景的全部棋子（含隐藏、死亡与地图范围外），
 // 不按阵营 / 过滤条件筛除；第一项“不指定”为空字符串。失效的选择在重画时清回“不指定”。
 function initiatorGroup(prefix) {
   const ui = App.state.ui, key = prefix + 'Initiator';
@@ -8562,7 +8557,8 @@ function initiatorGroup(prefix) {
     title:'仅作本次工具会话的发起者标识；不参与判定，不写入标记、历史或工程'}, h('span', null, '发起者'), select);
 }
 // 阵营目标过滤器：“目标阵营”下拉框 + “反转”复选框。选项来自工程级阵营表，第一项“全部阵营”表示不过滤；
-// 不勾选反转时只对所选阵营生效，勾选后避开所选阵营。只是工具临时参数，不写工程、历史和剪贴板。
+// 不勾选反转时只对所选阵营生效，勾选后避开所选阵营。命中与伤害都默认“敌人”（App.state.ui 的初始值）。
+// 只是工具临时参数：切换工具保留，刷新页面才回到默认；不写工程、历史和剪贴板。
 function factionFilterGroup(prefix) {
   const ui = App.state.ui;
   const list = Schema.factionList(App.project());
@@ -8707,11 +8703,13 @@ UI.renderToolOptions = function (force) {
     const damageValue = h('input', {type:'number', id:'damage-value', class:'damage-value', min:'0', step:'1', value: ui.damageValue === null ? '' : ui.damageValue,
       placeholder:'减免前的伤害值', 'aria-label':'伤害值', autocomplete:'off',
       oninput: function (ev) { ui.damageValue = U.parseNum(ev.target.value); }});
-    const typeOptions = [{ id: '', label: '请选择' }].concat(Schema.RESISTANCE_TYPES.map(function (t) { return { id: t.id, label: t.label + '（' + t.short + '）' }; }));
-    const typeOptions2 = [{ id: '', label: '无（单属性）' }].concat(Schema.RESISTANCE_TYPES.map(function (t) { return { id: t.id, label: t.label + '（' + t.short + '）' }; }));
+    // 类型下拉没有“请选择”：默认“物理（甲）”，状态里出现空值 / 非法值时也回到它；只有第二类型可以为空。
+    const typeOptions = Schema.RESISTANCE_TYPES.map(function (t) { return { id: t.id, label: t.label + '（' + t.short + '）' }; });
+    const typeOptions2 = [{ id: '', label: '无（单属性）' }].concat(typeOptions);
+    if (!Schema.RESISTANCE_TYPE_MAP[ui.damageType]) ui.damageType = Schema.DEFAULT_DAMAGE_TYPE;
     const damageType = selectInput(ui.damageType, typeOptions, function (v) {
       ui.damageType = v;
-      if (!v || ui.damageType2 === v) ui.damageType2 = '';
+      if (ui.damageType2 === v) ui.damageType2 = '';
       UI.renderToolOptions(true);
     });
     damageType.id = 'damage-type'; damageType.setAttribute('aria-label', '伤害类型');
@@ -8903,7 +8901,7 @@ UI.initTip = function () {
 };
 
 // 单选棋子右键的“发起命中 / 发起伤害”：只切换工具并填写发起者，不掷骰、不判定、不写历史。
-// 从其他工具进入时沿用正常的 enter 复位；已经在该工具里时只更换发起者，保留已填的其他参数。
+// 工具参数在切换工具后本来就保留，这里只更换发起者。
 UI.startFromToken = function (toolId, tokenId) {
   if (toolId !== 'hit' && toolId !== 'damage') return false;
   if (!App.findToken(tokenId)) return false;
@@ -8971,7 +8969,7 @@ UI.judgeDamage = function (square) {
   if (!r.ok) {
     if (r.reason === 'invalid-damage') UI.toast('请先填写非负整数伤害值（抗性应用前的数值）', 'warn');
     else if (r.reason === 'duplicate-type') UI.toast('两种伤害类型不能相同', 'warn');
-    else if (r.reason === 'invalid-type') UI.toast('请先选择一种伤害类型；双属性需选择第二种不同的类型', 'warn');
+    else if (r.reason === 'invalid-type') UI.toast('伤害类型无效，请重新选择类型；双属性需选择第二种不同的类型', 'warn');
     else if (r.reason === 'invalid-ignore') UI.toast('忽视抗性值必须填写非负整数（0 或留空表示不忽视）', 'warn');
     else if (r.reason === 'invalid-attack') UI.toast('攻击倍率必须填写大于 0、最多两位小数的数值', 'warn');
     else if (r.reason === 'invalid-defense') UI.toast('防御倍率必须填写大于 0、最多两位小数的数值', 'warn');

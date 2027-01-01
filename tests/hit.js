@@ -63,6 +63,9 @@ let browser = null;
     if ((await ev(() => __tmw.Tools.currentId)) !== 'hit') await tool('hit');
     await hitValueInput().fill(String(value));
     await hitRangeInput().selectOption(String(range));
+    // 1.5.1 起目标阵营默认“敌人”：判定用例一律显式回到“全部阵营”、不反转。
+    await page.locator('#hit-faction').selectOption('');
+    await page.locator('#hit-faction-invert').setChecked(false);
     await frames();
   };
   const addTokens = defs => ev(defs => {
@@ -126,9 +129,9 @@ let browser = null;
     '命中范围为 1～5 格的选项，默认 1 格');
   check(hitDefault.buttons.includes('清除命中标记') && hitDefault.buttons.includes('退出命中工具') && hitDefault.optionsTop >= hitDefault.topbarBottom - 1,
     '第二行提供清除标记与退出工具，工具选项条位于顶栏下方');
-  check(hitDefault.filter && hitDefault.filter.label === '目标阵营' && hitDefault.filter.value === '' && hitDefault.filter.checked === false
+  check(hitDefault.filter && hitDefault.filter.label === '目标阵营' && hitDefault.filter.value === 'fac_enemy' && hitDefault.filter.checked === false
     && hitDefault.filter.options.join('|') === ':全部阵营|fac_none:无|fac_ally:盟友|fac_enemy:敌人|fac_third:第三方',
-    '命中工具条的“目标阵营”下拉框默认“全部阵营”（不过滤）并列出四个内置阵营，“反转”复选框默认不勾选');
+    '命中工具条的“目标阵营”下拉框默认“敌人”（仍可选“全部阵营”不过滤）并列出四个内置阵营，“反转”复选框默认不勾选');
   const tableLayout = await ev(() => {
     const A = __tmw, body = document.getElementById('bottom-body'), table = body.querySelector('table.data');
     const heads = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent);
@@ -416,12 +419,12 @@ let browser = null;
   check((await ev(() => ({ value: __tmw.state.ui.hitValue, range: __tmw.state.ui.hitRange }))).value === 18, '输入命中值 18、选择范围 5 后，工具状态即时记录');
   await tool('pan');
   await tool('hit');
-  const resetByReselect = await ev(() => ({ value: __tmw.state.ui.hitValue, range: __tmw.state.ui.hitRange, input: document.getElementById('hit-value').value, rangeInput: document.getElementById('hit-range').value, cursor: __tmw.Tools.state.cursor,
+  const keptByReselect = await ev(() => ({ value: __tmw.state.ui.hitValue, range: __tmw.state.ui.hitRange, input: document.getElementById('hit-value').value, rangeInput: document.getElementById('hit-range').value, cursor: __tmw.Tools.state.cursor,
     facUi: [__tmw.state.ui.hitFaction, __tmw.state.ui.hitFactionInvert], facDom: [document.getElementById('hit-faction').value, document.getElementById('hit-faction-invert').checked] }));
-  check(resetByReselect.value === null && resetByReselect.range === 1 && resetByReselect.input === '' && resetByReselect.rangeInput === '1' && resetByReselect.cursor === null,
-    '离开后重新选中“命中”，命中值恢复为空、范围恢复为 1，旧悬浮位置清除');
-  check(JSON.stringify(resetByReselect.facUi) === JSON.stringify(['', false]) && JSON.stringify(resetByReselect.facDom) === JSON.stringify(['', false]),
-    '重新选中“命中”时，阵营过滤器也恢复为“全部阵营”、不反转');
+  check(keptByReselect.value === 18 && keptByReselect.range === 5 && keptByReselect.input === '18' && keptByReselect.rangeInput === '5' && keptByReselect.cursor === null,
+    '切换到其他工具再重新选中“命中”：命中值 18、范围 5 原样保留，只有旧悬浮位置清除');
+  check(JSON.stringify(keptByReselect.facUi) === JSON.stringify(['fac_ally', true]) && JSON.stringify(keptByReselect.facDom) === JSON.stringify(['fac_ally', true]),
+    '重新选中“命中”时，阵营过滤器仍是“盟友”＋“反转”，没有被重置');
   await hitValueInput().fill('18');
   await hitRangeInput().selectOption('3');
   await page.locator('#hit-faction').selectOption('fac_enemy');
@@ -436,8 +439,8 @@ let browser = null;
     facUi: [__tmw.state.ui.hitFaction, __tmw.state.ui.hitFactionInvert], facDom: [document.getElementById('hit-faction').value, document.getElementById('hit-faction-invert').checked] }));
   check(resetByReload.value === null && resetByReload.range === 1 && resetByReload.input === '' && resetByReload.rangeInput === '1',
     '刷新后命中值同样为空、范围回到默认 1；这两个参数不随工程保存');
-  check(JSON.stringify(resetByReload.facUi) === JSON.stringify(['', false]) && JSON.stringify(resetByReload.facDom) === JSON.stringify(['', false]),
-    '刷新后阵营过滤器同样复位为“全部阵营”、不反转，不随工程保存');
+  check(JSON.stringify(resetByReload.facUi) === JSON.stringify(['fac_enemy', false]) && JSON.stringify(resetByReload.facDom) === JSON.stringify(['fac_enemy', false]),
+    '刷新后阵营过滤器回到默认“敌人”、不反转，不随工程保存');
 
   // ---------------------------------------------------------------
   step('判定、只覆盖范围内标记、数值不变与手动清除');
@@ -504,11 +507,15 @@ let browser = null;
   await clearToasts();
   await clickMap(g0.offsetX + 1.5 * g0.size, g0.offsetY + 1.5 * g0.size);
   check(JSON.stringify(await marks()) === JSON.stringify(beforeParamChange) && (await toastText()).includes('请先填写整数命中值'), '小数命中值不参与判定，避免误覆盖已有结果');
+  await hitValueInput().fill('12');
+  await hitRangeInput().selectOption('2');
+  await frames();
   await tool('select');
   check(JSON.stringify(await marks()) === JSON.stringify(beforeParamChange), '退出命中工具后 HIT! / MISS 继续保留');
   await tool('hit');
   const clearBtn = page.locator('#btn-clear-hit-marks');
-  check(await clearBtn.count() === 1 && await hitValueInput().inputValue() === '', '重新进入命中工具时标记仍在，输入参数按约定复位');
+  check(await clearBtn.count() === 1 && await hitValueInput().inputValue() === '12' && await hitRangeInput().inputValue() === '2',
+    '重新进入命中工具时标记仍在，输入的命中值 12 与范围 2 也原样保留');
   const histBeforeClear = await historyInfo();
   await clearToasts();
   await clearBtn.click();
@@ -692,7 +699,8 @@ let browser = null;
   });
   check(JSON.stringify(round) === JSON.stringify(Object.values(beforeReloadMarks)), '工程序列化往返（导出 / 导入使用的同一条路径）同样保留标记字段');
   await tool('hit');
-  check(await hitValueInput().inputValue() === '' && await hitRangeInput().inputValue() === '1', '刷新后命中工具本身恢复默认：命中值为空、范围为 1，而棋子上的标记仍在');
+  check(await hitValueInput().inputValue() === '' && await hitRangeInput().inputValue() === '1' && await page.locator('#hit-faction').inputValue() === 'fac_enemy',
+    '刷新后命中工具本身恢复默认：命中值为空、范围为 1、目标阵营“敌人”，而棋子上的标记仍在');
 
   check(errors.length === 0, '全程无控制台错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   console.log('\n全部通过：' + passed + ' 项断言');

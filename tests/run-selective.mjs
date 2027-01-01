@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 条件验收执行器：按 git 改动（或显式 --files）选择要跑的套件。
 //
-//   node tests/run-selective.mjs --all                 全量 1653 项（十二个默认套件）
+//   node tests/run-selective.mjs --all                 全量 1656 项（十二个默认套件）
 //   node tests/run-selective.mjs --changed             按工作区相对 HEAD 的改动选择套件
 //   node tests/run-selective.mjs --changed --base HEAD~1   按相对某个提交的改动选择
 //   node tests/run-selective.mjs --changed --render    同时生成可选视觉快照（tests/tmp/visual/）
@@ -29,12 +29,12 @@ const SUITES = {
   hit: { file: 'tests/hit.js', label: '命中判定 / HIT! · MISS / 回避 / 角色卡最终数值 / 阵营过滤器（101 项）' },
   damage: { file: 'tests/damage.js', label: '伤害判定 / -N · ZERO / 九项抗性与全抗读取 / 忽视抗性 / 右侧三列抗性 / 阵营过滤器 / 伤害队列与处理明细 / 双阶段倍率 / 数据表紧凑列宽（213 项）' },
   pools: { file: 'tests/pools.js', label: '护盾 / 装甲余额、附带抗性、聚合减伤、首条冻结与队列逐条结算（121 项）' },
-  faction: { file: 'tests/faction.js', label: '阵营 / 阵营设置 / 命中 · 伤害目标过滤器（72 项）' },
+  faction: { file: 'tests/faction.js', label: '阵营 / 阵营设置 / 命中 · 伤害目标过滤器（75 项）' },
   initiator: { file: 'tests/initiator.js', label: '命中 / 伤害发起者、右键发起与命中两行工具条（40 项）' },
   'card-docx': { file: 'tests/card-docx.js', label: '角色卡 DOCX 读取 / 旧版 DOC 另存提示 / 错误分支（22 项）' },
   turns: { file: 'tests/turns.js', label: '回合 / 轮次追踪 / 突袭轮 / 本轮行动标记（55 项）' },
   'shape-enhance': { file: 'tests/shape-enhance.js', label: '形状任意旋转 / 纯线条 / 形状文字（137 项）' },
-  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1653 项）' },
+  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1656 项）' },
 };
 const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit', 'damage', 'pools', 'faction', 'initiator', 'card-docx', 'turns', 'shape-enhance'];
 const ALL = ORDER.slice();
@@ -49,7 +49,7 @@ const RULES = [
   { re: /^src\/js\/07-textures\.js$/, suites: ['acceptance'], why: '地形纹理（acceptance 纹理段）' },
   { re: /^src\/js\/03-shapes\.js$/, suites: ['acceptance', 'selection', 'shape-enhance'], why: '形状（acceptance 形状段 + selection 锁定 / 框选 + shape-enhance 旋转 / 文字 / 线条几何）' },
   { re: /^src\/js\/02-grid\.js$/, suites: ['acceptance', 'selection', 'distance', 'shape-enhance'], why: '网格 / 测距（acceptance 网格段 + selection 吸附 + distance 测距 + shape-enhance 吸附对齐）' },
-  { re: /^src\/js\/09-tools\.js$/, suites: ['acceptance', 'selection', 'distance', 'hit', 'damage', 'pools', 'faction', 'initiator', 'shape-enhance'], why: '工具系统（acceptance 工具段 + selection 框选 / 整组移动 + distance 拖动测距 + hit 命中范围 + damage / pools 伤害范围与提示 + faction 过滤器复位 + initiator 发起者复位 + shape-enhance 把手 / 线条工具）' },
+  { re: /^src\/js\/09-tools\.js$/, suites: ['acceptance', 'selection', 'distance', 'hit', 'damage', 'pools', 'faction', 'initiator', 'shape-enhance'], why: '工具系统（acceptance 工具段 + selection 框选 / 整组移动 + distance 拖动测距 + hit 命中范围 + damage / pools 伤害范围与提示 + faction 过滤器默认值 + initiator 发起者保留 / 复位 + shape-enhance 把手 / 线条工具）' },
   { re: /^src\/js\/10-clipboard\.js$/, suites: ['acceptance', 'selection', 'shape-enhance'], why: '整组命令与剪贴板（selection 主体 + acceptance 副本 / 删除段 + shape-enhance 线条放行）' },
   { re: /^src\/js\/12-keys\.js$/, suites: ['acceptance', 'selection', 'shape-enhance'], why: '快捷键（acceptance 快捷键段 + selection 登记 / 弹窗 + shape-enhance 拖动中不撤销）' },
   { re: /^src\/styles\.css$/, suites: ['acceptance', 'selection', 'token-text', 'hit', 'damage', 'pools', 'faction', 'initiator', 'turns', 'shape-enhance'], why: '样式 / 布局（属性栏布局、渲染采样与命中 / 伤害选项条、抗性表格、护盾 / 装甲编辑区、阵营设置弹窗、发起者下拉框、回合控制条与行标记、线条 / 文字面板）' },
@@ -88,7 +88,7 @@ function usage() {
   return [
     '用法：node tests/run-selective.mjs <--all | --changed> [选项]',
     '',
-    '  --all                 运行十二个默认套件（1653 项）',
+    '  --all                 运行十二个默认套件（1656 项）',
     '  --changed             按 git 改动选择套件；默认比较工作区与 HEAD（含未跟踪文件）',
     '  --base <ref>          与 --changed 搭配，比较工作区相对 <ref> 的改动',
     '  --files <a,b,...>     不查 git，直接按给定改动文件列表选择（隐含 --changed）',

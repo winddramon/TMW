@@ -52,6 +52,8 @@ Schema.RESISTANCE_TYPES = [
 ];
 Schema.RESISTANCE_TYPE_MAP = {};
 Schema.RESISTANCE_TYPES.forEach(function (t) { Schema.RESISTANCE_TYPE_MAP[t.id] = t; });
+// 伤害工具“类型”的默认选项（物理 / 甲）。类型下拉没有空项，状态里出现空值或非法值时也回到这一项。
+Schema.DEFAULT_DAMAGE_TYPE = 'physical';
 Schema.defaultResistances = function () {
   const out = {};
   Schema.RESISTANCE_TYPES.forEach(function (t) { out[t.id] = 0; });
@@ -345,6 +347,7 @@ Schema.FACTION_BUILTINS = [
   { id: 'fac_third', name: '第三方', shape: 'cut', borderColor: '#f1c40f' }
 ];
 Schema.DEFAULT_FACTION_ID = 'fac_none';   // 新棋子和旧工程缺字段时使用的默认阵营
+Schema.ENEMY_FACTION_ID = 'fac_enemy';    // 伤害工具“目标阵营”的默认选择：内置阵营，固定 id、不能删除
 Schema.FACTION_NAME_MAX = 20;             // 阵营名称最多字数
 Schema.NEW_FACTION_APPEARANCE = { shape: 'square', borderColor: '#7f8c8d' };
 Schema.isFactionShape = function (shape) {

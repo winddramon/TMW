@@ -233,7 +233,7 @@ function toolOptionsSignature(id) {
   const tokenSig = scene ? scene.tokens.map(function (t) { return t.id + '\u0001' + (t.base.name || ''); }).join('\u0002') : '';
   return factionSignature() + '\u0003' + (scene ? scene.id : '') + '\u0003' + tokenSig;
 }
-// 发起者只是本次工具会话的标识：选项是当前场景的全部棋子（含隐藏、死亡与地图范围外），
+// 发起者只是本次页面会话的标识：选项是当前场景的全部棋子（含隐藏、死亡与地图范围外），
 // 不按阵营 / 过滤条件筛除；第一项“不指定”为空字符串。失效的选择在重画时清回“不指定”。
 function initiatorGroup(prefix) {
   const ui = App.state.ui, key = prefix + 'Initiator';
@@ -253,7 +253,8 @@ function initiatorGroup(prefix) {
     title:'仅作本次工具会话的发起者标识；不参与判定，不写入标记、历史或工程'}, h('span', null, '发起者'), select);
 }
 // 阵营目标过滤器：“目标阵营”下拉框 + “反转”复选框。选项来自工程级阵营表，第一项“全部阵营”表示不过滤；
-// 不勾选反转时只对所选阵营生效，勾选后避开所选阵营。只是工具临时参数，不写工程、历史和剪贴板。
+// 不勾选反转时只对所选阵营生效，勾选后避开所选阵营。命中与伤害都默认“敌人”（App.state.ui 的初始值）。
+// 只是工具临时参数：切换工具保留，刷新页面才回到默认；不写工程、历史和剪贴板。
 function factionFilterGroup(prefix) {
   const ui = App.state.ui;
   const list = Schema.factionList(App.project());
@@ -398,11 +399,13 @@ UI.renderToolOptions = function (force) {
     const damageValue = h('input', {type:'number', id:'damage-value', class:'damage-value', min:'0', step:'1', value: ui.damageValue === null ? '' : ui.damageValue,
       placeholder:'减免前的伤害值', 'aria-label':'伤害值', autocomplete:'off',
       oninput: function (ev) { ui.damageValue = U.parseNum(ev.target.value); }});
-    const typeOptions = [{ id: '', label: '请选择' }].concat(Schema.RESISTANCE_TYPES.map(function (t) { return { id: t.id, label: t.label + '（' + t.short + '）' }; }));
-    const typeOptions2 = [{ id: '', label: '无（单属性）' }].concat(Schema.RESISTANCE_TYPES.map(function (t) { return { id: t.id, label: t.label + '（' + t.short + '）' }; }));
+    // 类型下拉没有“请选择”：默认“物理（甲）”，状态里出现空值 / 非法值时也回到它；只有第二类型可以为空。
+    const typeOptions = Schema.RESISTANCE_TYPES.map(function (t) { return { id: t.id, label: t.label + '（' + t.short + '）' }; });
+    const typeOptions2 = [{ id: '', label: '无（单属性）' }].concat(typeOptions);
+    if (!Schema.RESISTANCE_TYPE_MAP[ui.damageType]) ui.damageType = Schema.DEFAULT_DAMAGE_TYPE;
     const damageType = selectInput(ui.damageType, typeOptions, function (v) {
       ui.damageType = v;
-      if (!v || ui.damageType2 === v) ui.damageType2 = '';
+      if (ui.damageType2 === v) ui.damageType2 = '';
       UI.renderToolOptions(true);
     });
     damageType.id = 'damage-type'; damageType.setAttribute('aria-label', '伤害类型');
@@ -594,7 +597,7 @@ UI.initTip = function () {
 };
 
 // 单选棋子右键的“发起命中 / 发起伤害”：只切换工具并填写发起者，不掷骰、不判定、不写历史。
-// 从其他工具进入时沿用正常的 enter 复位；已经在该工具里时只更换发起者，保留已填的其他参数。
+// 工具参数在切换工具后本来就保留，这里只更换发起者。
 UI.startFromToken = function (toolId, tokenId) {
   if (toolId !== 'hit' && toolId !== 'damage') return false;
   if (!App.findToken(tokenId)) return false;
@@ -662,7 +665,7 @@ UI.judgeDamage = function (square) {
   if (!r.ok) {
     if (r.reason === 'invalid-damage') UI.toast('请先填写非负整数伤害值（抗性应用前的数值）', 'warn');
     else if (r.reason === 'duplicate-type') UI.toast('两种伤害类型不能相同', 'warn');
-    else if (r.reason === 'invalid-type') UI.toast('请先选择一种伤害类型；双属性需选择第二种不同的类型', 'warn');
+    else if (r.reason === 'invalid-type') UI.toast('伤害类型无效，请重新选择类型；双属性需选择第二种不同的类型', 'warn');
     else if (r.reason === 'invalid-ignore') UI.toast('忽视抗性值必须填写非负整数（0 或留空表示不忽视）', 'warn');
     else if (r.reason === 'invalid-attack') UI.toast('攻击倍率必须填写大于 0、最多两位小数的数值', 'warn');
     else if (r.reason === 'invalid-defense') UI.toast('防御倍率必须填写大于 0、最多两位小数的数值', 'warn');
