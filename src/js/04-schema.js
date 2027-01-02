@@ -1487,6 +1487,31 @@ Schema.serialize = function (p) {
   });
   return out;
 };
+// 保存到 IndexedDB 的工程元数据：浅拷贝工程，素材去掉 dataUrl，迷雾位图转成 base64 字符串。
+// 不克隆素材大字符串（IndexedDB 写入时会自行结构化克隆）；完整内联版本仍用 Schema.serialize（导出、localStorage 降级）。
+Schema.serializeMeta = function (p) {
+  const out = Object.assign({}, p);
+  const assets = {};
+  Object.keys(p.assets || {}).forEach(function (id) {
+    const a = p.assets[id];
+    if (!a || typeof a !== 'object') { assets[id] = a; return; }
+    const m = Object.assign({}, a);
+    delete m.dataUrl;
+    assets[id] = m;
+  });
+  out.assets = assets;
+  out.scenes = (p.scenes || []).map(function (s) {
+    if (!s || typeof s !== 'object') return s;
+    const c = Object.assign({}, s);
+    const f = s.fog;
+    if (f && typeof f === 'object') {
+      c.fog = Object.assign({}, f);
+      if (f.cells instanceof Uint8Array) c.fog.cells = U.u8ToB64(f.cells);
+    }
+    return c;
+  });
+  return out;
+};
 Schema.deserialize = function (o) {
   const p = U.clone(o);
   p.scenes.forEach(function (s) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 条件验收执行器：按 git 改动（或显式 --files）选择要跑的套件。
 //
-//   node tests/run-selective.mjs --all                 全量 1740 项（十三个默认套件）
+//   node tests/run-selective.mjs --all                 全量 1855 项（十五个默认套件）
 //   node tests/run-selective.mjs --changed             按工作区相对 HEAD 的改动选择套件
 //   node tests/run-selective.mjs --changed --base HEAD~1   按相对某个提交的改动选择
 //   node tests/run-selective.mjs --changed --render    同时生成可选视觉快照（tests/tmp/visual/）
@@ -35,9 +35,11 @@ const SUITES = {
   'card-vehicle': { file: 'tests/card-vehicle.js', label: '载具卡与怪物卡池数值：版本 / 解析 / 绑定 / 重设 / 共享编辑 / 撤销 / 持久化 / 界面提示（30 项）' },
   turns: { file: 'tests/turns.js', label: '回合 / 轮次追踪 / 突袭轮 / 本轮行动标记 / 行内进回合（71 项）' },
   'shape-enhance': { file: 'tests/shape-enhance.js', label: '形状任意旋转 / 纯线条 / 形状文字 / 形状背景图（161 项）' },
-  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1696 项）' },
+  storage: { file: 'tests/storage.js', label: '素材分表 / 增量保存 / 旧存档迁移 / 多标签页 / 失败回滚（64 项）' },
+  'storage-cache': { file: 'tests/storage-cache.js', label: '素材缩略图 / 渲染图片缓存淘汰（51 项）' },
+  visual: { file: 'tests/visual/render-scenarios.mjs', label: '可选视觉快照（不计入 1855 项）' },
 };
-const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit', 'damage', 'pools', 'faction', 'initiator', 'card-docx', 'card-vehicle', 'turns', 'shape-enhance'];
+const ORDER = ['acceptance', 'selection', 'distance', 'token-text', 'hit', 'damage', 'pools', 'faction', 'initiator', 'card-docx', 'card-vehicle', 'turns', 'shape-enhance', 'storage', 'storage-cache'];
 const ALL = ORDER.slice();
 
 // 规则按顺序匹配，第一个命中的生效。suites 为空数组表示已知的非测试改动（文档 / 仓库配置）。
@@ -62,6 +64,7 @@ const RULES = [
   // 跨模块共享核心 / 构建 / 依赖 / 产物：无法排除对其他套件的影响，一律全量。
   { re: /^(build\.mjs|src\/index\.html|package\.json|package-lock\.json)$/, suites: ALL, why: '构建 / 依赖配置（跨套件，全量）' },
   { re: /^src\/js\/(01-util|04-schema|05-history|06-store|08-render|10-actions|11-app)\.js$/, suites: ALL, why: '共享核心（跨套件，全量）' },
+  { re: /^src\/js\/11-thumbs\.js$/, suites: ['acceptance', 'storage-cache'], why: '缩略图服务（acceptance 素材库 + storage-cache）' },
   { re: /^dist\//, suites: ALL, why: '构建产物（全量）' },
 
   // 测试自身：改哪个套件就跑哪个；视觉素材改动跑视觉快照。
@@ -78,19 +81,21 @@ const RULES = [
   { re: /^tests\/card-vehicle\.js$/, suites: ['card-vehicle'], why: '测试脚本自身' },
   { re: /^tests\/turns\.js$/, suites: ['turns'], why: '测试脚本自身' },
   { re: /^tests\/shape-enhance\.js$/, suites: ['shape-enhance'], why: '测试脚本自身' },
-  { re: /^tests\/assets\//, suites: ['acceptance', 'card-vehicle'], why: '测试夹具（acceptance 与 card-vehicle 使用）' },
+  { re: /^tests\/storage\.js$/, suites: ['storage'], why: '测试脚本自身' },
+  { re: /^tests\/storage-cache\.js$/, suites: ['storage-cache'], why: '测试脚本自身' },
+  { re: /^tests\/assets\//, suites: ['acceptance', 'card-vehicle', 'storage', 'storage-cache'], why: '测试夹具（acceptance、card-vehicle、storage、storage-cache 使用）' },
   { re: /^tests\/visual\//, suites: ['visual'], why: '视觉快照工具 / 夹具自身' },
   { re: /^tests\/shots\//, suites: [], why: '旧截图产物（已移出跟踪）' },
   { re: /^tests\/run-selective\.mjs$/, suites: ALL, why: '条件执行器自身（全量复核）' },
 ];
 
-const EST_MS = { acceptance: 61000, selection: 17000, distance: 9000, 'token-text': 7000, hit: 25000, damage: 32000, pools: 45000, faction: 40000, initiator: 18000, 'card-docx': 18000, 'card-vehicle': 30000, turns: 30000, 'shape-enhance': 25000, visual: 0 };
+const EST_MS = { acceptance: 61000, selection: 17000, distance: 9000, 'token-text': 7000, hit: 25000, damage: 32000, pools: 45000, faction: 40000, initiator: 18000, 'card-docx': 18000, 'card-vehicle': 30000, turns: 30000, 'shape-enhance': 25000, storage: 90000, 'storage-cache': 90000, visual: 0 };
 
 function usage() {
   return [
     '用法：node tests/run-selective.mjs <--all | --changed> [选项]',
     '',
-    '  --all                 运行十三个默认套件（1740 项）',
+    '  --all                 运行十五个默认套件（1855 项）',
     '  --changed             按 git 改动选择套件；默认比较工作区与 HEAD（含未跟踪文件）',
     '  --base <ref>          与 --changed 搭配，比较工作区相对 <ref> 的改动',
     '  --files <a,b,...>     不查 git，直接按给定改动文件列表选择（隐含 --changed）',
@@ -219,7 +224,7 @@ function main() {
 
   if (args.mode === 'all') {
     selection = { fallback: null, hits: [], selected: new Set(ALL) };
-    selectionNote = '--all：运行全部十三个默认套件';
+    selectionNote = '--all：运行全部十五个默认套件';
   } else {
     if (args.files) {
       changedFiles = Array.from(new Set(args.files));

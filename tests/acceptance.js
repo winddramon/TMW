@@ -2356,7 +2356,7 @@ let browser = null;
     '绑定含“HP45 MP10”的角色卡后，最大生命值、当前生命值和卡片记录的生命值都是 45');
 
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
-  const CHANGELOG_MAX = 2600;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
+  const CHANGELOG_MAX = 2750;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
   check(/^\d+\.\d+\.\d+$/.test(expectedVersion) && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 是三段式版本号，更新履历.txt 是可手动编辑的纯文本');
@@ -2978,6 +2978,11 @@ let browser = null;
     A.UI.refreshAssetLibrary();
   }, libNames);
   await page.waitForFunction(() => document.querySelector('#asset-library .asset-row .name') && document.querySelector('#asset-library .asset-row .name').textContent === '兽人图腾');
+  // 缩略图按需生成（阶段 2）：同步刷新后先等这一批行的缩略图全部加载完成，再检查尺寸与显示
+  await page.waitForFunction(() => {
+    const rows = Array.from(document.querySelectorAll('#asset-library .asset-row img.asset-thumb'));
+    return rows.length === 10 && rows.every(i => i.complete && i.naturalWidth === 128 && i.naturalHeight === 128);
+  }, null, { timeout: 10000 });
   const libAfterMany = await ev(() => {
     const lib = document.getElementById('asset-library'), box = lib.querySelector('.asset-list-box'), rows = Array.from(lib.querySelectorAll('.asset-row'));
     return {

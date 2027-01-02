@@ -151,15 +151,46 @@ Render.centerOn = function (mx, my) {
 Render.image = function (asset) {
   let e = this.images.get(asset.id);
   if (!e) {
-    e = { img: new Image(), ready: false, error: false, small: null };
-    e.img.onload = function () { e.ready = true; Render.requestDraw(); };
-    e.img.onerror = function () { e.error = true; Render.requestDraw(); };
+    e = { img: new Image(), ready: false, error: false, small: null, waiters: [] };
+    // 迟到回调防护：条目已被淘汰或被替换时只忽略，不重新设置状态
+    e.img.onload = function () { if (Render.images.get(asset.id) !== e) return; e.ready = true; Render.requestDraw(); };
+    e.img.onerror = function () { if (Render.images.get(asset.id) !== e) return; e.error = true; Render.requestDraw(); };
     e.img.src = asset.dataUrl;
     this.images.set(asset.id, e);
   }
   return e;
 };
-Render.clearImages = function () { this.images.clear(); };
+// 淘汰一个条目：置空回调、释放预缩放副本与解码结果，并让等待它解码的截图流程立刻继续
+Render._dropEntry = function (e) {
+  if (!e) return;
+  e.img.onload = null; e.img.onerror = null;
+  if (e.small) { e.small.width = 0; e.small.height = 0; e.small = null; }
+  e.img.removeAttribute('src');
+  const w = e.waiters || [];
+  e.waiters = [];
+  w.forEach(function (fn) { try { fn(); } catch (err) { /* 忽略 */ } });
+};
+Render.clearImages = function () {
+  this.images.forEach(function (e) { Render._dropEntry(e); });
+  this.images.clear();
+};
+// 当前场景引用的素材 ID：地图、全部棋子、全部有背景图形状；不看棋子显隐和图层开关
+Render.sceneAssetIds = function (scene) {
+  const ids = new Set(), p = App.project();
+  if (!p || !scene) return ids;
+  const add = function (id) { if (id && p.assets[id]) ids.add(id); };
+  if (scene.map) add(scene.map.assetId);
+  scene.tokens.forEach(function (t) { add(t.base.assetId); });
+  scene.shapes.forEach(function (s) { if (s.kind === 'area' && s.style && s.style.assetId) add(s.style.assetId); });
+  return ids;
+};
+// 按当前场景引用集合淘汰：不再被当前场景引用的条目（包括还在解码中的）从 Map 删除
+Render.pruneImageCache = function (scene) {
+  const keep = this.sceneAssetIds(scene || App.scene());
+  this.images.forEach(function (e, id) {
+    if (!keep.has(id)) { Render._dropEntry(e); Render.images.delete(id); }
+  });
+};
 Render.invalidateFog = function () { this.fogKey = ''; };
 
 Render.startAnim = function () {
@@ -275,8 +306,15 @@ Render.ensureImagesReady = function (scene) {
     if (e.ready || e.error) return Promise.resolve();
     return new Promise(function (resolve) {
       let done = false;
-      const finish = function () { if (done) return; done = true; clearTimeout(timer); resolve(); };
+      const finish = function () {
+        if (done) return; done = true;
+        clearTimeout(timer);
+        const i = e.waiters.indexOf(finish);
+        if (i >= 0) e.waiters.splice(i, 1);
+        resolve();
+      };
       const timer = setTimeout(finish, 8000);
+      e.waiters.push(finish);   // 条目被淘汰时由 Render._dropEntry 立刻放行，不等 8 秒超时
       e.img.addEventListener('load', finish, { once: true });
       e.img.addEventListener('error', finish, { once: true });
     });

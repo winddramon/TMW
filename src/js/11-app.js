@@ -236,6 +236,7 @@ App.pendingTerrain = function () {
 
 App.refresh = function (flags) {
   flags = flags || {};
+  Render.pruneImageCache(App.scene());   // 统一入口：当前场景不再引用的图片（含解码中的）在这里淘汰
   Render.requestDraw();
   UI.renderToolbar();
   if (flags.left !== false) UI.renderLeft();
@@ -273,6 +274,7 @@ App.flushSave = async function () {
   p.updatedAt = new Date().toISOString();
   try {
     await Store.saveProject(p);
+    Thumbs.onProjectSaved(p.id);
     await App.updateIndex(p);
     if (App.project() === p) {
       App.save.savedRev = Math.max(App.save.savedRev, rev);
@@ -287,7 +289,7 @@ App.flushSave = async function () {
       App.save.state = 'failed';
       if (!App.save.notified) {
         App.save.notified = true;
-        UI.toast('保存失败：浏览器本地存储空间不足或不可用。请尽快使用“导出工程”备份。', 'error', 9000);
+        UI.toast(Store.mode === 'stale' ? '保存失败：本地数据库已被新版本页面关闭。请先“导出工程”备份，再刷新页面。' : '保存失败：浏览器本地存储空间不足或不可用。请尽快使用“导出工程”备份。', 'error', 9000);
       }
     }
     return false;
@@ -371,6 +373,9 @@ App.openProject = async function (project, opts) {
   if (App.Clipboard) App.Clipboard.clear();
   App.pings.length = 0;
   Render.clearImages();
+  Thumbs.reset(project.id);       // 其他工程的缩略图内存缓存
+  Store.keepOnly(project.id);     // 淘汰其他工程的保存基线
+  Store.adoptProject(project);    // 基线改持内存工程里的字符串引用
   Shapes.invalidateAll();   // 几何缓存按模板 / 实例 ID 记，工程边界必须清空，否则同 ID 的另一份几何会被沿用
   UI.fillOpacityMemo = {};
   App.state.ui.snapMemo = {};   // 吸附记忆按形状 ID 记，换工程后清空
@@ -380,6 +385,7 @@ App.openProject = async function (project, opts) {
   if (opts.saveLoaded !== false) {
     try {
       await Store.saveProject(project);
+      Thumbs.onProjectSaved(project.id);
       App.save.state = 'saved';
       App.save.lastAt = Date.now();
       App.save.notified = false;
@@ -603,6 +609,9 @@ App.init = async function () {
   if (window.ResizeObserver) new ResizeObserver(function () { Render.resize(); }).observe(document.getElementById('canvas-wrap'));
 
   await Store.init();
+  // 升级被其他标签页阻塞或版本冲突：不降级、不新建工程，提示关闭其他标签页后刷新
+  if (Store.mode === 'blocked') { UI.showStorageBlocked(Store.blockedReason); return; }
+  Store.onStale = function () { UI.showStorageStale(); };
   if (Store.mode !== 'idb') UI.toast('当前浏览器无法使用 IndexedDB，已降级为本地存储（容量有限）。请及时导出工程备份。', 'warn', 9000);
   App.state.index = await Store.getMeta('index', []);
   if (!Array.isArray(App.state.index)) App.state.index = [];

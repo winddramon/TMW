@@ -721,6 +721,7 @@ Actions.importTokenAsset = async function (file) {
   catch (err) { UI.toast('图片导入失败：' + err.message, 'error'); return null; }
   History.tx('导入棋子图片').set(['assets', asset.id], asset).commit();
   App.changed();
+  Thumbs.request(App.project().id, asset.id);   // 尽快生成缩略图；不阻塞导入
   UI.toast('已导入棋子图片“' + asset.name + '”，在“素材库”里即可创建棋子', 'ok');
   return asset;
 };
@@ -738,6 +739,7 @@ Actions.setTokenImage = async function (tokenId, file) {
   tx.set(['scene:' + scene.id, 'token:' + t.id, 'base', 'assetId'], asset.id);
   tx.commit();
   App.changed();
+  Thumbs.request(App.project().id, asset.id);
 };
 // 统计某个素材在全部场景里的使用情况：[{ sceneId, sceneName, count }]
 Actions.assetUsage = function (assetId) {

@@ -20,6 +20,8 @@
     "test:card-vehicle": "node tests/card-vehicle.js",
     "test:turns": "node tests/turns.js",
     "test:shape-enhance": "node tests/shape-enhance.js",
+    "test:storage": "node tests/storage.js",
+    "test:storage-cache": "node tests/storage-cache.js",
     "test:render": "node tests/run-selective.mjs --all --render"
   },
   "devDependencies": {

@@ -400,7 +400,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
       <button type="button" id="btn-screenshot" class="tb-btn" title="按当前缩放比例只截取战场范围内的画面并复制到剪贴板（不含战场外对象、界面、选中框和工具预览）">截图</button>
     </div>
     <div class="tool-group">
-      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.5.4 · 更新履历</button>
+      <button type="button" id="btn-version" class="tb-btn version-btn" title="版本号及更新履历" aria-label="版本号及更新履历" aria-haspopup="dialog">版本 1.5.5 · 更新履历</button>
     </div>
     <div class="spacer"></div>
     <div id="save-status" class="save-status" aria-live="polite">正在加载…</div>
@@ -442,7 +442,7 @@ kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6
 <input type="file" id="file-shape-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="file-project" accept=".json,application/json" hidden>
 <input type="file" id="file-card" accept=".docx,.doc,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain,text/markdown" hidden>
-<script type="application/json" id="app-info-data">{"version":"1.5.4","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.5.4（2027-01-02）\n--------------------------------\n\n· 素材库新增“清理未使用素材”，可一次移除全部未被棋子引用的图片素材并撤销。\n\n版本 1.5.3（2027-01-01）\n--------------------------------\n\n· 角色卡绑定兼容载具卡，并可读取护盾、装甲及其附带抗性。\n\n版本 1.5.2（2027-01-01）\n--------------------------------\n\n· 形状可导入图片作为背景，图片取代填充颜色并裁剪在形状轮廓内，可选铺满方式。\n· 数据表每行“操作”列新增“进回合”，可直接进入该角色的回合。\n\n版本 1.5.1（2027-01-01）\n--------------------------------\n\n· 命中与伤害默认只打“敌人”，伤害类型默认“物理（甲）”；切换工具后保留已填参数。\n\n版本 1.5.0（2026-12-31）\n--------------------------------\n\n· 形状可任意角度旋转并显示文字；新增可设两端箭头的纯线条。\n\n版本 1.4.1（2026-12-30）\n--------------------------------\n\n· 工具说明改为顶栏按钮的悬停气泡，不再占用工具选项条。\n\n版本 1.4.0（2026-12-29）\n--------------------------------\n\n· 数据表顶端新增回合与轮次控制条，可按先攻顺序推进阶段、跳过回合、安排突袭轮，并标记本轮已行动的角色。\n\n版本 1.3.6（2026-12-29）\n--------------------------------\n\n· 修复切换工程丢失未保存修改与几何缓存串用，加固工程导入校验。\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
+<script type="application/json" id="app-info-data">{"version":"1.5.5","changelog":"跑团地图工作台 · 更新履历\n================================\n\n版本 1.5.5（2027-01-02）\n--------------------------------\n\n· 素材图片改为分表增量保存，素材库改用缩略图，渲染图片缓存按当前场景淘汰。\n\n版本 1.5.4（2027-01-02）\n--------------------------------\n\n· 素材库新增“清理未使用素材”，可一次移除全部未被棋子引用的图片素材并撤销。\n\n版本 1.5.3（2027-01-01）\n--------------------------------\n\n· 角色卡绑定兼容载具卡，并可读取护盾、装甲及其附带抗性。\n\n版本 1.5.2（2027-01-01）\n--------------------------------\n\n· 形状可导入图片作为背景，图片取代填充颜色并裁剪在形状轮廓内，可选铺满方式。\n· 数据表每行“操作”列新增“进回合”，可直接进入该角色的回合。\n\n版本 1.5.1（2027-01-01）\n--------------------------------\n\n· 命中与伤害默认只打“敌人”，伤害类型默认“物理（甲）”；切换工具后保留已填参数。\n\n版本 1.5.0（2026-12-31）\n--------------------------------\n\n· 形状可任意角度旋转并显示文字；新增可设两端箭头的纯线条。\n\n版本 1.4.1（2026-12-30）\n--------------------------------\n\n· 工具说明改为顶栏按钮的悬停气泡，不再占用工具选项条。\n\n版本 1.4.0（2026-12-29）\n--------------------------------\n\n· 数据表顶端新增回合与轮次控制条，可按先攻顺序推进阶段、跳过回合、安排突袭轮，并标记本轮已行动的角色。\n\n版本 1.3.6（2026-12-29）\n--------------------------------\n\n· 修复切换工程丢失未保存修改与几何缓存串用，加固工程导入校验。\n\n版本 1.3.5（2026-12-27）\n--------------------------------\n\n· 创建副本时名称改为编号命名；按住 Ctrl 可从任意位置拖动框选。\n\n版本 1.3.4（2026-12-27）\n--------------------------------\n\n· 数据表数值列更紧凑，“先攻值”表头改为“先攻”，空出的空间留给“状态/备注”。\n\n版本 1.3.3（2026-12-27）\n--------------------------------\n\n· 现在角色卡支持读取.docx文件，TXT / MD 读取保持不变。\n\n版本 1.3.2（2026-12-26）\n--------------------------------\n\n· 伤害工具新增攻击与防御倍率，并支持调整取整方式。\n\n版本 1.3.1（2026-12-26）\n--------------------------------\n\n· 命中、伤害工具新增“发起者”选择，并可从棋子右键菜单快速发起。\n\n版本 1.3.0（2026-12-26）\n--------------------------------\n\n· 伤害新增队列与“处理明细”，可逐条结算，并修复创建副本时的坐标问题。\n\n版本 1.2.6（2026-12-25）\n--------------------------------\n\n· 支持批量锁定 / 解锁，并新增棋子填充与边框透明度。\n\n版本 1.2.5（2026-12-24）\n--------------------------------\n\n· 新增阵营与阵营设置，命中、伤害工具可按阵营过滤目标。\n\n版本 1.2.4（2026-12-22）\n--------------------------------\n\n· 快捷键窗格新增“鼠标”分组：鼠标中键按住拖动平移地图视角。\n\n版本 1.2.3（2026-12-21）\n--------------------------------\n\n· 伤害工具新增“忽视抗性”，棋子右侧九项抗性改为三列布局。\n\n版本 1.2.2（2026-12-21）\n--------------------------------\n\n· 新增护盾、装甲与附带抗性，伤害按护盾、装甲、生命值依次结算。\n\n版本 1.2.1（2026-12-20）\n--------------------------------\n\n· 顶栏“测量”并入“指示”子菜单，棋子边缘只保留设置的颜色。\n\n版本 1.2.0（2026-12-20）\n--------------------------------\n\n· 新增命中、伤害工具与可折叠的本体抗性，角色卡可读取回避与九项抗性。\n\n版本 1.1.4（2026-12-19）\n--------------------------------\n\n· 角色卡改为共享卡库，新增可筛选、查看、编辑并同步引用棋子的“角色卡库”弹窗。\n\n版本 1.1.3（2026-12-19）\n--------------------------------\n\n· 数据表高度可拖动，法力 / 精神四列默认折叠；素材改为弹窗管理。\n\n版本 1.1.2（2026-12-18）\n--------------------------------\n\n· 调整棋子文字与血条布局：缩写始终显示，名字和数字随缩放自动隐藏。\n\n版本 1.1.1（2026-12-18）\n--------------------------------\n\n· 测距新增直角距离与棋盘距离，并加入可切换的距离图。\n\n版本 1.1（2026-12-18）\n--------------------------------\n\n· 完善形状与地形、框选与整组操作、剪贴板及对象锁定，并改进战场截图。\n\n版本 1.0（2026-12-17）\n--------------------------------\n\n单文件、离线可用的跑团地图工具。\n\n· 支持地图、形状与地形、棋子与角色卡、数据表与先攻，以及迷雾、测量、截图和撤销重做。\n· 修复角色卡数值误读与选中行被表头遮挡的问题。"}</script>
 <script>(function () {
 'use strict';
 // ---- 01-util.js ----
@@ -2497,6 +2497,31 @@ Schema.serialize = function (p) {
   });
   return out;
 };
+// 保存到 IndexedDB 的工程元数据：浅拷贝工程，素材去掉 dataUrl，迷雾位图转成 base64 字符串。
+// 不克隆素材大字符串（IndexedDB 写入时会自行结构化克隆）；完整内联版本仍用 Schema.serialize（导出、localStorage 降级）。
+Schema.serializeMeta = function (p) {
+  const out = Object.assign({}, p);
+  const assets = {};
+  Object.keys(p.assets || {}).forEach(function (id) {
+    const a = p.assets[id];
+    if (!a || typeof a !== 'object') { assets[id] = a; return; }
+    const m = Object.assign({}, a);
+    delete m.dataUrl;
+    assets[id] = m;
+  });
+  out.assets = assets;
+  out.scenes = (p.scenes || []).map(function (s) {
+    if (!s || typeof s !== 'object') return s;
+    const c = Object.assign({}, s);
+    const f = s.fog;
+    if (f && typeof f === 'object') {
+      c.fog = Object.assign({}, f);
+      if (f.cells instanceof Uint8Array) c.fog.cells = U.u8ToB64(f.cells);
+    }
+    return c;
+  });
+  return out;
+};
 Schema.deserialize = function (o) {
   const p = U.clone(o);
   p.scenes.forEach(function (s) {
@@ -2686,30 +2711,94 @@ History.tx = function (label, mergeKey) {
 // ---- 06-store.js ----
 // 本地持久化：默认使用 IndexedDB（可容纳图片），不可用时降级为 localStorage。
 // 用户素材只保存在当前浏览器中，不上传任何服务。
+//
+// 数据库版本 2 的结构：
+//   projects            id                    工程元数据（不含素材 dataUrl）+ 内部字段 assetSeq / assetRevs
+//   projectAssets       [projectId, assetId]  { projectId, assetId, dataUrl }：一个完整素材一行
+//   projectAssetThumbs  [projectId, assetId]  { projectId, assetId, dataUrl }：缩略图派生记录（见 11-thumbs.js）
+//   meta                key                   工程索引、最近工程 ID
+//
+// 增量保存：每次保存只写元数据；素材行只在缺失、基线缺失、内容变化、被其他标签页改写时重写，
+// 元数据里没有的行删除。基线（每个工程一份）记着上次成功持久化的 dataUrl 字符串引用与修订号。
+// 版本 1 的旧记录（素材内联在 projects 里）照常读取，首次保存时拆分。
 const Store = App.Store = {
-  db: null, mode: 'none', LS_PREFIX: 'tmw:'
+  db: null, mode: 'none', LS_PREFIX: 'tmw:',
+  DB_NAME: 'tabletop-map-workbench', DB_VERSION: 2,
+  blockedReason: '',
+  onStale: null,          // 连接被新版本标签页关闭时的回调（提示刷新页面）
+  _baselines: new Map(),  // projectId -> Map(assetId -> { dataUrl, rev })
+  _saving: new Map(),     // projectId -> 在途保存计数
+  _forget: new Set()      // 有在途保存、等保存结束后再淘汰基线的工程
+};
+
+Store._blockedError = function (reason) {
+  const err = new Error('本地数据库' + reason + '，无法升级到版本 ' + Store.DB_VERSION);
+  err.storeBlocked = true;
+  return err;
 };
 
 Store.init = async function () {
+  this._baselines.clear(); this._saving.clear(); this._forget.clear();
+  this.blockedReason = '';
   try {
-    this.db = await new Promise(function (resolve, reject) {
+    const db = await new Promise(function (resolve, reject) {
       if (!window.indexedDB) return reject(new Error('IndexedDB 不可用'));
-      const req = indexedDB.open('tabletop-map-workbench', 1);
+      let settled = false;
+      const req = indexedDB.open(Store.DB_NAME, Store.DB_VERSION);
       req.onupgradeneeded = function () {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        const d = req.result;
+        // 全新数据库建齐全部表；版本 1 → 2 保留现有 projects / meta 及数据，只新增两张表
+        if (!d.objectStoreNames.contains('projects')) d.createObjectStore('projects', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'key' });
+        if (!d.objectStoreNames.contains('projectAssets')) d.createObjectStore('projectAssets', { keyPath: ['projectId', 'assetId'] });
+        if (!d.objectStoreNames.contains('projectAssetThumbs')) d.createObjectStore('projectAssetThumbs', { keyPath: ['projectId', 'assetId'] });
       };
-      req.onsuccess = function () { resolve(req.result); };
-      req.onerror = function () { reject(req.error || new Error('无法打开本地数据库')); };
-      req.onblocked = function () { reject(new Error('本地数据库被其他标签页占用')); };
+      req.onsuccess = function () {
+        // 已经因为 onblocked 提示过刷新：不再保留这个连接，免得反过来阻塞升级
+        if (settled) { try { req.result.close(); } catch (e) { /* 忽略 */ } return; }
+        settled = true; resolve(req.result);
+      };
+      req.onerror = function () {
+        if (settled) return;
+        settled = true;
+        const err = req.error;
+        if (err && err.name === 'VersionError') return reject(Store._blockedError('版本高于本页面支持的范围'));
+        reject(err || new Error('无法打开本地数据库'));
+      };
+      req.onblocked = function () {
+        if (settled) return;
+        settled = true;
+        reject(Store._blockedError('被其他标签页占用'));
+      };
     });
+    this.db = db;
     this.mode = 'idb';
+    const self = this;
+    db.onversionchange = function () { self._goStale(); };
   } catch (err) {
     this.db = null;
+    if (err && err.storeBlocked) {
+      // 升级被旧标签页阻塞或版本冲突：不能降级到 localStorage（会看不到旧工程并另存一份），提示关闭其他标签页后刷新
+      this.mode = 'blocked';
+      this.blockedReason = err.message;
+      console.warn('[storage] ' + err.message);
+      return;
+    }
     this.mode = 'localstorage';
     console.warn('[storage] IndexedDB 不可用，降级为 localStorage：', err);
   }
+};
+
+// 新版本标签页要升级数据库：本连接自动关闭，之后的保存明确失败并提示刷新，不静默降级
+Store._goStale = function () {
+  const db = this.db;
+  this.db = null; this.mode = 'stale';
+  this._baselines.clear(); this._saving.clear(); this._forget.clear();
+  try { if (db) db.close(); } catch (e) { /* 忽略 */ }
+  if (typeof this.onStale === 'function') { try { this.onStale(); } catch (e) { console.error(e); } }
+};
+Store._unavailable = function () {
+  return this.mode === 'stale' ? new Error('本地数据库已被新版本页面关闭，请刷新页面后再操作') : new Error('本地数据库不可用');
 };
 
 Store._req = function (r) {
@@ -2726,6 +2815,17 @@ Store._done = function (tx) {
   });
 };
 
+// 某个工程在两张素材表里的键范围：[projectId] 到 [projectId, []]（数组键排在字符串之后）
+Store._range = function (projectId) {
+  return IDBKeyRange.bound([projectId], [projectId, []]);
+};
+Store._seqOf = function (rec) {
+  return rec && Number.isInteger(rec.assetSeq) && rec.assetSeq >= 0 ? rec.assetSeq : 0;
+};
+Store._revsOf = function (rec) {
+  return rec && rec.assetRevs && typeof rec.assetRevs === 'object' && !Array.isArray(rec.assetRevs) ? rec.assetRevs : {};
+};
+
 Store.getMeta = async function (key, def) {
   try {
     if (this.mode === 'idb') {
@@ -2733,8 +2833,11 @@ Store.getMeta = async function (key, def) {
       const row = await this._req(tx.objectStore('meta').get(key));
       return row ? row.value : def;
     }
-    const raw = localStorage.getItem(this.LS_PREFIX + 'meta:' + key);
-    return raw === null ? def : JSON.parse(raw);
+    if (this.mode === 'localstorage') {
+      const raw = localStorage.getItem(this.LS_PREFIX + 'meta:' + key);
+      return raw === null ? def : JSON.parse(raw);
+    }
+    return def;
   } catch (err) {
     console.warn('[storage] 读取元数据失败：', key, err);
     return def;
@@ -2747,35 +2850,162 @@ Store.setMeta = async function (key, value) {
     await this._done(tx);
     return;
   }
-  localStorage.setItem(this.LS_PREFIX + 'meta:' + key, JSON.stringify(value));
+  if (this.mode === 'localstorage') {
+    localStorage.setItem(this.LS_PREFIX + 'meta:' + key, JSON.stringify(value));
+    return;
+  }
+  throw this._unavailable();
 };
 
+// ---------- 基线 ----------
+// 基线只保存字符串引用，不复制字符串；工程装好后对齐到内存工程里的同一引用（Schema.deserialize 会整包克隆）。
+Store.adoptProject = function (project) {
+  if (this.mode !== 'idb' || !project || !project.assets) return;
+  const base = this._baselines.get(project.id);
+  if (!base) return;
+  Object.keys(project.assets).forEach(function (id) {
+    const b = base.get(id);
+    if (!b) return;
+    const cur = project.assets[id] && typeof project.assets[id] === 'object' ? project.assets[id].dataUrl : undefined;
+    if (cur === b.dataUrl) b.dataUrl = cur;   // 内容相等（含同一引用）：改持内存工程里的引用
+    else base.delete(id);                     // 对不上：按基线缺失处理，下次保存重写
+  });
+};
+// 切换工程时淘汰其他工程的基线；有在途保存的等保存结束再淘汰
+Store.keepOnly = function (id) {
+  const self = this;
+  Array.from(this._baselines.keys()).forEach(function (pid) { if (pid !== id) self.forgetProject(pid); });
+};
+Store.forgetProject = function (id) {
+  if ((this._saving.get(id) || 0) > 0) { this._forget.add(id); return; }
+  this._baselines.delete(id);
+  this._forget.delete(id);
+};
+
+// ---------- 工程 ----------
 Store.saveProject = async function (project) {
-  const data = Schema.serialize(project);
-  if (this.mode === 'idb') {
-    const tx = this.db.transaction('projects', 'readwrite');
-    tx.objectStore('projects').put(data);
-    await this._done(tx);
+  if (this.mode === 'idb') return this._saveSplit(project);
+  if (this.mode === 'localstorage') {
+    localStorage.setItem(this.LS_PREFIX + 'project:' + project.id, JSON.stringify(Schema.serialize(project)));
     return;
   }
-  localStorage.setItem(this.LS_PREFIX + 'project:' + project.id, JSON.stringify(data));
+  throw this._unavailable();
 };
+
+// 分表增量保存：元数据与素材行在同一个读写事务里提交；事务成功后才推进基线。
+Store._saveSplit = async function (project) {
+  const pid = project.id;
+  // 元数据在开事务前构造好：浅拷贝工程，素材去掉 dataUrl，迷雾转 base64；不对素材字符串做任何克隆
+  const meta = Schema.serializeMeta(project);
+  const ids = Object.keys(meta.assets);
+  const dataUrls = ids.map(function (id) {
+    const a = project.assets[id];
+    return a && typeof a === 'object' ? a.dataUrl : undefined;
+  });
+  const base = this._baselines.get(pid) || null;
+  this._saving.set(pid, (this._saving.get(pid) || 0) + 1);
+  try {
+    let revs = {};   // 素材 ID → 修订号；提交成功后据此推进基线
+    const tx = this.db.transaction(['projects', 'projectAssets', 'projectAssetThumbs'], 'readwrite');
+    try {
+      const projects = tx.objectStore('projects'), assets = tx.objectStore('projectAssets'), thumbs = tx.objectStore('projectAssetThumbs');
+      const stored = await this._req(projects.get(pid));
+      const storedSeq = Store._seqOf(stored), storedRevs = Store._revsOf(stored);
+      const rowKeys = await this._req(assets.getAllKeys(Store._range(pid)));
+      const thumbKeys = await this._req(thumbs.getAllKeys(Store._range(pid)));
+      const extra = new Set(rowKeys.map(function (k) { return k[1]; }));   // 表里现有的素材 ID
+      revs = {};
+      const writes = [];
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i], dataUrl = dataUrls[i];
+        const b = base ? base.get(id) : undefined;
+        // 缺失行 / 基线缺失 / 内容变化 / 被其他标签页改写（修订号对不上）
+        const need = !extra.has(id) || !b || b.dataUrl !== dataUrl || storedRevs[id] !== b.rev;
+        extra.delete(id);
+        if (!need) { revs[id] = b.rev; continue; }
+        if (typeof dataUrl === 'string') writes.push({ id: id, dataUrl: dataUrl });
+        else if (typeof storedRevs[id] === 'number') revs[id] = storedRevs[id];   // 没有可写的数据：保留旧行与旧修订号
+      }
+      const seq = writes.length ? storedSeq + 1 : storedSeq;
+      const idSet = new Set(ids), written = new Set();
+      writes.forEach(function (w) {
+        assets.put({ projectId: pid, assetId: w.id, dataUrl: w.dataUrl });
+        revs[w.id] = seq; written.add(w.id);
+      });
+      extra.forEach(function (id) { assets.delete([pid, id]); });   // 多余行
+      thumbKeys.forEach(function (k) {
+        const aid = k[1];
+        if (!idSet.has(aid) || written.has(aid)) thumbs.delete([pid, aid]);   // 孤儿缩略图 / 内容变化后作废的缩略图
+      });
+      meta.assetSeq = seq; meta.assetRevs = revs;
+      projects.put(meta);
+      await this._done(tx);
+    } catch (err) {
+      // 同步抛错（数据无法克隆、事务已失活、测试包装等）时主动中止，保证元数据与素材行整体回滚
+      try { tx.abort(); } catch (e) { /* 事务已结束或已在中止 */ }
+      throw err;
+    }
+    // 提交成功后才推进基线；失败时基线不动，下一次保存仍会重试未落盘的素材
+    const next = new Map();
+    for (let i = 0; i < ids.length; i++) {
+      const rev = revs[ids[i]];
+      if (typeof rev === 'number' && typeof dataUrls[i] === 'string') next.set(ids[i], { dataUrl: dataUrls[i], rev: rev });
+    }
+    this._baselines.set(pid, next);
+  } finally {
+    const n = (this._saving.get(pid) || 0) - 1;
+    if (n > 0) this._saving.set(pid, n); else this._saving.delete(pid);
+    if (n <= 0 && this._forget.has(pid)) { this._forget.delete(pid); this._baselines.delete(pid); }
+  }
+};
+
+// 读取：同一个只读事务里取工程记录和全部素材行，逐素材合并；返回前剥掉内部存储字段。
+// 缺失素材行不伪造、不静默丢弃，交给 Schema.validate 报“缺少图片数据”。
 Store.loadProject = async function (id) {
   if (this.mode === 'idb') {
-    const tx = this.db.transaction('projects', 'readonly');
-    return (await this._req(tx.objectStore('projects').get(id))) || null;
+    const tx = this.db.transaction(['projects', 'projectAssets'], 'readonly');
+    const rec = await this._req(tx.objectStore('projects').get(id));
+    if (!rec) { this.forgetProject(id); return null; }
+    const rows = await this._req(tx.objectStore('projectAssets').getAll(Store._range(id)));
+    const revs = Store._revsOf(rec);
+    const byId = new Map();
+    rows.forEach(function (r) { if (r && typeof r.assetId === 'string') byId.set(r.assetId, r); });
+    const base = new Map();
+    const assets = rec.assets && typeof rec.assets === 'object' ? rec.assets : {};
+    Object.keys(assets).forEach(function (aid) {
+      const a = assets[aid];
+      if (!a || typeof a !== 'object' || typeof a.dataUrl === 'string') return;   // 旧记录内联优先
+      const row = byId.get(aid);
+      if (!row || typeof row.dataUrl !== 'string') return;                        // 缺失行
+      a.dataUrl = row.dataUrl;
+      if (typeof revs[aid] === 'number') base.set(aid, { dataUrl: row.dataUrl, rev: revs[aid] });
+    });
+    delete rec.assetSeq; delete rec.assetRevs;
+    this._baselines.set(id, base);
+    return rec;
   }
-  const raw = localStorage.getItem(this.LS_PREFIX + 'project:' + id);
-  return raw === null ? null : JSON.parse(raw);
+  if (this.mode === 'localstorage') {
+    const raw = localStorage.getItem(this.LS_PREFIX + 'project:' + id);
+    return raw === null ? null : JSON.parse(raw);
+  }
+  throw this._unavailable();
 };
+
 Store.deleteProject = async function (id) {
   if (this.mode === 'idb') {
-    const tx = this.db.transaction('projects', 'readwrite');
+    const tx = this.db.transaction(['projects', 'projectAssets', 'projectAssetThumbs'], 'readwrite');
     tx.objectStore('projects').delete(id);
+    tx.objectStore('projectAssets').delete(Store._range(id));
+    tx.objectStore('projectAssetThumbs').delete(Store._range(id));
     await this._done(tx);
+    this.forgetProject(id);
     return;
   }
-  localStorage.removeItem(this.LS_PREFIX + 'project:' + id);
+  if (this.mode === 'localstorage') {
+    localStorage.removeItem(this.LS_PREFIX + 'project:' + id);
+    return;
+  }
+  throw this._unavailable();
 };
 
 // ---- 07-fog.js ----
@@ -4014,15 +4244,46 @@ Render.centerOn = function (mx, my) {
 Render.image = function (asset) {
   let e = this.images.get(asset.id);
   if (!e) {
-    e = { img: new Image(), ready: false, error: false, small: null };
-    e.img.onload = function () { e.ready = true; Render.requestDraw(); };
-    e.img.onerror = function () { e.error = true; Render.requestDraw(); };
+    e = { img: new Image(), ready: false, error: false, small: null, waiters: [] };
+    // 迟到回调防护：条目已被淘汰或被替换时只忽略，不重新设置状态
+    e.img.onload = function () { if (Render.images.get(asset.id) !== e) return; e.ready = true; Render.requestDraw(); };
+    e.img.onerror = function () { if (Render.images.get(asset.id) !== e) return; e.error = true; Render.requestDraw(); };
     e.img.src = asset.dataUrl;
     this.images.set(asset.id, e);
   }
   return e;
 };
-Render.clearImages = function () { this.images.clear(); };
+// 淘汰一个条目：置空回调、释放预缩放副本与解码结果，并让等待它解码的截图流程立刻继续
+Render._dropEntry = function (e) {
+  if (!e) return;
+  e.img.onload = null; e.img.onerror = null;
+  if (e.small) { e.small.width = 0; e.small.height = 0; e.small = null; }
+  e.img.removeAttribute('src');
+  const w = e.waiters || [];
+  e.waiters = [];
+  w.forEach(function (fn) { try { fn(); } catch (err) { /* 忽略 */ } });
+};
+Render.clearImages = function () {
+  this.images.forEach(function (e) { Render._dropEntry(e); });
+  this.images.clear();
+};
+// 当前场景引用的素材 ID：地图、全部棋子、全部有背景图形状；不看棋子显隐和图层开关
+Render.sceneAssetIds = function (scene) {
+  const ids = new Set(), p = App.project();
+  if (!p || !scene) return ids;
+  const add = function (id) { if (id && p.assets[id]) ids.add(id); };
+  if (scene.map) add(scene.map.assetId);
+  scene.tokens.forEach(function (t) { add(t.base.assetId); });
+  scene.shapes.forEach(function (s) { if (s.kind === 'area' && s.style && s.style.assetId) add(s.style.assetId); });
+  return ids;
+};
+// 按当前场景引用集合淘汰：不再被当前场景引用的条目（包括还在解码中的）从 Map 删除
+Render.pruneImageCache = function (scene) {
+  const keep = this.sceneAssetIds(scene || App.scene());
+  this.images.forEach(function (e, id) {
+    if (!keep.has(id)) { Render._dropEntry(e); Render.images.delete(id); }
+  });
+};
 Render.invalidateFog = function () { this.fogKey = ''; };
 
 Render.startAnim = function () {
@@ -4138,8 +4399,15 @@ Render.ensureImagesReady = function (scene) {
     if (e.ready || e.error) return Promise.resolve();
     return new Promise(function (resolve) {
       let done = false;
-      const finish = function () { if (done) return; done = true; clearTimeout(timer); resolve(); };
+      const finish = function () {
+        if (done) return; done = true;
+        clearTimeout(timer);
+        const i = e.waiters.indexOf(finish);
+        if (i >= 0) e.waiters.splice(i, 1);
+        resolve();
+      };
       const timer = setTimeout(finish, 8000);
+      e.waiters.push(finish);   // 条目被淘汰时由 Render._dropEntry 立刻放行，不等 8 秒超时
       e.img.addEventListener('load', finish, { once: true });
       e.img.addEventListener('error', finish, { once: true });
     });
@@ -6569,6 +6837,7 @@ Actions.importTokenAsset = async function (file) {
   catch (err) { UI.toast('图片导入失败：' + err.message, 'error'); return null; }
   History.tx('导入棋子图片').set(['assets', asset.id], asset).commit();
   App.changed();
+  Thumbs.request(App.project().id, asset.id);   // 尽快生成缩略图；不阻塞导入
   UI.toast('已导入棋子图片“' + asset.name + '”，在“素材库”里即可创建棋子', 'ok');
   return asset;
 };
@@ -6586,6 +6855,7 @@ Actions.setTokenImage = async function (tokenId, file) {
   tx.set(['scene:' + scene.id, 'token:' + t.id, 'base', 'assetId'], asset.id);
   tx.commit();
   App.changed();
+  Thumbs.request(App.project().id, asset.id);
 };
 // 统计某个素材在全部场景里的使用情况：[{ sceneId, sceneName, count }]
 Actions.assetUsage = function (assetId) {
@@ -8173,6 +8443,7 @@ App.pendingTerrain = function () {
 
 App.refresh = function (flags) {
   flags = flags || {};
+  Render.pruneImageCache(App.scene());   // 统一入口：当前场景不再引用的图片（含解码中的）在这里淘汰
   Render.requestDraw();
   UI.renderToolbar();
   if (flags.left !== false) UI.renderLeft();
@@ -8210,6 +8481,7 @@ App.flushSave = async function () {
   p.updatedAt = new Date().toISOString();
   try {
     await Store.saveProject(p);
+    Thumbs.onProjectSaved(p.id);
     await App.updateIndex(p);
     if (App.project() === p) {
       App.save.savedRev = Math.max(App.save.savedRev, rev);
@@ -8224,7 +8496,7 @@ App.flushSave = async function () {
       App.save.state = 'failed';
       if (!App.save.notified) {
         App.save.notified = true;
-        UI.toast('保存失败：浏览器本地存储空间不足或不可用。请尽快使用“导出工程”备份。', 'error', 9000);
+        UI.toast(Store.mode === 'stale' ? '保存失败：本地数据库已被新版本页面关闭。请先“导出工程”备份，再刷新页面。' : '保存失败：浏览器本地存储空间不足或不可用。请尽快使用“导出工程”备份。', 'error', 9000);
       }
     }
     return false;
@@ -8308,6 +8580,9 @@ App.openProject = async function (project, opts) {
   if (App.Clipboard) App.Clipboard.clear();
   App.pings.length = 0;
   Render.clearImages();
+  Thumbs.reset(project.id);       // 其他工程的缩略图内存缓存
+  Store.keepOnly(project.id);     // 淘汰其他工程的保存基线
+  Store.adoptProject(project);    // 基线改持内存工程里的字符串引用
   Shapes.invalidateAll();   // 几何缓存按模板 / 实例 ID 记，工程边界必须清空，否则同 ID 的另一份几何会被沿用
   UI.fillOpacityMemo = {};
   App.state.ui.snapMemo = {};   // 吸附记忆按形状 ID 记，换工程后清空
@@ -8317,6 +8592,7 @@ App.openProject = async function (project, opts) {
   if (opts.saveLoaded !== false) {
     try {
       await Store.saveProject(project);
+      Thumbs.onProjectSaved(project.id);
       App.save.state = 'saved';
       App.save.lastAt = Date.now();
       App.save.notified = false;
@@ -8540,6 +8816,9 @@ App.init = async function () {
   if (window.ResizeObserver) new ResizeObserver(function () { Render.resize(); }).observe(document.getElementById('canvas-wrap'));
 
   await Store.init();
+  // 升级被其他标签页阻塞或版本冲突：不降级、不新建工程，提示关闭其他标签页后刷新
+  if (Store.mode === 'blocked') { UI.showStorageBlocked(Store.blockedReason); return; }
+  Store.onStale = function () { UI.showStorageStale(); };
   if (Store.mode !== 'idb') UI.toast('当前浏览器无法使用 IndexedDB，已降级为本地存储（容量有限）。请及时导出工程备份。', 'warn', 9000);
   App.state.index = await Store.getMeta('index', []);
   if (!Array.isArray(App.state.index)) App.state.index = [];
@@ -8563,6 +8842,221 @@ App.init = async function () {
 
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') App.flushSave(); });
   window.addEventListener('pagehide', function () { App.flushSave(); });
+};
+
+// ---- 11-thumbs.js ----
+// 素材缩略图：素材库列表用的小图（最大边 128px 的 PNG data URL）。
+// 缩略图是派生缓存：不进入工程对象、导出、撤销历史、剪贴板或数据校验；
+// 持久化在 projectAssetThumbs 表（[projectId, assetId]），localStorage 降级模式只放内存。
+const Thumbs = App.Thumbs = {
+  MAX: 128,             // 最大边（像素）；小图不放大
+  CONCURRENCY: 2,       // 同时生成的张数上限
+  _cache: new Map(),    // projectId -> Map(assetId -> dataUrl)：当前工程的内存缓存
+  _failed: new Set(),   // 本次会话内生成失败的 projectId + '\n' + assetId
+  _pending: new Map(),  // projectId -> Map(assetId -> dataUrl)：已生成，但写入时存储里还没有这个素材；保存后再写
+  _hydrated: new Set(), // 已从存储读回过缩略图的工程
+  _hydrating: new Map(),
+  _queued: new Set(),
+  _queue: [],           // { projectId, assetId }
+  _waiters: new Map(),  // key -> [回调]
+  _running: 0
+};
+
+Thumbs._key = function (projectId, assetId) { return projectId + '\n' + assetId; };
+Thumbs._map = function (m, projectId) {
+  let x = m.get(projectId);
+  if (!x) { x = new Map(); m.set(projectId, x); }
+  return x;
+};
+
+// 已缓存的缩略图；没有则返回 null（行渲染时显示占位）
+Thumbs.peek = function (projectId, assetId) {
+  const m = this._cache.get(projectId);
+  const v = m ? m.get(assetId) : undefined;
+  return typeof v === 'string' ? v : null;
+};
+Thumbs._set = function (projectId, assetId, dataUrl) {
+  const p = App.project();
+  if (!p || p.id !== projectId) return;   // 只缓存当前工程
+  this._map(this._cache, projectId).set(assetId, dataUrl);
+};
+
+// 项目切换：清掉其他工程的内存缓存、排队任务与等待回调（失败记录按会话保留）
+Thumbs.reset = function (projectId) {
+  const self = this;
+  ['_cache', '_pending'].forEach(function (name) {
+    Array.from(self[name].keys()).forEach(function (pid) { if (pid !== projectId) self[name].delete(pid); });
+  });
+  Array.from(this._hydrated).forEach(function (pid) { if (pid !== projectId) self._hydrated.delete(pid); });
+  Array.from(this._hydrating.keys()).forEach(function (pid) { if (pid !== projectId) self._hydrating.delete(pid); });
+  this._queue = this._queue.filter(function (t) { return t.projectId === projectId; });
+  const q = new Set();
+  this._queue.forEach(function (t) { q.add(self._key(t.projectId, t.assetId)); });
+  this._queued = q;
+  Array.from(this._waiters.keys()).forEach(function (k) { if (k.slice(0, k.indexOf('\n')) !== projectId) self._waiters.delete(k); });
+};
+
+// 某一行需要缩略图：已缓存则立刻回调；生成失败过则回调 null（显示占位，不反复重试）；否则排队生成
+Thumbs.request = function (projectId, assetId, cb) {
+  const hit = this.peek(projectId, assetId);
+  if (hit) { if (cb) cb(hit); return; }
+  const key = this._key(projectId, assetId);
+  if (this._failed.has(key)) { if (cb) cb(null); return; }
+  if (cb) { const w = this._waiters.get(key) || []; w.push(cb); this._waiters.set(key, w); }
+  if (this._queued.has(key)) return;
+  this._queued.add(key);
+  this._queue.push({ projectId: projectId, assetId: assetId });
+  this._pump();
+};
+// 筛选 / 滚动后把当前可见行排到队列前面
+Thumbs.prioritize = function (projectId, assetIds) {
+  if (!this._queue.length) return;
+  const want = new Set(assetIds), head = [], tail = [];
+  this._queue.forEach(function (t) { (t.projectId === projectId && want.has(t.assetId) ? head : tail).push(t); });
+  this._queue = head.concat(tail);
+};
+
+Thumbs._pump = function () {
+  while (this._running < this.CONCURRENCY && this._queue.length) this._run(this._queue.shift());
+};
+Thumbs._run = async function (task) {
+  this._running++;
+  const key = this._key(task.projectId, task.assetId);
+  try {
+    await this._hydrate(task.projectId);
+    let url = this.peek(task.projectId, task.assetId);
+    if (!url) {
+      const asset = this._assetOf(task.projectId, task.assetId);
+      if (!asset) { this._finish(key, null); return; }   // 工程已切换或素材已删除：丢弃
+      try { url = await this.generate(asset); }
+      catch (err) { this._failed.add(key); this._finish(key, null); return; }
+      if (!this._assetOf(task.projectId, task.assetId)) { this._finish(key, null); return; }   // 生成期间工程切换 / 素材删除
+      this._set(task.projectId, task.assetId, url);
+      await this.persist(task.projectId, task.assetId, url);
+    }
+    this._finish(key, url);
+  } catch (err) {
+    console.warn('[thumbs] 生成缩略图失败：', err);
+    this._finish(key, null);
+  } finally {
+    this._queued.delete(key);
+    this._running--;
+    this._pump();
+  }
+};
+Thumbs._finish = function (key, url) {
+  const w = this._waiters.get(key);
+  this._waiters.delete(key);
+  if (w) w.forEach(function (cb) { try { cb(url); } catch (e) { console.error(e); } });
+};
+Thumbs._assetOf = function (projectId, assetId) {
+  const p = App.project();
+  if (!p || p.id !== projectId) return null;
+  const a = p.assets && p.assets[assetId];
+  return a && typeof a === 'object' && typeof a.dataUrl === 'string' ? a : null;
+};
+
+// 每个工程第一次需要缩略图时，把存储里已有的缩略图读进内存缓存
+Thumbs._hydrate = function (projectId) {
+  if (this._hydrated.has(projectId)) return Promise.resolve();
+  if (this._hydrating.has(projectId)) return this._hydrating.get(projectId);
+  const self = this;
+  const job = (async function () {
+    if (Store.mode === 'idb') {
+      try {
+        const tx = Store.db.transaction('projectAssetThumbs', 'readonly');
+        const rows = await Store._req(tx.objectStore('projectAssetThumbs').getAll(Store._range(projectId)));
+        rows.forEach(function (r) { if (r && typeof r.dataUrl === 'string') self._set(projectId, r.assetId, r.dataUrl); });
+      } catch (err) {
+        console.warn('[thumbs] 读取缩略图失败：', err);
+      }
+    }
+    self._hydrated.add(projectId);
+    self._hydrating.delete(projectId);
+  })();
+  this._hydrating.set(projectId, job);
+  return job;
+};
+
+// 缩略图不经过 Store.saveProject：自己的读写事务里写，写之前在同一事务内复核存储。
+// 工程记录不存在（新建 / 导入后还没保存过）时放行；否则只有素材行仍在 projectAssets 里才写，
+// 素材已被删除就丢弃（不重新创建已删除的缩略图）。返回是否真的写入。
+Thumbs.persist = async function (projectId, assetId, dataUrl) {
+  if (Store.mode !== 'idb') return false;
+  try {
+    const tx = Store.db.transaction(['projects', 'projectAssets', 'projectAssetThumbs'], 'readwrite');
+    const recKey = await Store._req(tx.objectStore('projects').getKey(projectId));
+    if (recKey !== undefined) {
+      const rowKey = await Store._req(tx.objectStore('projectAssets').getKey([projectId, assetId]));
+      if (rowKey === undefined) {
+        this._map(this._pending, projectId).set(assetId, dataUrl);   // 存储里还没有这个素材：保存后再写
+        return false;
+      }
+    }
+    tx.objectStore('projectAssetThumbs').put({ projectId: projectId, assetId: assetId, dataUrl: dataUrl });
+    await Store._done(tx);
+    const pend = this._pending.get(projectId);
+    if (pend) pend.delete(assetId);
+    return true;
+  } catch (err) {
+    console.warn('[thumbs] 写入缩略图失败：', err);
+    return false;
+  }
+};
+// 工程保存成功后，把上次因为存储里还没有素材而没写进去的缩略图补写
+Thumbs.onProjectSaved = function (projectId) {
+  const pend = this._pending.get(projectId);
+  if (!pend || !pend.size) return;
+  const self = this;
+  Array.from(pend.entries()).forEach(function (entry) {
+    self.persist(projectId, entry[0], entry[1]).then(function (ok) { if (ok) pend.delete(entry[0]); });
+  });
+};
+
+// 生成：解码原图 → 逐级减半到目标尺寸的 2 倍以内 → 高质量插值画到目标尺寸 → 导出 PNG；不放大
+Thumbs.generate = function (asset) {
+  return new Promise(function (resolve, reject) {
+    const img = new Image();
+    const release = function () { img.onload = null; img.onerror = null; img.removeAttribute('src'); };
+    img.onload = function () {
+      try {
+        const w = img.naturalWidth, h = img.naturalHeight;
+        if (!w || !h) throw new Error('图片尺寸无效');
+        const k = Math.min(1, Thumbs.MAX / Math.max(w, h));
+        const tw = Math.max(1, Math.round(w * k)), th = Math.max(1, Math.round(h * k));
+        const canvas = Thumbs._shrink(img, w, h, tw, th);
+        const url = canvas.toDataURL('image/png');
+        canvas.width = 0; canvas.height = 0;
+        release();
+        resolve(url);
+      } catch (err) {
+        release();
+        reject(err);
+      }
+    };
+    img.onerror = function () { release(); reject(new Error('无法解码该图片')); };
+    img.src = asset.dataUrl;
+  });
+};
+Thumbs._shrink = function (img, w, h, tw, th) {
+  let src = img, sw = w, sh = h;
+  while (sw > tw * 2 && sh > th * 2) {
+    const nw = Math.max(tw, Math.round(sw / 2)), nh = Math.max(th, Math.round(sh / 2));
+    const c = document.createElement('canvas');
+    c.width = nw; c.height = nh;
+    const x = c.getContext('2d');
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    x.drawImage(src, 0, 0, nw, nh);
+    if (src !== img) { src.width = 0; src.height = 0; }
+    src = c; sw = nw; sh = nh;
+  }
+  const out = document.createElement('canvas');
+  out.width = tw; out.height = th;
+  const ctx = out.getContext('2d');
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, 0, 0, tw, th);
+  if (src !== img) { src.width = 0; src.height = 0; }
+  return out;
 };
 
 // ---- 12-keys.js ----
@@ -9885,9 +10379,12 @@ UI.openAssetLibrary = function () {
       listBox.replaceChildren(h('div', {class:'asset-empty empty-note'}, '没有名称包含“' + query.trim() + '”的素材。'));
       return;
     }
+    const p = App.project();
     listBox.replaceChildren(h('ul', {class:'list asset-list'}, shown.map(function (a) {
+      // 列表行只加载缩略图：已缓存的同步赋 src，其余先显示占位再按需生成（不赋完整素材 dataUrl）
+      const thumb = p ? Thumbs.peek(p.id, a.id) : null;
       return h('li', {class:'list-item asset-row', 'data-asset-id': a.id},
-        h('img', {class:'asset-thumb', src: a.dataUrl, alt: a.name + ' 的缩略图', draggable:'false'}),
+        h('img', Object.assign({class:'asset-thumb', alt: a.name + ' 的缩略图', draggable:'false', 'data-asset-id': a.id}, thumb ? {src: thumb} : null)),
         h('div', {class:'asset-info'},
           h('div', {class:'name', title: a.name + '（' + a.w + '×' + a.h + ' 像素）'}, a.name),
           h('div', {class:'asset-meta'}, a.w + '×' + a.h + ' 像素')),
@@ -9897,6 +10394,19 @@ UI.openAssetLibrary = function () {
           btn('删除', function () { Actions.deleteAsset(a.id).then(function () { UI.refreshAssetLibrary(); }); }, {cls:'small asset-delete', title:'删除素材（可撤销）'})
         ));
     })));
+    if (p) {
+      const missing = shown.filter(function (a) { return !Thumbs.peek(p.id, a.id); }).map(function (a) { return a.id; });
+      if (missing.length) {
+        Thumbs.prioritize(p.id, missing);   // 当前可见行优先
+        missing.forEach(function (id) {
+          const img = listBox.querySelector('img.asset-thumb[data-asset-id="' + CSS.escape(id) + '"]');
+          Thumbs.request(p.id, id, function (url) {
+            if (!img || !img.isConnected) return;
+            if (url) img.src = url; else img.setAttribute('data-thumb', 'failed');   // 失败只显示占位，不退回原图
+          });
+        });
+      }
+    }
   };
   filter.addEventListener('input', function () { query = filter.value; refresh(); });
   const handle = UI.modal({
@@ -11389,6 +11899,35 @@ UI.toast = function (msg, kind, ms) {
   const life = ms || 3200;
   setTimeout(function () { el.classList.add('hide'); }, life);
   setTimeout(function () { el.remove(); }, life + 300);
+};
+
+// 存储升级被其他标签页阻塞：不能静默降级，也不能靠点遮罩或右上角关闭（此时还没有任何工程可导出）
+UI.showStorageBlocked = function (reason) {
+  const handle = UI.modal({
+    title: '需要关闭其他标签页', width: '480px',
+    content: h('div', {class:'confirm-text'},
+      h('p', null, '本页需要把本地数据库升级到新版本，但另一个标签页还开着旧版页面，占用了数据库。'),
+      h('p', null, '请先关闭其他标签页，然后点“刷新页面”重试。'),
+      h('p', null, '为避免看不到已有工程、或把数据另存到另一处，这里不会降级到其他存储。' + (reason ? '（' + reason + '）' : ''))),
+    actions: [{label:'刷新页面', kind:'primary', onClick: function () { location.reload(); }}]
+  });
+  const backdrop = handle.box.parentNode;
+  backdrop.style.pointerEvents = 'none';
+  handle.box.style.pointerEvents = 'auto';
+  const x = handle.box.querySelector('.modal-close');
+  if (x) x.remove();
+  $('save-status').textContent = '需要刷新页面';
+  return handle;
+};
+// 连接被新版本标签页关闭：保存会明确失败并提示刷新；弹窗可关闭，方便先“导出工程”备份
+UI.showStorageStale = function () {
+  return UI.modal({
+    title: '需要刷新页面', width: '480px',
+    content: h('div', {class:'confirm-text'},
+      h('p', null, '另一个标签页打开了更新版本的页面，本页的数据库连接已关闭。'),
+      h('p', null, '本页的修改暂时无法保存。请先关闭那个标签页，在这里“导出工程”备份，然后刷新页面。')),
+    actions: [{label:'先导出备份'}, {label:'刷新页面', kind:'primary', onClick: function () { location.reload(); }}]
+  });
 };
 
 UI.showMenu = function (x, y, items) {

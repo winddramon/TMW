@@ -1109,9 +1109,12 @@ UI.openAssetLibrary = function () {
       listBox.replaceChildren(h('div', {class:'asset-empty empty-note'}, '没有名称包含“' + query.trim() + '”的素材。'));
       return;
     }
+    const p = App.project();
     listBox.replaceChildren(h('ul', {class:'list asset-list'}, shown.map(function (a) {
+      // 列表行只加载缩略图：已缓存的同步赋 src，其余先显示占位再按需生成（不赋完整素材 dataUrl）
+      const thumb = p ? Thumbs.peek(p.id, a.id) : null;
       return h('li', {class:'list-item asset-row', 'data-asset-id': a.id},
-        h('img', {class:'asset-thumb', src: a.dataUrl, alt: a.name + ' 的缩略图', draggable:'false'}),
+        h('img', Object.assign({class:'asset-thumb', alt: a.name + ' 的缩略图', draggable:'false', 'data-asset-id': a.id}, thumb ? {src: thumb} : null)),
         h('div', {class:'asset-info'},
           h('div', {class:'name', title: a.name + '（' + a.w + '×' + a.h + ' 像素）'}, a.name),
           h('div', {class:'asset-meta'}, a.w + '×' + a.h + ' 像素')),
@@ -1121,6 +1124,19 @@ UI.openAssetLibrary = function () {
           btn('删除', function () { Actions.deleteAsset(a.id).then(function () { UI.refreshAssetLibrary(); }); }, {cls:'small asset-delete', title:'删除素材（可撤销）'})
         ));
     })));
+    if (p) {
+      const missing = shown.filter(function (a) { return !Thumbs.peek(p.id, a.id); }).map(function (a) { return a.id; });
+      if (missing.length) {
+        Thumbs.prioritize(p.id, missing);   // 当前可见行优先
+        missing.forEach(function (id) {
+          const img = listBox.querySelector('img.asset-thumb[data-asset-id="' + CSS.escape(id) + '"]');
+          Thumbs.request(p.id, id, function (url) {
+            if (!img || !img.isConnected) return;
+            if (url) img.src = url; else img.setAttribute('data-thumb', 'failed');   // 失败只显示占位，不退回原图
+          });
+        });
+      }
+    }
   };
   filter.addEventListener('input', function () { query = filter.value; refresh(); });
   const handle = UI.modal({
@@ -2613,6 +2629,35 @@ UI.toast = function (msg, kind, ms) {
   const life = ms || 3200;
   setTimeout(function () { el.classList.add('hide'); }, life);
   setTimeout(function () { el.remove(); }, life + 300);
+};
+
+// 存储升级被其他标签页阻塞：不能静默降级，也不能靠点遮罩或右上角关闭（此时还没有任何工程可导出）
+UI.showStorageBlocked = function (reason) {
+  const handle = UI.modal({
+    title: '需要关闭其他标签页', width: '480px',
+    content: h('div', {class:'confirm-text'},
+      h('p', null, '本页需要把本地数据库升级到新版本，但另一个标签页还开着旧版页面，占用了数据库。'),
+      h('p', null, '请先关闭其他标签页，然后点“刷新页面”重试。'),
+      h('p', null, '为避免看不到已有工程、或把数据另存到另一处，这里不会降级到其他存储。' + (reason ? '（' + reason + '）' : ''))),
+    actions: [{label:'刷新页面', kind:'primary', onClick: function () { location.reload(); }}]
+  });
+  const backdrop = handle.box.parentNode;
+  backdrop.style.pointerEvents = 'none';
+  handle.box.style.pointerEvents = 'auto';
+  const x = handle.box.querySelector('.modal-close');
+  if (x) x.remove();
+  $('save-status').textContent = '需要刷新页面';
+  return handle;
+};
+// 连接被新版本标签页关闭：保存会明确失败并提示刷新；弹窗可关闭，方便先“导出工程”备份
+UI.showStorageStale = function () {
+  return UI.modal({
+    title: '需要刷新页面', width: '480px',
+    content: h('div', {class:'confirm-text'},
+      h('p', null, '另一个标签页打开了更新版本的页面，本页的数据库连接已关闭。'),
+      h('p', null, '本页的修改暂时无法保存。请先关闭那个标签页，在这里“导出工程”备份，然后刷新页面。')),
+    actions: [{label:'先导出备份'}, {label:'刷新页面', kind:'primary', onClick: function () { location.reload(); }}]
+  });
 };
 
 UI.showMenu = function (x, y, items) {
