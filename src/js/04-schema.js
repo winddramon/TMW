@@ -493,8 +493,11 @@ Schema.normalizeCombat = function (raw, p) {
 // ---------- 角色卡 ----------
 // 角色卡是纯文本，统一存在工程级卡库 project.cards 里；棋子只保存 cardId 引用和各自的绑定时间，
 // 复制 / 粘贴 / 复制场景只复制引用，共享同一张卡（修改其一需要显式编辑共享卡或给该棋子更换新卡）。
-// cardInfo 从文本里读出名字（第一行非空文字，去掉 Markdown 标记）和最大生命值 / 最大法力值 / 最大精神值；
-// 格式不统一时尽量识别。HP 可写生命值 / 生命 / 体力，MP 可写法力值 / 法力，SP 可写精神值 / 精神。
+// cardInfo 从文本里读出名字（第一行非空文字，去掉 Markdown 标记）、最大生命值 / 最大法力值 / 最大精神值、回避、
+// 九项本体抗性，以及护盾 / 装甲两个池的数值与附带抗性；格式不统一时尽量识别。
+// HP 可写生命值 / 生命 / 体力，MP 可写法力值 / 法力，SP 可写精神值 / 精神。
+// 卡文里有“分类：…载具…”行时按载具卡解析：生命值行里的“A+B装甲”拆成生命 A、装甲值 B，回避取公式里的基础值，
+// 法力 / 精神不适用，死阈为 0（生命值降到 0 即击毁），尺寸取最大边长。
 Schema.cardNameOf = function (lines) {
   for (const raw of lines) {
     let s = raw.replace(/[\u00a0\u3000\t]/g, ' ').trim();
@@ -521,18 +524,54 @@ const CARD_EVASION_SOURCE = '(?:回避|闪避)(?:值)?';
 const CARD_RESIST_ALIASES = [
   ['all', ['全抗性', '全抗']],
   ['physical', ['物理伤害抗性', '物理抗性', '护甲', '甲抗']],
-  ['magic', ['法术伤害抗性', '魔法伤害抗性', '法术抗性', '魔法抗性', '法抗', '魔抗']],
-  ['fire', ['火焰伤害抗性', '火焰抗性', '火抗']],
-  ['cold', ['寒冷伤害抗性', '寒冷抗性', '冰冻抗性', '冰抗']],
-  ['lightning', ['雷电伤害抗性', '雷电抗性', '闪电抗性', '雷抗']],
-  ['radiant', ['光耀伤害抗性', '光耀抗性', '光抗']],
-  ['necrotic', ['暗蚀伤害抗性', '暗蚀抗性', '暗抗']],
-  ['acid', ['酸蚀伤害抗性', '酸蚀抗性', '酸性抗性', '酸伤害抗性', '酸抗性', '酸抗']],
-  ['poison', ['毒素伤害抗性', '毒素抗性', '毒伤害抗性', '毒抗性', '毒抗']]
+  ['magic', ['法术伤害抗性', '魔法伤害抗性', '法术抗性', '魔法抗性', '法抗', '魔抗', '抗法', '抗魔']],
+  ['fire', ['火焰伤害抗性', '火焰抗性', '火抗', '抗火']],
+  ['cold', ['寒冷伤害抗性', '寒冷抗性', '冰冻抗性', '冰抗', '抗冰']],
+  ['lightning', ['雷电伤害抗性', '雷电抗性', '闪电抗性', '雷抗', '抗雷']],
+  ['radiant', ['光耀伤害抗性', '光耀抗性', '光抗', '抗光']],
+  ['necrotic', ['暗蚀伤害抗性', '暗蚀抗性', '暗抗', '抗暗']],
+  ['acid', ['酸蚀伤害抗性', '酸蚀抗性', '酸性抗性', '酸伤害抗性', '酸抗性', '酸抗', '抗酸']],
+  ['poison', ['毒素伤害抗性', '毒素抗性', '毒伤害抗性', '毒抗性', '毒抗', '抗毒']]
 ];
 const CARD_RESIST_LOOKUP = new Map();
 CARD_RESIST_ALIASES.forEach(function (entry) { entry[1].forEach(function (name) { CARD_RESIST_LOOKUP.set(name, entry[0]); }); });
 const CARD_RESIST_SOURCE = '(?:' + Array.from(CARD_RESIST_LOOKUP.keys()).sort(function (a, b) { return b.length - a.length; }).join('|') + ')';
+// 护盾 / 装甲池在卡上的标签：独立成行（“装甲值：50”“最大装甲值：30”“护盾 20”），
+// 或写在 HP 等属性行的同行（“HP 60 装甲30”“HP 120（装甲120）”“HP 200+50装甲”）。
+const CARD_POOL_SOURCE = '(?:最大)?(?:护盾值|护盾|装甲值|装甲)';
+// 伤害类型的短名：用于“弱雷3”“除雷电之外元素抗性3”“毒以外全抗2”“法术弱点2”“2点暗蚀和火焰抗性”这些写法。
+const CARD_TYPE_SOURCE = '法术|魔法|火焰|寒冷|冰冻|雷电|闪电|光耀|暗蚀|酸蚀|毒素|物理|法|魔|火|冰|寒|雷|光|暗|酸|毒';
+const CARD_TYPE_LOOKUP = {
+  '法术': 'magic', '魔法': 'magic', '法': 'magic', '魔': 'magic',
+  '火焰': 'fire', '火': 'fire',
+  '寒冷': 'cold', '冰冻': 'cold', '冰': 'cold', '寒': 'cold',
+  '雷电': 'lightning', '闪电': 'lightning', '雷': 'lightning',
+  '光耀': 'radiant', '光': 'radiant',
+  '暗蚀': 'necrotic', '暗': 'necrotic',
+  '酸蚀': 'acid', '酸': 'acid',
+  '毒素': 'poison', '毒': 'poison',
+  '物理': 'physical'
+};
+// “元素”指火、冰、雷、光、暗五项（不含酸、毒）；“元素与法术抗性”再加法术。
+const CARD_ELEMENT_TYPES = ['fire', 'cold', 'lightning', 'radiant', 'necrotic'];
+// 一行里可以出现的抗性写法（按优先级排列；位置重叠时取靠前、优先级高的）。
+// 第 1–3、5 种既可以把数值写在标签后面，也可以写在标签前面（“3点元素与法术抗性”）；第 4 种只接受数值在前。
+// 数值在前的写法里捕获组 1 是数值，其余捕获组是标签里的类型名 / 组合：
+//   1 除X之外 / 除X以外的（元素和法术抗性 | 元素抗性）→ 元素组去掉 X（带“法术”的再加法术）
+//   2 X以外全抗                                  → 除 X 外的八项
+//   3 弱X、X弱点                                 → X 的弱点（负修正）
+//   4 N点X和Y抗性                                → 数值在前的单项组合
+//   5 元素与 / 及 / 和法术抗性、元素抗性           → 元素组（+法术）
+//   6 CARD_RESIST_ALIASES 里的单项与全抗           → 原有写法
+const CARD_RESIST_FORMS = [
+  { kind: 'group-except', re: new RegExp('(?:(\\d+)点)?除(' + CARD_TYPE_SOURCE + ')(?:之外|以外)的?(元素(?:和|与|及)法术抗性|元素抗性)') },
+  { kind: 'all-except', re: new RegExp('(?:(\\d+)点)?(' + CARD_TYPE_SOURCE + ')以外全抗性?') },
+  { kind: 'weak', re: new RegExp('(?:(\\d+)点)?弱(' + CARD_TYPE_SOURCE + ')') },
+  { kind: 'weak', re: new RegExp('(?:(\\d+)点)?(' + CARD_TYPE_SOURCE + ')弱点') },
+  { kind: 'types', re: new RegExp('(\\d+)点((?:' + CARD_TYPE_SOURCE + ')(?:(?:和|与|及|、)(?:' + CARD_TYPE_SOURCE + '))*)抗性') },
+  { kind: 'group', re: /(?:(\d+)点)?(?:元素(?:与|及|和)法术抗性|元素抗性)/ },
+  { kind: 'alias', re: new RegExp(CARD_RESIST_SOURCE) }
+];
 // 只有“以数值标签开头”的行才当作属性行。角色卡正文里常出现“5HP（0/7）1MP（0/7）1SP（0/7）”
 // 这类升级点数说明、“5HP/1SP/1MP 为 1 点”这类消耗说明，以及“失去 1 点精神”这类叙述；
 // 这些行里的数字不是棋子的属性，不能因为同一行出现了 HP / MP / SP 字样就拿来当最大值。
@@ -678,7 +717,8 @@ Schema.cardStatValue = function (seg, min) {
 // 只解析通过 Schema.cardStatLine 判定的属性行：从一行里找出三类数值标签（同一行可以出现多个），
 // 分别返回识别到的最大生命值 / 最大法力值 / 最大精神值；不是属性行时三项都是 null。
 // 识别不到的那一项是 null。HP 最低为 1；MP / SP 的 0 是合法上限（例如不会施法的角色 MP 0），所以最低为 0。
-Schema.cardStatsOf = function (line) {
+// opts.vehicle 为真时按载具卡解析（“生命值：A+B” 拆成生命 A + 装甲 B）。
+Schema.cardStatsOf = function (line, opts) {
   const text = Schema.cardStatLine(line);
   if (text === null) return { hp: null, mp: null, sp: null };
   const re = new RegExp(CARD_STAT_SOURCE, 'gi');
@@ -691,7 +731,15 @@ Schema.cardStatsOf = function (line) {
   const out = { hp: null, mp: null, sp: null };
   marks.forEach(function (mk, i) {
     if (out[mk.kind] !== null) return;
-    const seg = text.slice(mk.end, i + 1 < marks.length ? marks[i + 1].index : text.length);
+    let seg = text.slice(mk.end, i + 1 < marks.length ? marks[i + 1].index : text.length);
+    if (mk.kind === 'hp') {
+      // “HP 200+50装甲”“HP 80生命值+20装甲”：+N装甲 是装甲值，不计入生命值
+      seg = seg.replace(/\+\s*\d+\s*装甲(?:值)?/g, '');
+      if (opts && opts.vehicle) {
+        const vm = /^\s*[:：=]?\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(seg);
+        if (vm) seg = vm[1];
+      }
+    }
     const val = Schema.cardStatValue(seg, mk.kind === 'hp' ? 1 : 0);
     if (val !== null) out[mk.kind] = val;
   });
@@ -703,7 +751,8 @@ Schema.cardMpOf = function (line) { return Schema.cardStatsOf(line).mp; };
 Schema.cardSpOf = function (line) { return Schema.cardStatsOf(line).sp; };
 // 从一行里读取回避：只接受独立的属性行，或已经以 HP / MP / SP 等属性开头的同行数据。
 // 支持“回避：18”“回避18”“**闪避** 18”“SP 11  回避18”；不读取说明文字中的闪避加成。
-Schema.cardEvasionOfLine = function (line) {
+// opts.vehicle 为真时，公式没有最终结果就取开头的常数作基础值（“15+需求技能溢出值/4”→ 15）；“驾驶员回避-2”没有基础值。
+Schema.cardEvasionOfLine = function (line, opts) {
   const s = Schema.cardAttrText(line);
   if (!s) return null;
   const attrStat = Schema.cardStatLine(line) !== null;
@@ -718,90 +767,259 @@ Schema.cardEvasionOfLine = function (line) {
     if (valueStart !== '' && !/^(?:[:：=]|[+\-＋－]?\s*\d|[为是])/.test(valueStart)) return;
     const next = marks[idx + 1];
     const seg = rest.slice(0, next ? next.index - mk.end : rest.length);
-    const val = Schema.cardStatValue(seg, 0);
+    let val = Schema.cardStatValue(seg, 0);
+    if (val === null && opts && opts.vehicle) {
+      const base = /^\s*[:：=]?\s*(\d+)\s*\+/.exec(seg);
+      if (base) val = Number(base[1]);
+    }
     if (val !== null) mk.value = val;
   });
   const hit = marks.find(function (mk) { return mk.value !== undefined; });
   return hit ? hit.value : null;
 };
-// 从一行属性里读取抗性，返回 { fire: 3, cold: -2, all: 1 } 这样的“单项原始值 / 全抗”映射。
-// 只有独立抗性属性行，或已经以 HP / MP / SP / 回避等属性开头的同行才参与识别；
-// 每个字段取本行第一个可解析的结果，后面的叙述和条件说明不进入数值。
+// 独立成行的护盾 / 装甲属性行：“装甲值：50”“最大装甲值：30”“护盾 20”。标签后必须是数值或分隔符，
+// “装甲存在时…”“装甲耗尽后…”这类叙述不算。
+Schema.cardPoolLine = function (line) {
+  const s = Schema.cardAttrText(line);
+  const m = new RegExp('^' + CARD_POOL_SOURCE).exec(s);
+  if (!m) return null;
+  const rest = s.slice(m[0].length).replace(/^[\s*_`]+/, '');
+  if (rest !== '' && !/^(?:[:：=]|[+\-＋－]?\s*\d|[为是])/.test(rest)) return null;
+  return { pool: /护盾/.test(m[0]) ? 'shield' : 'armor', end: m[0].length };
+};
+// 括号里带条件词（若 / 如果 / 当 / 则 / 或者 / 或）的描述是条件说明：夹在里面的护盾 / 装甲数值不计入。
+function cardConditionalAround(s, index) {
+  const before = s.slice(0, index);
+  const open = before.lastIndexOf('('), close = before.lastIndexOf(')');
+  if (open <= close) return false;
+  const end = s.indexOf(')', index);
+  return /若|如果|假如|当|则|或者|或/.test(s.slice(open, end < 0 ? s.length : end + 1));
+}
+// 一行里的护盾 / 装甲数值。独立成行时取该行的数值；HP / MP / SP 等属性行则找同行的“装甲30”“护盾 10”“+50装甲”。
+// opts.vehicle 为真时，生命值行里的“A+B”（没写“装甲”二字）按 生命 A + 装甲 B 解释。
+Schema.cardPoolsOf = function (line, opts) {
+  const out = { shield: null, armor: null };
+  const s = Schema.cardAttrText(line);
+  if (!s) return out;
+  const poolLine = Schema.cardPoolLine(line);
+  if (poolLine) {
+    const val = Schema.cardStatValue(s.slice(poolLine.end), 0);
+    if (val !== null) out[poolLine.pool] = val;
+    return out;
+  }
+  if (Schema.cardStatLine(line) === null) return out;
+  const re = /(?:(护盾|装甲)(?:值)?\s*[:：=]?\s*(\d+))|(?:\+\s*(\d+)\s*(护盾|装甲)(?:值)?)/g;
+  let m;
+  while ((m = re.exec(s))) {
+    if (cardConditionalAround(s, m.index)) continue;
+    const key = (m[1] || m[4]) === '护盾' ? 'shield' : 'armor';
+    if (out[key] === null) out[key] = Number(m[2] !== undefined ? m[2] : m[3]);
+  }
+  if (opts && opts.vehicle && out.armor === null) {
+    const vm = /^(?:最大)?(?:HP|生命值|生命|体力)(?![A-Za-z])\s*[:：=]?\s*(\d+)\s*\+\s*(\d+)\s*$/i.exec(s);
+    if (vm) out.armor = Number(vm[2]);
+  }
+  return out;
+};
+// 载具判定：卡文里有“分类：…载具…”行（地面 / 水面 / 空中 / 特殊载具等）就按载具卡解析。
+Schema.cardVehicleLine = function (line) {
+  return /^分类\s*[:：].*载具/.test(Schema.cardAttrText(line));
+};
+// 载具尺寸：“尺寸：2x3（体型3）”“体型：2x2”→ 取最大边长（棋子是正方形）。
+Schema.cardSizeOf = function (line) {
+  const m = /^(?:尺寸|体型)\s*[:：]\s*(\d+)\s*[xX×*]\s*(\d+)/.exec(Schema.cardAttrText(line));
+  return m ? Math.max(Number(m[1]), Number(m[2])) : null;
+};
+// “（装甲耗尽后…）”说明：装甲值耗尽后这一项变成多少。
+// 下降为 N / 下降到 N / 下降至 N / 降至 N / 降为 N / 为 N → N；下降 N → 原值减 N；减半 → 向下取整；失去 → 0。
+function cardDepleteAfter(seg, value) {
+  const m = /\(\s*装甲耗尽后([^)]*)\)/.exec(seg);
+  if (!m) return null;
+  const body = m[1];
+  if (/失去/.test(body)) return 0;
+  if (/减半/.test(body)) return Math.floor(value / 2);
+  let n = /(?:下降|降)(?:为|到|至)\s*(\d+)/.exec(body);
+  if (n) return Number(n[1]);
+  n = /(?:下降|降)\s*(\d+)/.exec(body);
+  if (n) return Math.max(0, value - Number(n[1]));
+  n = /为\s*(\d+)/.exec(body);
+  return n ? Number(n[1]) : null;
+}
+// 从一行属性里读取抗性，返回 { fields, found }（没有可解析的字段时为 null）。
+// fields 是按出现顺序排列的字段：{ types, value, after, weak, pool }——types 是覆盖的伤害类型（'all' 表示全抗），
+// after 是“装甲耗尽后”的值（没写为 null），weak 表示弱点（负修正），pool 表示这是“护盾存在时 / 装甲存在时”的池附带抗性。
+// found 是兼容旧接口的“单项原始值 / 全抗”映射（只含单项与全抗，各取本行第一个可解析的结果）。
+// 只有独立抗性属性行，或已经以 HP / MP / SP / 护盾 / 装甲等属性开头的同行才参与识别；后面的叙述和条件说明不进入数值。
 Schema.cardResistanceOfLine = function (line) {
   const s = Schema.cardAttrText(line);
   if (!s) return null;
-  const attrStat = Schema.cardStatLine(line) !== null;
-  const re = new RegExp(CARD_RESIST_SOURCE, 'g'), marks = [];
-  let m;
-  while ((m = re.exec(s))) marks.push({ index: m.index, end: m.index + m[0].length, key: CARD_RESIST_LOOKUP.get(m[0]) });
-  if (!marks.length) return null;
-  if (marks[0].index !== 0 && !attrStat) return null;   // 说明文字里顺带提到的抗性不是属性
-  const found = {};
-  marks.forEach(function (mk, idx) {
-    const rest = s.slice(mk.end);
-    // 标签后必须是分隔符、正负号或数字（或紧跟下一个字段的空白）；“抗性说明”“护甲附魔”不算。
-    const valueStart = rest.replace(/^[\s*_`]+/, '');
-    if (valueStart !== '' && !/^(?:[:：=]|[+\-＋－]?\s*\d|[为是])/.test(valueStart)) return;
-    const next = marks[idx + 1];
-    const seg = rest.slice(0, next ? next.index - mk.end : rest.length);
-    const val = Schema.cardStatValue(seg, -9999);
-    if (val !== null && found[mk.key] === undefined) found[mk.key] = val;
+  const attrStat = Schema.cardStatLine(line) !== null || Schema.cardPoolLine(line) !== null;
+  // “护盾存在时…”“装甲存在时…”之后的抗性字段算作对应池的附带抗性
+  const zones = [];
+  const zoneRe = /(护盾|装甲)存在时/g;
+  let zm;
+  while ((zm = zoneRe.exec(s))) zones.push({ pool: zm[1] === '护盾' ? 'shield' : 'armor', end: zm.index + zm[0].length });
+  const marks = [];
+  CARD_RESIST_FORMS.forEach(function (form, order) {
+    const re = new RegExp(form.re.source, 'g');
+    let m;
+    while ((m = re.exec(s))) marks.push({ index: m.index, end: m.index + m[0].length, order: order, form: form, m: m });
   });
-  return Object.keys(found).length ? found : null;
+  if (!marks.length) return null;
+  marks.sort(function (a, b) { return a.index - b.index || a.order - b.order; });
+  const picked = [];
+  let lastEnd = -1;
+  marks.forEach(function (mk) { if (mk.index >= lastEnd) { picked.push(mk); lastEnd = mk.end; } });
+  if (picked[0].index !== 0 && !attrStat) return null;   // 说明文字里顺带提到的抗性不是属性
+  const fields = [], found = {};
+  picked.forEach(function (mk, idx) {
+    const form = mk.form, m = mk.m;
+    const lead = form.kind === 'alias' ? undefined : m[1];   // 数值在前的写法：捕获组 1 是数值
+    let types, weak = false, value = null, after = null;
+    if (form.kind === 'group-except') {
+      const skip = CARD_TYPE_LOOKUP[m[2]];
+      types = CARD_ELEMENT_TYPES.filter(function (t) { return t !== skip; });
+      if (/法术/.test(m[3])) types = ['magic'].concat(types);
+    } else if (form.kind === 'all-except') {
+      const skip = CARD_TYPE_LOOKUP[m[2]];
+      types = Schema.RESISTANCE_TYPES.map(function (t) { return t.id; }).filter(function (t) { return t !== skip; });
+    } else if (form.kind === 'weak') {
+      types = [CARD_TYPE_LOOKUP[m[2]]]; weak = true;
+    } else if (form.kind === 'types') {
+      types = m[2].split(/和|与|及|、/).map(function (n) { return CARD_TYPE_LOOKUP[n]; }).filter(Boolean);
+    } else if (form.kind === 'group') {
+      types = /法术/.test(m[0]) ? ['magic'].concat(CARD_ELEMENT_TYPES) : CARD_ELEMENT_TYPES.slice();
+    } else {
+      types = [CARD_RESIST_LOOKUP.get(m[0])];
+    }
+    const next = picked[idx + 1];
+    const seg = s.slice(mk.end, next ? next.index : s.length);
+    if (lead !== undefined) {
+      value = Number(lead);
+    } else {
+      // 标签后必须是分隔符、正负号或数字（或紧跟下一个字段的空白）；“抗性说明”“护甲附魔”不算。“护甲 防护6”里的“防护”只是数值前的说明词。
+      const valueStart = seg.replace(/^[\s*_`]+/, '');
+      const guardWord = form.kind === 'alias' && m[0] === '护甲' && /^防护\s*\d/.test(valueStart);
+      if (valueStart !== '' && !guardWord && !/^(?:[:：=]|[+\-＋－]?\s*\d|[为是])/.test(valueStart)) return;
+      value = Schema.cardStatValue(guardWord ? seg.replace(/^[\s*_`]*防护\s*/, '') : seg, -9999);
+      if (value === null) return;
+    }
+    after = cardDepleteAfter(seg, value);
+    let pool = null;
+    zones.forEach(function (z) { if (z.end <= mk.index) pool = z.pool; });
+    fields.push({ types: types, value: value, after: after, weak: weak, pool: pool });
+    if (form.kind === 'alias' && !pool && found[types[0]] === undefined) found[types[0]] = value;
+  });
+  return fields.length ? { fields: fields, found: found } : null;
 };
-// 返回 { name, maxHp, maxMp, maxSp, line, mpLine, spLine }；对应的 max 值为 null 表示没有识别到该项，
-// line / mpLine / spLine 是用到的那一行（同一行可能同时提供多项数据）。
+// 返回 { name, maxHp, maxMp, maxSp, evasion, resistances, ... }；对应的 max 值为 null 表示没有识别到该项，
+// line / mpLine / spLine / evasionLine / armorLine / shieldLine 是用到的那一行（同一行可能同时提供多项数据）。
+// vehicle 为真表示这是载具卡；armor / shield 是装甲值 / 护盾值；armorResistances / shieldResistances 是两个池的附带抗性。
 Schema.cardInfo = function (text) {
   const lines = String(text || '').split(/\r\n|\r|\n/);
   const out = { name: Schema.cardNameOf(lines), maxHp: null, maxMp: null, maxSp: null, evasion: null,
     line: null, mpLine: null, spLine: null, evasionLine: null,
-    resistances: Schema.defaultResistances(), allResist: null, resistanceLines: {} };
-  const rawResist = {};
+    resistances: Schema.defaultResistances(), allResist: null, resistanceLines: {},
+    vehicle: false, vehicleLine: null, size: null, sizeLine: null,
+    shield: null, shieldLine: null, armor: null, armorLine: null,
+    shieldResistances: Schema.defaultPoolResistances(), armorResistances: Schema.defaultPoolResistances() };
+  for (const raw of lines) {
+    if (Schema.cardVehicleLine(raw)) { out.vehicle = true; out.vehicleLine = String(raw).trim(); break; }
+  }
+  const opts = { vehicle: out.vehicle };
+  const own = {}, weak = {}, poolRes = { shield: {}, armor: {} };
+  let allField = null;
   for (const raw of lines) {
     const line = raw.replace(/[\u00a0\u3000\t]/g, ' ').replace(/＝/g, '=').trim();
     if (!line) continue;
-    const found = Schema.cardStatsOf(line);
+    const found = Schema.cardStatsOf(line, opts);
     if (out.maxHp === null && found.hp !== null) { out.maxHp = found.hp; out.line = line; }
     if (out.maxMp === null && found.mp !== null) { out.maxMp = found.mp; out.mpLine = line; }
     if (out.maxSp === null && found.sp !== null) { out.maxSp = found.sp; out.spLine = line; }
+    const pools = Schema.cardPoolsOf(raw, opts);
+    if (out.shield === null && pools.shield !== null) { out.shield = pools.shield; out.shieldLine = line; }
+    if (out.armor === null && pools.armor !== null) { out.armor = pools.armor; out.armorLine = line; }
     if (out.evasion === null) {
-      const ev = Schema.cardEvasionOfLine(raw);
+      const ev = Schema.cardEvasionOfLine(raw, opts);
       if (ev !== null) { out.evasion = ev; out.evasionLine = line; }
     }
     const res = Schema.cardResistanceOfLine(raw);
     if (res) {
-      Object.keys(res).forEach(function (key) {
-        if (key === 'all') {
-          if (out.allResist === null) { out.allResist = res.all; out.resistanceLines.all = line; }
-        } else if (rawResist[key] === undefined) {
-          rawResist[key] = res[key]; out.resistanceLines[key] = line;
+      res.fields.forEach(function (f) {
+        if (f.pool) {
+          const types = f.types.length === 1 && f.types[0] === 'all' ? Schema.RESISTANCE_TYPES.map(function (t) { return t.id; }) : f.types;
+          types.forEach(function (type) { if (poolRes[f.pool][type] === undefined) poolRes[f.pool][type] = f.value; });
+          return;
         }
+        if (f.weak) {
+          f.types.forEach(function (type) { if (weak[type] === undefined) weak[type] = f.value; });
+          return;
+        }
+        if (f.types.length === 1 && f.types[0] === 'all') {
+          if (!allField) { allField = { value: f.value, after: f.after }; out.allResist = f.value; out.resistanceLines.all = line; }
+          return;
+        }
+        f.types.forEach(function (type) {
+          if (own[type] === undefined) { own[type] = { value: f.value, after: f.after }; out.resistanceLines[type] = line; }
+        });
       });
     }
+    if (out.vehicle && out.size === null) {
+      const size = Schema.cardSizeOf(raw);
+      if (size !== null) { out.size = size; out.sizeLine = line; }
+    }
   }
-  const all = out.allResist === null ? 0 : out.allResist;
+  // 卡上有装甲值时，“装甲耗尽后…”之前的差额记为装甲池的附带抗性，本体抗性取耗尽后的值；否则全部记入本体。
+  const hasArmor = U.isNum(out.armor) && out.armor > 0;
+  const allFull = allField ? allField.value : 0, allAfter = allField && allField.after !== null ? allField.after : allFull;
+  const clamp = function (v) { return Math.max(-9999, Math.min(9999, v)); };
   Schema.RESISTANCE_TYPES.forEach(function (t) {
-    const own = rawResist[t.id] === undefined ? 0 : rawResist[t.id];
-    out.resistances[t.id] = Math.max(-9999, Math.min(9999, own + all));
+    const o = own[t.id], w = weak[t.id] || 0;
+    const full = (o ? o.value : 0) + allFull - w;
+    const after = (o && o.after !== null ? o.after : (o ? o.value : 0)) + allAfter - w;
+    const body = hasArmor ? after : full;
+    out.resistances[t.id] = clamp(body);
+    out.armorResistances[t.id] = clamp((hasArmor ? full - body : 0) + (poolRes.armor[t.id] || 0));
+    out.shieldResistances[t.id] = clamp(poolRes.shield[t.id] || 0);
   });
   return out;
+};
+// 卡库条目上随识别结果缓存的载具 / 池字段（绑定、重设、编辑共享卡时都从这里取）。
+Schema.cardPoolMeta = function (info) {
+  return {
+    vehicle: !!(info && info.vehicle), size: info && U.isNum(info.size) ? info.size : null,
+    shield: info && U.isNum(info.shield) ? info.shield : null, armor: info && U.isNum(info.armor) ? info.armor : null,
+    shieldResistances: Object.assign(Schema.defaultPoolResistances(), info && info.shieldResistances),
+    armorResistances: Object.assign(Schema.defaultPoolResistances(), info && info.armorResistances)
+  };
+};
+// 卡库条目缓存的识别结果是否与重新解析的结果一致（只改描述文字时不应重设引用它的棋子）。
+Schema.sameCardMeta = function (card, info) {
+  if (!card || !info) return false;
+  const num = function (v) { return U.isNum(v) ? v : null; };
+  return card.name === info.name && card.maxHp === info.maxHp && card.maxMp === info.maxMp && card.maxSp === info.maxSp
+    && num(card.evasion) === info.evasion && !!card.vehicle === !!info.vehicle && num(card.size) === info.size
+    && num(card.shield) === info.shield && num(card.armor) === info.armor
+    && Schema.sameResistances(card.resistances, info.resistances)
+    && Schema.sameResistances(card.shieldResistances, info.shieldResistances)
+    && Schema.sameResistances(card.armorResistances, info.armorResistances);
 };
 Schema.normalizeCard = function (c) {
   if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) return null;
   const info = Schema.cardInfo(c.text);
-  return {
+  return Object.assign({
     name: typeof c.name === 'string' ? c.name : '', text: c.text,
     maxHp: U.isNum(c.maxHp) ? c.maxHp : null, maxMp: U.isNum(c.maxMp) ? c.maxMp : null, maxSp: U.isNum(c.maxSp) ? c.maxSp : null,
     evasion: U.isNum(c.evasion) ? Math.round(c.evasion) : null,
     resistances: info.resistances,
     boundAt: typeof c.boundAt === 'string' ? c.boundAt : ''
-  };
+  }, Schema.cardPoolMeta(info));
 };
 // 角色卡库条目（project.cards[id]）：原文、识别结果和创建 / 更新时间都只存一份。
 Schema.normalizeCardEntry = function (c, id) {
   if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) return null;
   const info = Schema.cardInfo(c.text);
-  return {
+  return Object.assign({
     id: typeof c.id === 'string' && c.id ? c.id : (id || ''),
     name: typeof c.name === 'string' ? c.name : info.name,
     text: c.text,
@@ -810,7 +1028,7 @@ Schema.normalizeCardEntry = function (c, id) {
     evasion: info.evasion,
     resistances: Object.assign(Schema.defaultResistances(), info.resistances),
     createdAt: typeof c.createdAt === 'string' ? c.createdAt : '', updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : ''
-  };
+  }, Schema.cardPoolMeta(info));
 };
 Schema.cardOfToken = function (p, t) {
   if (!p || !t || typeof t.cardId !== 'string' || !t.cardId || !p.cards) return null;
@@ -1056,8 +1274,8 @@ Schema.migrate = function (p) {
             id = U.uid('card');
             while (p.cards[id]) id = U.uid('card');
             const c = Schema.normalizeCard(legacy) || { name: '', text: legacy.text, maxHp: null, maxMp: null, maxSp: null, boundAt: '' };
-            p.cards[id] = { id: id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, evasion: c.evasion, resistances: c.resistances,
-              createdAt: c.boundAt || now, updatedAt: c.boundAt || now };
+            p.cards[id] = Object.assign({ id: id, name: c.name, text: c.text, maxHp: c.maxHp, maxMp: c.maxMp, maxSp: c.maxSp, evasion: c.evasion, resistances: c.resistances,
+              createdAt: c.boundAt || now, updatedAt: c.boundAt || now }, Schema.cardPoolMeta(Schema.cardInfo(c.text)));
             byText.set(legacy.text, id);
           }
           t.cardId = id;

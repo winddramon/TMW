@@ -172,6 +172,7 @@ input:disabled { opacity: .55; cursor: not-allowed; }
 .card-row .card-row-name { flex: 0 1 auto; font-weight: 600; color: var(--text); cursor: default; }
 .card-row-usage { color: #9fc3ff; background: #24344f; border-radius: 999px; padding: 1px 7px; font-size: 11px; white-space: nowrap; }
 .card-row-usage.unused { color: var(--muted); background: var(--panel-3); }
+.card-row-tag { color: #ffd58a; background: #4a3a1c; border-radius: 999px; padding: 1px 7px; font-size: 11px; white-space: nowrap; }
 .card-row-preview { color: var(--text); opacity: .78; font-size: 12px; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-row-meta { white-space: nowrap; }
 .card-row .card-actions { display: flex; align-items: center; gap: 4px; flex: none; }

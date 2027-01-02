@@ -1089,7 +1089,8 @@ UI.openAssetLibrary = function () {
   const root = h('div', {class:'asset-library', id:'asset-library'},
     h('div', {class:'asset-toolbar'},
       filter,
-      btn('导入图片', function () { $('file-token').click(); }, {id:'btn-asset-import', cls:'small', title:'导入一张新的棋子图片素材'})
+      btn('导入图片', function () { $('file-token').click(); }, {id:'btn-asset-import', cls:'small', title:'导入一张新的棋子图片素材'}),
+      btn('清理未使用素材', function () { Actions.cleanupUnusedAssets(); }, {id:'btn-clean-unused-assets', cls:'small', title:'清理未使用素材：删除当前工程中没有被任何棋子使用的图片素材（可撤销）'})
     ),
     count,
     listBox
@@ -1454,7 +1455,7 @@ function renderTokenPanel(scene, t) {
     const th = App.deathThreshold(t), max = t.data.hpMax;
     const hasMax = U.isNum(max) && max > 0;
     let hint = hasMax
-      ? (U.isNum(t.data.deathThreshold) ? '生命值降到 -' + U.fmt(th) + ' 时死亡。' : '留空：取最大生命值的一半（当前 ' + U.fmt(th) + '），生命值降到 -' + U.fmt(th) + ' 时死亡。')
+      ? (U.isNum(t.data.deathThreshold) ? (th === 0 ? '生命值降到 0 时死亡（没有死阈）。' : '生命值降到 -' + U.fmt(th) + ' 时死亡。') : '留空：取最大生命值的一半（当前 ' + U.fmt(th) + '），生命值降到 -' + U.fmt(th) + ' 时死亡。')
       : '没有最大生命值时不显示死阈条。';
     if (hasMax && U.isNum(t.data.hpCurrent) && t.data.hpCurrent <= 0) {
       hint += App.isDead(t) ? '已死亡。' : '已进入死阈，还差 ' + U.fmt(th + t.data.hpCurrent) + ' 点。';
@@ -1528,13 +1529,60 @@ UI.cardResistanceSourceLines = function (info) {
 // 角色卡面板上的识别结果摘要（沿用“卡片生命值：…”的写法，后面补上法力值、精神值、回避和抗性）
 UI.cardStatSummary = function (card) {
   const bits = [];
+  if (card.vehicle) bits.push('载具卡');
   if (card.maxHp !== null && card.maxHp !== undefined) bits.push('卡片生命值：' + card.maxHp);
   if (card.maxMp !== null && card.maxMp !== undefined) bits.push('卡片法力值：' + card.maxMp);
   if (card.maxSp !== null && card.maxSp !== undefined) bits.push('卡片精神值：' + card.maxSp);
   if (card.evasion !== null && card.evasion !== undefined) bits.push('卡片回避值：' + card.evasion);
+  if (card.shield !== null && card.shield !== undefined) bits.push('卡片护盾值：' + card.shield);
+  if (card.armor !== null && card.armor !== undefined) bits.push('卡片装甲值：' + card.armor);
   const res = UI.resistanceBits(card.resistances);
   if (res.length) bits.push('卡片抗性：' + res.join('、'));
-  return bits.length ? bits.join(' · ') : '没有从卡片识别到生命值、法力值、精神值、回避值或抗性';
+  const armorBits = UI.resistanceBits(card.armorResistances);
+  if (armorBits.length) bits.push('装甲附带抗性：' + armorBits.join('、'));
+  const shieldBits = UI.resistanceBits(card.shieldResistances);
+  if (shieldBits.length) bits.push('护盾附带抗性：' + shieldBits.join('、'));
+  return bits.length ? bits.join(' · ') : '没有从卡片识别到生命值、法力值、精神值、回避值、抗性、护盾值或装甲值';
+};
+// 角色卡识别结果的文字说明：绑定对话框（verb = '绑定'）与编辑共享卡对话框（verb = '保存'）共用。
+// 载具卡（“分类：…载具…”）额外说明法力 / 精神清空、死阈为 0、回避取基础值和尺寸；带护盾 / 装甲的卡说明会写入池。
+UI.cardInfoHint = function (r, verb) {
+  const bind = verb !== '保存';
+  const resBits = UI.resistanceBits(r.resistances);
+  const hasResLines = Object.keys(r.resistanceLines).length > 0;
+  const hasPools = r.shield !== null || r.armor !== null;
+  const nothing = r.maxHp === null && r.maxMp === null && r.maxSp === null && r.evasion === null && !hasResLines && !hasPools && !r.vehicle;
+  const found = [];
+  if (r.maxHp !== null) found.push('最大生命值 ' + r.maxHp);
+  if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
+  if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
+  if (r.evasion !== null) found.push('回避值 ' + r.evasion);
+  if (hasResLines) found.push('抗性 ' + (resBits.length ? resBits.join('、') : '均为 0'));
+  if (r.shield !== null) found.push('护盾值 ' + r.shield);
+  if (r.armor !== null) found.push('装甲值 ' + r.armor);
+  const hasVitals = r.maxHp !== null || r.maxMp !== null || r.maxSp !== null;
+  const resetNote = verb + '后棋子的九项抗性会按角色卡重设（全抗已计入；未写的类型为 0）。';
+  let text = (r.name ? '名字：' + r.name + '。' : (bind ? '没有读到名字，棋子名称保持不变。' : '没有读到名字。')) +
+    (r.vehicle ? '识别为载具卡。' : '') +
+    (found.length ? '识别到' + found.join('、') + '。' + (bind
+      ? (hasVitals ? '绑定后对应的当前生命值 / 法力值 / 精神值会重置为最大值；' : '') + (r.evasion !== null ? '棋子的回避值会更新为识别值。' : '')
+      : '保存后若卡名或数值有变化，会同步引用它的棋子。')
+      : (bind ? '未识别到生命值、法力值、精神值或回避值：可以绑定，棋子的生命值、法力值和精神值保持不变，回避值会清空。' : '未识别到生命值、法力值、精神值或回避值：只更新卡文。')) +
+    resetNote;
+  const armorBits = UI.resistanceBits(r.armorResistances), shieldBits = UI.resistanceBits(r.shieldResistances);
+  if (hasPools) {
+    text += '卡上的护盾值 / 装甲值会写入棋子的护盾 / 装甲池' +
+      (armorBits.length ? '（装甲池附带抗性：' + armorBits.join('、') + '）' : '') +
+      (shieldBits.length ? '（护盾池附带抗性：' + shieldBits.join('、') + '）' : '') + '；卡上没写的池保持原样。';
+  }
+  if (r.vehicle) {
+    text += '载具没有法力 / 精神：这两项会清空；装甲值写入装甲池（卡上没写按 0）；死阈为 0（生命值降到 0 即击毁）；' +
+      (r.evasion === null ? '卡上的回避取决于驾驶员、没有基础值：回避留空；' : '回避按基础值写入，驾驶员加成请手动调整；') +
+      (r.size !== null ? '尺寸按最大边长 ' + r.size + ' 格。' : '');
+  }
+  const sources = [];
+  [r.vehicleLine, r.line, r.mpLine, r.spLine, r.evasionLine, r.shieldLine, r.armorLine, r.sizeLine].concat(UI.cardResistanceSourceLines(r)).forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
+  return { text: text, nothing: nothing, sources: sources.length ? '来源：' + sources.join(' / ') : '' };
 };
 // 角色卡：查看窗口（只读纯文本）
 UI.showCardText = function (title, text) {
@@ -1574,27 +1622,10 @@ UI.openCardBind = function (tokenId) {
   const src = h('div', {class:'muted small-text'});
   function refresh() {
     if (!ta.value.trim()) { hint.textContent = ''; hint.className = 'muted small-text'; src.textContent = ''; return; }
-    const r = Schema.cardInfo(ta.value);
-    const resBits = UI.resistanceBits(r.resistances);
-    const hasResLines = Object.keys(r.resistanceLines).length > 0;
-    const nothing = r.maxHp === null && r.maxMp === null && r.maxSp === null && r.evasion === null && !hasResLines;
-    hint.className = 'small-text' + (nothing ? ' muted' : '');
-    const found = [];
-    if (r.maxHp !== null) found.push('最大生命值 ' + r.maxHp);
-    if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
-    if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
-    if (r.evasion !== null) found.push('回避值 ' + r.evasion);
-    if (hasResLines) found.push('抗性 ' + (resBits.length ? resBits.join('、') : '均为 0'));
-    const hasVitals = r.maxHp !== null || r.maxMp !== null || r.maxSp !== null;
-    hint.textContent = (r.name ? '名字：' + r.name + '。' : '没有读到名字，棋子名称保持不变。') +
-      (found.length ? '识别到' + found.join('、') + '。'
-        + (hasVitals ? '绑定后对应的当前生命值 / 法力值 / 精神值会重置为最大值；' : '')
-        + (r.evasion !== null ? '棋子的回避值会更新为识别值。' : '')
-        : '未识别到生命值、法力值、精神值或回避值：可以绑定，棋子的生命值、法力值和精神值保持不变，回避值会清空。')
-      + '绑定后棋子的九项抗性会按角色卡重设（全抗已计入；未写的类型为 0）。';
-    const sources = [];
-    [r.line, r.mpLine, r.spLine, r.evasionLine].concat(UI.cardResistanceSourceLines(r)).forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
-    src.textContent = sources.length ? '来源：' + sources.join(' / ') : '';
+    const info = UI.cardInfoHint(Schema.cardInfo(ta.value), '绑定');
+    hint.className = 'small-text' + (info.nothing ? ' muted' : '');
+    hint.textContent = info.text;
+    src.textContent = info.sources;
   }
   UI.modal({
     title: '绑定角色卡', width: '720px',
@@ -1613,7 +1644,10 @@ UI.openCardBind = function (tokenId) {
           if (r.evasion !== null) got.push('回避值 ' + r.evasion);
           const resBits = UI.resistanceBits(r.resistances);
           if (resBits.length) got.push('抗性 ' + resBits.join('、'));
-          UI.toast(got.length ? '已绑定角色卡，识别到' + got.join('、') : '已绑定角色卡（未识别到生命值、法力值、精神值或回避值；生命等数值未改动，回避值已清空）', 'ok');
+          if (r.shield !== null) got.push('护盾值 ' + r.shield);
+          if (r.armor !== null) got.push('装甲值 ' + r.armor);
+          const label = r.vehicle ? '已绑定载具卡' : '已绑定角色卡';
+          UI.toast(got.length ? label + '，识别到' + got.join('、') : label + '（未识别到生命值、法力值、精神值或回避值；生命等数值未改动，回避值已清空）', 'ok');
         }
       }}
     ]
@@ -1679,6 +1713,7 @@ UI.openCardLibrary = function () {
         h('div', {class:'card-info'},
           h('div', {class:'card-row-head'},
             h('span', {class:'name card-row-name', title: c.name || '（没有名字）'}, c.name || '（没有名字）'),
+            c.vehicle ? h('span', {class:'card-row-tag'}, '载具') : null,
             h('span', {class:'card-row-usage' + (uses ? '' : ' unused'), title: usage.map(function (u) { return u.sceneName + '：' + u.count + ' 枚'; }).join('\n') || '没有棋子绑定这张卡'}, usageText)),
           h('div', {class:'card-row-preview'}, previewOf(c.text)),
           h('div', {class:'card-row-meta muted small-text'}, lines + ' 行 · ' + chars + ' 字符 · ' + sizeText)
@@ -1712,21 +1747,10 @@ UI.openCardEditor = function (cardId) {
   const hint = h('div', {class:'muted small-text', style:{marginTop:'8px'}});
   const src = h('div', {class:'muted small-text'});
   function refresh() {
-    const r = Schema.cardInfo(ta.value);
-    const found = [];
-    if (r.maxHp !== null) found.push('最大生命值 ' + r.maxHp);
-    if (r.maxMp !== null) found.push('最大法力值 ' + r.maxMp);
-    if (r.maxSp !== null) found.push('最大精神值 ' + r.maxSp);
-    if (r.evasion !== null) found.push('回避值 ' + r.evasion);
-    const resBits = UI.resistanceBits(r.resistances);
-    if (Object.keys(r.resistanceLines).length > 0) found.push('抗性 ' + (resBits.length ? resBits.join('、') : '均为 0'));
-    hint.className = 'small-text' + (found.length ? '' : ' muted');
-    hint.textContent = (r.name ? '名字：' + r.name + '。' : '没有读到名字。') +
-      (found.length ? '识别到' + found.join('、') + '。保存后若卡名或数值有变化，会同步引用它的棋子。'
-        : '未识别到生命值、法力值、精神值或回避值：只更新卡文。');
-    const sources = [];
-    [r.line, r.mpLine, r.spLine, r.evasionLine].concat(UI.cardResistanceSourceLines(r)).forEach(function (s) { if (s && sources.indexOf(s) < 0) sources.push(s); });
-    src.textContent = sources.length ? '来源：' + sources.join(' / ') : '';
+    const info = UI.cardInfoHint(Schema.cardInfo(ta.value), '保存');
+    hint.className = 'small-text' + (info.nothing ? ' muted' : '');
+    hint.textContent = info.text;
+    src.textContent = info.sources;
   }
   const warning = h('div', {class:'card-share-warning'},
     users

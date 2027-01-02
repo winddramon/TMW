@@ -664,7 +664,7 @@ let browser = null;
     '从右侧余额输入提交护盾 0 也走同一规则：护盾及抗性清除，装甲余额与火焰 +5 不动，表格同步');
 
   // ---------------------------------------------------------------
-  step('角色卡识别、绑定、重设与编辑同步均不触碰两个池');
+  step('角色卡与两个池：卡上没写池时保持原样，写了池就按卡文写入余额与附带抗性');
   await newProject();
   const cardId = await addOne({ name: '卡牌', hpCurrent: 3, hpMax: 3, shield: 7, shieldRes: { fire: 2, cold: -1 }, armor: 5, armorRes: { physical: -2, poison: 4 } });
   const beforeCard = await tokenState(cardId);
@@ -672,23 +672,61 @@ let browser = null;
   const bound = await ev(({ id, text }) => { const A = __tmw, r = A.actions.bindCard(id, text); const t = A.findToken(id); return { r: !!r, cid: t.cardId, info: A.Schema.cardInfo(text) }; }, { id: cardId, text: cardText });
   s = await tokenState(cardId);
   check(bound.r && bound.cid && s.shield === 7 && s.armor === 5 && JSON.stringify(s.shieldRes) === JSON.stringify(beforeCard.shieldRes) && JSON.stringify(s.armorRes) === JSON.stringify(beforeCard.armorRes)
-    && s.hp === 30 && !('shieldCurrent' in bound.info) && !('armorCurrent' in bound.info),
-    '绑定含“护盾值 / 装甲…”描述的文字卡后，卡只照旧提供本体数值与抗性（HP→30、护甲计物理）；两池余额、正负附带抗性原封不动');
+    && s.hp === 30 && bound.info.shield === null && bound.info.armor === null,
+    '卡上只有“护盾点数 / 装甲点数”这类不是池标签的写法时，绑定只提供本体数值与抗性（HP→30、护甲计物理）；两池余额、正负附带抗性原封不动');
   const reset = await ev(id => __tmw.actions.resetTokenByCard(id), cardId);
   s = await tokenState(cardId);
   check(reset && s.shield === 7 && s.armor === 5 && JSON.stringify(s.shieldRes) === JSON.stringify(beforeCard.shieldRes) && JSON.stringify(s.armorRes) === JSON.stringify(beforeCard.armorRes),
-    '按角色卡重设：仍只重置原有字段，不补满、不清空、不重写两个池及附带抗性');
+    '按角色卡重设：卡上没写池，仍不补满、不清空、不重写两个池及附带抗性');
   const cardEdit = await ev(({ id, oldText, newText }) => {
     const A = __tmw, t = A.findToken(id), c = A.Schema.cardOfToken(A.project(), t), r = A.actions.updateCard(c.id, newText);
     return { ok: !!r, cid: c.id, oldText: oldText };
-  }, { id: cardId, oldText: cardText, newText: '改过的角色\n最大生命值：11\n火焰抗性：9\n全抗：2\n护盾值：1\n装甲值：1' });
+  }, { id: cardId, oldText: cardText, newText: '改过的角色\n最大生命值：11\n火焰抗性：9\n全抗：2' });
   s = await tokenState(cardId);
   check(cardEdit.ok && s.hp === 11 && s.effective.fire === s.shieldRes.fire + s.armorRes.fire + 11 && s.shield === 7 && s.armor === 5
     && JSON.stringify(s.shieldRes) === JSON.stringify(beforeCard.shieldRes) && JSON.stringify(s.armorRes) === JSON.stringify(beforeCard.armorRes),
-    '编辑共享卡同步本体抗性和 HP 时，两池及附带抗性完全不变；有效火焰只是本体新值 11 加上原有池加成');
+    '编辑共享卡同步本体抗性和 HP、卡上仍没写池时，两池及附带抗性完全不变；有效火焰只是本体新值 11 加上原有池加成');
   const unbound = await ev(id => { const A = __tmw; A.actions.unbindCard(id); A.actions.bindCard(id, '重新绑定\n火焰抗性：0'); const t = A.findToken(id); return { s: t.data.shieldCurrent, a: t.data.armorCurrent, sr: t.data.shieldResistances, ar: t.data.armorResistances }; }, cardId);
   check(unbound.s === 7 && unbound.a === 5 && JSON.stringify(unbound.sr) === JSON.stringify(beforeCard.shieldRes) && JSON.stringify(unbound.ar) === JSON.stringify(beforeCard.armorRes),
-    '解绑、换绑另一张卡同样不触碰两个池；角色卡与池的数值彼此独立');
+    '解绑、换绑另一张没写池的卡同样不触碰两个池');
+
+  // 卡上写了护盾 / 装甲：余额和附带抗性都按卡文写入，“装甲耗尽后…”之前的差额是装甲池的附带抗性
+  const poolCard = '池甲测试角色\nHP 60 装甲30\n护甲：8（装甲耗尽后下降到5）\n护盾 20（护盾存在时全抗2）';
+  const poolBound = await ev(({ id, text }) => {
+    const A = __tmw, r = A.actions.bindCard(id, text), t = A.findToken(id), c = A.Schema.cardOfToken(A.project(), t);
+    return { ok: !!r, info: A.Schema.cardInfo(text), shield: t.data.shieldCurrent, armor: t.data.armorCurrent, sr: t.data.shieldResistances, ar: t.data.armorResistances,
+      phys: t.data.resPhysical, eff: A.Schema.effectiveResistances(t), card: { armor: c.armor, shield: c.shield, ar: c.armorResistances.physical, sr: c.shieldResistances.fire } };
+  }, { id: cardId, text: poolCard });
+  check(poolBound.ok && poolBound.info.armor === 30 && poolBound.info.shield === 20 && poolBound.armor === 30 && poolBound.shield === 20
+    && poolBound.phys === 5 && poolBound.ar.physical === 3 && poolBound.ar.poison === 0 && poolBound.sr.fire === 2 && poolBound.sr.cold === 2 && poolBound.sr.poison === 2
+    && poolBound.eff.physical === 10 && poolBound.eff.fire === 2 && poolBound.card.armor === 30 && poolBound.card.shield === 20 && poolBound.card.ar === 3 && poolBound.card.sr === 2,
+    '换绑写了“HP 60 装甲30 / 护盾 20”的卡：两池余额按卡文写入并缓存，手动附带抗性被卡文覆盖；护甲 8（耗尽后 5）拆成本体 5 + 装甲附带 3，护盾存在时全抗 2 记为护盾附带');
+  const depleted = await ev(id => {
+    const A = __tmw; A.actions.setPoolBalance(id, 'armor', 0); A.actions.setPoolBalance(id, 'shield', 5); A.actions.setPoolResistance(id, 'shield', 'fire', 9);
+    const t = A.findToken(id); return { eff: A.Schema.effectiveResistances(t), ar: t.data.armorResistances, shield: t.data.shieldCurrent, sr: t.data.shieldResistances };
+  }, cardId);
+  check(depleted.eff.physical === 7 && depleted.eff.fire === 9 && depleted.ar.physical === 0 && depleted.shield === 5 && depleted.sr.fire === 9,
+    '装甲耗尽后护甲从 8 降到 5（装甲附带抗性随池归零而清除，护盾的全抗 2 仍在，所以有效物理为 7）；护盾改成 5、火焰附带手动改 9 后有效火焰为 9');
+  const poolReset = await ev(id => { const A = __tmw; A.actions.resetTokenByCard(id); const t = A.findToken(id); return { armor: t.data.armorCurrent, shield: t.data.shieldCurrent, phys: t.data.resPhysical, ar: t.data.armorResistances.physical, sr: t.data.shieldResistances.fire }; }, cardId);
+  check(poolReset.armor === 30 && poolReset.shield === 20 && poolReset.phys === 5 && poolReset.ar === 3 && poolReset.sr === 2,
+    '按角色卡重设：装甲补回 30、护盾补回 20，附带抗性回到卡文（装甲物理 3、护盾火焰 2），手动改的 9 不保留');
+  const poolEdit = await ev(({ id, text }) => {
+    const A = __tmw, t = A.findToken(id), c = A.Schema.cardOfToken(A.project(), t), r = A.actions.updateCard(c.id, text), t2 = A.findToken(id);
+    return { ok: !!(r && r.ok), synced: r && r.synced, armor: t2.data.armorCurrent, shield: t2.data.shieldCurrent, phys: t2.data.resPhysical, ar: t2.data.armorResistances.physical, sr: t2.data.shieldResistances.fire };
+  }, { id: cardId, text: '池甲测试角色\nHP 60 装甲12\n护甲：6\n护盾 15' });
+  check(poolEdit.ok && poolEdit.synced === 1 && poolEdit.armor === 12 && poolEdit.shield === 15 && poolEdit.phys === 6 && poolEdit.ar === 0 && poolEdit.sr === 0,
+    '编辑共享卡把装甲改成 12、护甲改成 6（不再写耗尽后）、护盾改成 15：引用它的棋子两池余额、本体护甲与附带抗性一起同步');
+  const descEdit = await ev(({ id, text }) => {
+    const A = __tmw, t = A.findToken(id), c = A.Schema.cardOfToken(A.project(), t), r = A.actions.updateCard(c.id, text), t2 = A.findToken(id);
+    return { ok: !!(r && r.ok), synced: r && r.synced, armor: t2.data.armorCurrent, shield: t2.data.shieldCurrent };
+  }, { id: cardId, text: '池甲测试角色\nHP 60 装甲12\n护甲：6\n护盾 15\n只补充一段描述文字。' });
+  check(descEdit.ok && descEdit.synced === 0 && descEdit.armor === 12 && descEdit.shield === 15,
+    '只改描述文字、识别结果不变时不同步棋子，两池保持 12 / 15');
+  await page.click('#btn-undo');
+  await frames();
+  s = await tokenState(cardId);
+  check(s.armor === 12 && s.shield === 15 && (await ev(id => __tmw.findToken(id).data.resPhysical, cardId)) === 6,
+    '撤销“只改描述”后回到上一条历史：装甲 12、护盾 15、本体护甲 6');
 
   // ---------------------------------------------------------------
   step('序列化、刷新恢复、创建副本与剪贴板的独立状态');

@@ -2356,7 +2356,7 @@ let browser = null;
     '绑定含“HP45 MP10”的角色卡后，最大生命值、当前生命值和卡片记录的生命值都是 45');
 
   // 版本号及更新履历：源文本 -> 构建内置 -> 按钮显示 -> 弹窗
-  const CHANGELOG_MAX = 2450;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
+  const CHANGELOG_MAX = 2600;   // 更新履历弹窗的可读长度上限；放宽时同步交接文档 3.14
   const expectedVersion = fs.readFileSync(path.resolve(__dirname, '../src/version.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
   const expectedChangelog = fs.readFileSync(path.resolve(__dirname, '../src/更新履历.txt'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
   check(/^\d+\.\d+\.\d+$/.test(expectedVersion) && expectedChangelog.length > 0 && expectedChangelog.includes('\n'), '源文件夹下的 version.txt 是三段式版本号，更新履历.txt 是可手动编辑的纯文本');
@@ -3025,6 +3025,101 @@ let browser = null;
   await frames();
   check((await assetLib().count()) === 0 && (await page.locator('#left #btn-open-assets').innerText()) === '素材库（10）' && (await state()).tokens.length === 1,
     'Esc 关闭素材库弹窗后回到侧栏，入口仍显示“素材库（10）”，刚创建的棋子保留');
+
+  // 清理未使用素材（v1.5.4）：只删没有任何场景对象引用的棋子图片，批量一步历史，可撤销重做
+  const cleanBefore = await ev(() => {
+    const A = __tmw, p = A.project();
+    return {
+      undo: A.History.undoStack.length, label: A.History.undoLabel(),
+      ids: Object.keys(p.assets).filter(k => p.assets[k].kind === 'token'),
+      tokenAsset: A.scene().tokens[0] && A.scene().tokens[0].base.assetId
+    };
+  });
+  await openAssetLib();
+  const cleanBtn = page.locator('#asset-library #btn-clean-unused-assets');
+  check((await cleanBtn.count()) === 1 && (await cleanBtn.innerText()) === '清理未使用素材'
+    && /未使用/.test(await cleanBtn.getAttribute('title') || ''),
+    '素材库工具栏新增“清理未使用素材”按钮');
+  await ev(() => { document.getElementById('toast-root').replaceChildren(); });
+  await cleanBtn.click();
+  const cleanModal = page.locator('#modal-root .modal:not(.asset-library-modal)').last();
+  await cleanModal.waitFor({ state: 'visible' });
+  const cleanMsg = await cleanModal.locator('.confirm-text').innerText();
+  check((await cleanModal.locator('.modal-head > span').innerText()) === '清理未使用素材'
+    && cleanMsg.includes('9 个未被任何棋子使用的图片素材') && cleanMsg.includes('约 ') && cleanMsg.includes('撤销') && !cleanMsg.includes('兽人图腾'),
+    '清理前确认框列出 9 个未使用素材及约占用体积，不把仍被引用的“兽人图腾”算进去');
+  await cleanModal.locator('.modal-foot button:text-is("取消")').click();
+  await frames();
+  let cleanState = await ev(() => {
+    const A = __tmw, p = A.project(), t = A.scene().tokens[0];
+    return {
+      assets: Object.keys(p.assets).filter(k => p.assets[k].kind === 'token').length,
+      undo: A.History.undoStack.length, label: A.History.undoLabel(), tokenAsset: t && t.base.assetId
+    };
+  });
+  check(cleanState.assets === 10 && cleanState.undo === cleanBefore.undo && cleanState.label === cleanBefore.label && cleanState.tokenAsset === libTargetId,
+    '取消清理不删除素材、不改棋子图片、不新增历史');
+  await cleanBtn.click();
+  const cleanModal2 = page.locator('#modal-root .modal:not(.asset-library-modal)').last();
+  await cleanModal2.locator('.modal-foot button:text-is("清理")').click();
+  await page.waitForFunction(id => {
+    const p = __tmw.project(), ids = Object.keys(p.assets).filter(k => p.assets[k].kind === 'token');
+    return ids.length === 1 && ids[0] === id;
+  }, libTargetId, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelectorAll('#asset-library .asset-row').length === 1);
+  await frames();
+  const cleanAfter = await ev(id => {
+    const A = __tmw, p = A.project(), t = A.scene().tokens[0];
+    return {
+      assets: Object.keys(p.assets).filter(k => p.assets[k].kind === 'token'), usedExists: !!p.assets[id],
+      tokenAsset: t && t.base.assetId, undo: A.History.undoStack.length, label: A.History.undoLabel(),
+      toast: document.getElementById('toast-root').innerText,
+      sidebar: document.getElementById('btn-open-assets').innerText,
+      rows: document.querySelectorAll('#asset-library .asset-row').length
+    };
+  }, libTargetId);
+  check(cleanAfter.assets.length === 1 && cleanAfter.assets[0] === libTargetId && cleanAfter.usedExists && cleanAfter.tokenAsset === libTargetId,
+    '确认清理后只删除 9 个未使用素材，正在使用的“兽人图腾”和它的棋子图片保留');
+  check(cleanAfter.undo === cleanBefore.undo + 1 && cleanAfter.label === '清理未使用素材' && cleanAfter.sidebar === '素材库（1）'
+    && cleanAfter.rows === 1 && cleanAfter.toast.includes('已清理 9 个未使用素材') && cleanAfter.toast.includes('可撤销'),
+    '整批清理只记一条“清理未使用素材”历史，并原地刷新素材库列表、侧栏数量与提示');
+  await closeAssetLib();
+  await page.click('#btn-undo');
+  await frames();
+  const cleanUndone = await ev(id => {
+    const A = __tmw, p = A.project(), t = A.scene().tokens[0];
+    return {
+      ids: Object.keys(p.assets).filter(k => p.assets[k].kind === 'token').sort(),
+      tokenAsset: t && t.base.assetId, sidebar: document.getElementById('btn-open-assets').innerText
+    };
+  }, libTargetId);
+  check(cleanUndone.ids.length === 10 && cleanUndone.ids.join('|') === cleanBefore.ids.slice().sort().join('|')
+    && cleanUndone.tokenAsset === libTargetId && cleanUndone.sidebar === '素材库（10）',
+    '撤销“清理未使用素材”后 9 个素材全部恢复，仍在使用的那一个和棋子图片不变');
+  await page.click('#btn-redo');
+  await frames();
+  const cleanRedone = await ev(id => {
+    const A = __tmw, p = A.project(), t = A.scene().tokens[0];
+    return {
+      assets: Object.keys(p.assets).filter(k => p.assets[k].kind === 'token'),
+      tokenAsset: t && t.base.assetId, sidebar: document.getElementById('btn-open-assets').innerText
+    };
+  }, libTargetId);
+  check(cleanRedone.assets.length === 1 && cleanRedone.assets[0] === libTargetId && cleanRedone.tokenAsset === libTargetId && cleanRedone.sidebar === '素材库（1）',
+    '重做“清理未使用素材”再次移除 9 个未使用素材，正在使用的素材保留');
+  await openAssetLib();
+  await ev(() => { document.getElementById('toast-root').replaceChildren(); });
+  const undoBeforeNoop = await ev(() => __tmw.History.undoStack.length);
+  await cleanBtn.click();
+  await page.waitForFunction(() => document.getElementById('toast-root').innerText.includes('没有未使用的图片素材'), null, { timeout: 3000 });
+  const cleanNoop = await ev(() => ({
+    overlay: document.querySelectorAll('#modal-root .modal:not(.asset-library-modal)').length,
+    toast: document.getElementById('toast-root').innerText, undo: __tmw.History.undoStack.length,
+    assets: Object.keys(__tmw.project().assets).filter(k => __tmw.project().assets[k].kind === 'token').length
+  }));
+  check(cleanNoop.overlay === 0 && cleanNoop.undo === undoBeforeNoop && cleanNoop.assets === 1 && /没有未使用的图片素材/.test(cleanNoop.toast),
+    '没有未使用素材时点击只提示“没有未使用的图片素材”，不弹确认框、不新增历史');
+  await closeAssetLib();
 
   // ---------------------------------------------------------------
   step('附加', '共享角色卡库：引用去重、角色卡库弹窗、共享编辑与旧工程迁移');

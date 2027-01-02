@@ -778,6 +778,59 @@ Actions.deleteAsset = async function (assetId) {
   UI.toast('已删除素材“' + asset.name + '”' + (total ? '，' + total + ' 枚棋子已移除图片' : '') + '（可撤销）');
   return true;
 };
+// 当前工程里没有任何场景对象（棋子、地图或形状背景）引用的棋子图片素材。
+// 只返回 kind === 'token' 的条目；地图图和形状背景图仍由 App.pruneAssets 在保存时自动清理。
+Actions.unusedTokenAssets = function () {
+  const p = App.project();
+  if (!p || !p.assets) return [];
+  const used = new Set();
+  (p.scenes || []).forEach(function (s) {
+    if (s.map && s.map.assetId) used.add(s.map.assetId);
+    (s.tokens || []).forEach(function (t) {
+      if (t.base && t.base.assetId) used.add(t.base.assetId);
+    });
+    (s.shapes || []).forEach(function (sh) {
+      if (sh.style && sh.style.assetId) used.add(sh.style.assetId);
+    });
+  });
+  return Object.keys(p.assets).map(function (id) { return p.assets[id]; }).filter(function (a) {
+    return a && a.kind === 'token' && !used.has(a.id);
+  });
+};
+// 一次清理全部未使用的棋子图片素材（可撤销）：只记一条“清理未使用素材”历史。
+// 只删除未被任何场景对象引用的素材，所以不会改动任何棋子、地图或形状；确认框会列出名称和约占用体积。
+Actions.cleanupUnusedAssets = async function () {
+  const p = App.project();
+  const unused = Actions.unusedTokenAssets();
+  if (!p || !unused.length) {
+    UI.toast('没有未使用的图片素材');
+    return 0;
+  }
+  const assetSizeText = function (list) {
+    const chars = list.reduce(function (n, a) { return n + String(a.dataUrl || '').length; }, 0);
+    return chars >= 1024 * 1024 ? (chars / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(chars / 1024)) + ' KB';
+  };
+  let msg = '发现 ' + unused.length + ' 个未被任何棋子使用的图片素材（约 ' + assetSizeText(unused) + '）：\n' +
+    unused.slice(0, 12).map(function (a) { return '· ' + a.name + '（' + a.w + '×' + a.h + '）'; }).join('\n');
+  if (unused.length > 12) msg += '\n…其余 ' + (unused.length - 12) + ' 个';
+  msg += '\n\n清理后会从工程中移除这些素材，可用“撤销”恢复。';
+  const ok = await UI.confirm(msg, { title: '清理未使用素材', okLabel: '清理', danger: true });
+  if (!ok) return 0;
+  if (App.project() !== p) return 0;   // 弹窗期间工程已经切换
+  const list = Actions.unusedTokenAssets();
+  if (!list.length) {
+    UI.toast('没有未使用的图片素材');
+    return 0;
+  }
+  const tx = History.tx('清理未使用素材');
+  list.forEach(function (a) { tx.set(['assets', a.id], undefined); });
+  if (!tx.commit()) return 0;
+  const sizeText = assetSizeText(list);
+  App.changed();
+  if (UI.refreshAssetLibrary) UI.refreshAssetLibrary();
+  UI.toast('已清理 ' + list.length + ' 个未使用素材（约 ' + sizeText + '，可撤销）');
+  return list.length;
+};
 // 重命名棋子图片素材（只改素材库里的名称，已创建棋子的名称保持不变；可撤销）
 Actions.renameAsset = function (assetId, name) {
   const p = App.project(), asset = p && p.assets[assetId];
@@ -951,10 +1004,14 @@ Actions.renameFaction = function (id, name) {
 // 把角色卡里识别到的数据写到棋子上：名字 / 缩写，最大生命值 / 当前生命值，最大法力值 / 当前法力值，
 // 最大精神值 / 当前精神值；生命 / 法力 / 精神某一项没有识别到时保持原值，回避没有识别到时清空。
 // 九项抗性总是按角色卡重设：全抗已计入各类型，某项没写（或整张卡没有识别到抗性）就置 0。
-// 卡片数据应用后死阈回到默认。手动改过的回避也会被绑定 / 更换 / 重设 / 共享卡识别值变化覆盖。
+// 护盾 / 装甲：卡上写了池的数值就按卡文写入余额和附带抗性（“装甲耗尽后…”之前的差额是装甲池的附带抗性），
+// 卡上没写这个池时保持棋子原样；载具卡的装甲值缺省按 0 写入。
+// 载具卡（卡文有“分类：…载具…”）：法力 / 精神清空，死阈为 0（生命值降到 0 即击毁），尺寸取最大边长。
+// 角色卡应用后死阈回到默认。手动改过的回避也会被绑定 / 更换 / 重设 / 共享卡识别值变化覆盖。
 // 只记录补丁，由调用方统一提交，这样绑定和“按角色卡重设”可以各自成为一条完整的历史。
 function applyCardData(tx, scene, t, info) {
   const prefix = ['scene:' + scene.id, 'token:' + t.id];
+  const vehicle = !!info.vehicle;
   if (info.name) {
     if (info.name !== t.base.name) tx.set(prefix.concat(['base', 'name']), info.name);
     const abbr = Array.from(info.name)[0] || '';   // 按字符切分，名字以表情或生僻字开头时不会截半
@@ -962,9 +1019,13 @@ function applyCardData(tx, scene, t, info) {
   }
   [['maxHp', 'hpMax', 'hpCurrent'], ['maxMp', 'mpMax', 'mpCurrent'], ['maxSp', 'spMax', 'spCurrent']].forEach(function (p) {
     const max = info[p[0]];
-    if (!U.isNum(max)) return;
-    tx.set(prefix.concat(['data', p[1]]), max);
-    tx.set(prefix.concat(['data', p[2]]), max);
+    if (U.isNum(max)) {
+      tx.set(prefix.concat(['data', p[1]]), max);
+      tx.set(prefix.concat(['data', p[2]]), max);
+    } else if (vehicle && p[0] !== 'maxHp') {
+      tx.set(prefix.concat(['data', p[1]]), null);   // 载具没有法力 / 精神：清空（角色卡只是没识别到时保持原值）
+      tx.set(prefix.concat(['data', p[2]]), null);
+    }
   });
   const evasion = U.isNum(info.evasion) ? info.evasion : null;
   if (t.data.evasion !== evasion) tx.set(prefix.concat(['data', 'evasion']), evasion);
@@ -972,7 +1033,30 @@ function applyCardData(tx, scene, t, info) {
     const value = info.resistances && U.isNum(info.resistances[r.id]) ? Math.round(info.resistances[r.id]) : 0;
     if (t.data[r.field] !== value) tx.set(prefix.concat(['data', r.field]), value);
   });
-  if (t.data.deathThreshold !== null) tx.set(prefix.concat(['data', 'deathThreshold']), null);   // 死阈回到默认
+  Schema.POOL_TYPES.forEach(function (pool) {
+    const isArmor = pool.id === 'armor';
+    const recognized = U.isNum(isArmor ? info.armor : info.shield);
+    if (!recognized && !(vehicle && isArmor)) return;   // 卡上没写这个池：余额与附带抗性都保持原样
+    const balance = recognized ? Math.round(isArmor ? info.armor : info.shield) : 0;
+    if (!Number.isSafeInteger(balance) || balance < 0) return;
+    const res = balance > 0 ? Schema.normalizePoolResistances(isArmor ? info.armorResistances : info.shieldResistances) : Schema.defaultPoolResistances();
+    if (t.data[pool.field] !== balance) tx.set(prefix.concat(['data', pool.field]), balance);
+    if (!U.deepEqual(Schema.normalizePoolResistances(t.data[pool.resField]), res)) tx.set(prefix.concat(['data', pool.resField]), res);
+  });
+  const threshold = vehicle ? 0 : null;   // 载具没有死阈：生命值降到 0 即击毁；角色卡回到默认
+  if (t.data.deathThreshold !== threshold) tx.set(prefix.concat(['data', 'deathThreshold']), threshold);
+  if (U.isNum(info.size)) {
+    const size = U.clamp(Math.round(info.size), Schema.TOKEN_SIZE_MIN, 20);
+    if (t.base.sizeCells !== size) {
+      tx.set(prefix.concat(['base', 'sizeCells']), size);
+      // “格子边缘”吸附下改了尺寸要重新对齐网格线（与右侧面板改尺寸同一套规则）
+      if (t.base.snap === 'edge') {
+        const q = Grid.snapPoint(scene.grid, t.base.x, t.base.y, 'edge', size * scene.grid.size / 2);
+        if (q.x !== t.base.x) tx.set(prefix.concat(['base', 'x']), q.x);
+        if (q.y !== t.base.y) tx.set(prefix.concat(['base', 'y']), q.y);
+      }
+    }
+  }
 }
 // 绑定（或更换）角色卡：角色卡原文只存在工程级卡库 project.cards 里。
 // 卡文完全相同的已有卡直接复用（复制 / 多次绑定不会重复存原文）；不同则新建一张。
@@ -996,8 +1080,8 @@ Actions.bindCard = function (id, text) {
   if (!cardId) {
     cardId = U.uid('card');
     while (p.cards[cardId]) cardId = U.uid('card');
-    tx.set(['cards', cardId], { id: cardId, name: info.name, text: text, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, evasion: info.evasion,
-      resistances: U.clone(info.resistances), createdAt: now, updatedAt: now });
+    tx.set(['cards', cardId], Object.assign({ id: cardId, name: info.name, text: text, maxHp: info.maxHp, maxMp: info.maxMp, maxSp: info.maxSp, evasion: info.evasion,
+      resistances: U.clone(info.resistances), createdAt: now, updatedAt: now }, Schema.cardPoolMeta(info)));
   }
   const base = ['scene:' + scene.id, 'token:' + id];
   if (t.cardId !== cardId) tx.set(base.concat(['cardId']), cardId);
@@ -1022,12 +1106,19 @@ Actions.unbindCard = function (id) {
 // 重新解析卡库里的原文，并刷新卡库条目上缓存的识别结果（不改原文、创建 / 更新时间和棋子的绑定时间）。
 function refreshCardMeta(tx, card, info) {
   const base = ['cards', card.id];
+  const meta = Schema.cardPoolMeta(info);
   tx.set(base.concat(['name']), info.name);
   tx.set(base.concat(['maxHp']), info.maxHp);
   tx.set(base.concat(['maxMp']), info.maxMp);
   tx.set(base.concat(['maxSp']), info.maxSp);
   tx.set(base.concat(['evasion']), info.evasion);
   tx.set(base.concat(['resistances']), U.clone(info.resistances));
+  tx.set(base.concat(['vehicle']), meta.vehicle);
+  tx.set(base.concat(['size']), meta.size);
+  tx.set(base.concat(['shield']), meta.shield);
+  tx.set(base.concat(['armor']), meta.armor);
+  tx.set(base.concat(['shieldResistances']), meta.shieldResistances);
+  tx.set(base.concat(['armorResistances']), meta.armorResistances);
 }
 // 按角色卡重设单枚棋子：重新读取它绑定的角色卡，把名字 / 缩写、最大及当前的生命 / 法力 / 精神值和死阈
 // 恢复成卡片数据。只影响这一枚棋子；所有更改记为一条历史。
@@ -1078,17 +1169,22 @@ Actions.updateCard = function (cardId, text) {
   const tx = History.tx('编辑角色卡');
   const base = ['cards', cardId];
   const sameText = card.text === text;
-  const sameMeta = card.name === info.name && card.maxHp === info.maxHp && card.maxMp === info.maxMp && card.maxSp === info.maxSp
-    && (U.isNum(card.evasion) ? card.evasion : null) === info.evasion
-    && Schema.sameResistances(card.resistances, info.resistances);
+  const sameMeta = Schema.sameCardMeta(card, info);
   if (!sameText) tx.set(base.concat(['text']), text);
   if (!sameMeta) {
+    const meta = Schema.cardPoolMeta(info);
     tx.set(base.concat(['name']), info.name);
     tx.set(base.concat(['maxHp']), info.maxHp);
     tx.set(base.concat(['maxMp']), info.maxMp);
     tx.set(base.concat(['maxSp']), info.maxSp);
     tx.set(base.concat(['evasion']), info.evasion);
     tx.set(base.concat(['resistances']), U.clone(info.resistances));
+    tx.set(base.concat(['vehicle']), meta.vehicle);
+    tx.set(base.concat(['size']), meta.size);
+    tx.set(base.concat(['shield']), meta.shield);
+    tx.set(base.concat(['armor']), meta.armor);
+    tx.set(base.concat(['shieldResistances']), meta.shieldResistances);
+    tx.set(base.concat(['armorResistances']), meta.armorResistances);
   }
   if (!sameText || !sameMeta) tx.set(base.concat(['updatedAt']), now);
   // 只有卡名或识别到的生命 / 法力 / 精神 / 回避 / 抗性发生变化时才重设引用它的棋子；
